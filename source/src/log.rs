@@ -143,7 +143,7 @@ pub fn write(level: u8, text: String) {
                 let _ = tx.send(Line::Text(util::wall(), level, text));
             }
         }
-        None => println!("{text}"),
+        None => {}
     }
 }
 

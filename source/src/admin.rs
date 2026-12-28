@@ -5,7 +5,7 @@
 
 use crate::accounts::{Account, ApiError, App};
 use crate::methods::{self, Params};
-use crate::util;
+use crate::{system, util};
 use serde_json::{json, Map, Value};
 use std::rc::Rc;
 
@@ -62,9 +62,9 @@ fn stats(app: &App, http: usize) -> Value {
         "http_connections": http,
         "requests": sum(&|a| a.meter.count.get()),
         "pending_update_count": sum(&|a| a.inbox.borrow().waiting() as u64),
-        "memory_bytes": util::memory(),
+        "memory_bytes": system::memory(),
         "disk_bytes": sum(&|a| app.vault.size(a.id)),
-        "free_disk_bytes": util::free_disk(),
+        "free_disk_bytes": system::free_disk(),
     })
 }
 

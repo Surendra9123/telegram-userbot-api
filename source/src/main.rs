@@ -19,6 +19,7 @@ mod pipe;
 mod safe;
 mod schema;
 mod store;
+mod system;
 mod updates;
 mod util;
 mod web;
@@ -26,12 +27,10 @@ mod web;
 use accounts::App;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::fs::{DirBuilder, File, TryLockError};
+use std::fs::{File, TryLockError};
 use std::io::IsTerminal;
-use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
 use std::rc::Rc;
-use tokio::signal::unix::{signal, SignalKind};
 
 const SETTINGS: &str = ".env";
 const DATABASES: &str = "accounts";
@@ -44,7 +43,7 @@ const LOOK_EVERY: f64 = 2.0;
 const DISK_EVERY: f64 = 10.0;
 
 fn main() {
-    prepare();
+    system::prepare();
     store::small_databases();
     let (what, folder) = (std::env::args().nth(1), std::env::args().nth(2));
     let home = match (what.as_deref(), folder) {
@@ -75,33 +74,16 @@ fn main() {
     log::finish();
 }
 
-fn prepare() {
-    const ARENAS: i32 = -8;
-    const TRIM_AFTER: i32 = -1;
-    const OWN_PLACE_FROM: i32 = -3;
-    unsafe {
-        libc::umask(0o077);
-        libc::mallopt(ARENAS, 2);
-        libc::mallopt(TRIM_AFTER, 256 << 10);
-        libc::mallopt(OWN_PLACE_FROM, 128 << 10);
-        let mut files = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
-        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut files) == 0 {
-            files.rlim_cur = files.rlim_max;
-            libc::setrlimit(libc::RLIMIT_NOFILE, &files);
-        }
-    }
-}
-
 fn enter(folder: &str) -> std::io::Result<PathBuf> {
     let home = std::env::current_dir()?;
-    DirBuilder::new().recursive(true).mode(0o700).create(folder)?;
+    system::private_folder(folder)?;
     std::env::set_current_dir(folder)?;
     Ok(home)
 }
 
 async fn lock() -> Result<File, String> {
     let bad = |e: std::io::Error| format!("the folder cannot be locked: {e}");
-    let folder = File::open(".").map_err(bad)?;
+    let folder = system::folder_to_lock().map_err(bad)?;
     let end = util::now() + LOCK_WAIT;
     loop {
         match folder.try_lock() {
@@ -116,7 +98,7 @@ async fn lock() -> Result<File, String> {
 }
 
 fn look_at_disk(app: &App) {
-    let (least, free) = (app.cfg().min_free_disk, util::free_disk());
+    let (least, free) = (app.cfg().min_free_disk, system::free_disk());
     let full = free < least;
     if app.disk_is_full.replace(full) != full {
         if full {
@@ -160,9 +142,6 @@ async fn watch(app: Rc<App>, piped: bool) {
 }
 
 async fn run(home: Option<PathBuf>) -> Result<(), String> {
-    if !engine::crypt::possible() {
-        return Err("this processor has no AES and SHA instructions".into());
-    }
     let cfg = config::load(SETTINGS, home.is_some()).unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(WRONG_SETTINGS);
@@ -211,7 +190,6 @@ async fn run(home: Option<PathBuf>) -> Result<(), String> {
     notice!("Userbot API {place}, {count} accounts, layer {} with {methods} methods and {types} types", app.schema.layer);
     tokio::task::spawn_local(watch(app.clone(), home.is_some()));
     let server = Rc::new(http::Server { app: app.clone(), busy: Cell::new(0), open: RefCell::default() });
-    let (mut term, mut int) = (signal(SignalKind::terminate()).map_err(|e| e.to_string())?, signal(SignalKind::interrupt()).map_err(|e| e.to_string())?);
     let pipe = home.map(|home| pipe::Pipe::new(server.clone(), home));
     let by_hand = pipe.is_none() || std::io::stdin().is_terminal();
     let work = async {
@@ -223,8 +201,7 @@ async fn run(home: Option<PathBuf>) -> Result<(), String> {
     };
     tokio::select! {
         _ = work => {}
-        _ = term.recv() => {}
-        _ = async { while int.recv().await.is_some() && !by_hand {} } => {}
+        _ = system::told_to_stop(by_hand) => {}
     }
     let end = util::now() + LAST_WORDS;
     let hooks: Vec<_> = app.accounts.borrow().values().filter_map(|a| a.inbox.borrow().hook.clone()).collect();

@@ -6,12 +6,11 @@
 use super::crypt::Key;
 use super::way::{self, Open};
 use super::{bytes_at, i32_at, i64_at, open_stream, pause, u32_at, within, Answer, Failure};
-use crate::util;
+use crate::{system, util};
 use bytes::{Buf, BytesMut};
 use grammers_tl_types as tl;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, VecDeque};
-use std::os::fd::AsRawFd;
 use std::rc::Rc;
 use std::time::Duration;
 use tl::{Deserializable, Identifiable};
@@ -413,7 +412,7 @@ impl Session {
     }
 
     fn begin(&self, stream: Rc<TcpStream>, fails: usize) {
-        util::tune(stream.as_raw_fd());
+        system::tune(&stream);
         let now = util::now();
         let mut lane = self.lane.borrow_mut();
         lane.stream = Some(stream);
@@ -500,7 +499,7 @@ impl Session {
         let mut patience = lane.patience();
         if self.setup.bulk {
             patience = patience.max(BULK_PATIENCE);
-            if let Some(confirmed) = lane.stream.as_ref().and_then(|s| util::still_sending(s.as_raw_fd())) {
+            if let Some(confirmed) = lane.stream.as_ref().and_then(|s| system::still_sending(s)) {
                 lane.moved = now;
                 if lane.asked > 0.0 {
                     lane.asked = lane.asked.max(now - confirmed);
@@ -690,7 +689,7 @@ impl Session {
         lane.inbuf = buf;
         let soon = lane.greeted && (util::now() - lane.pinged > TICK.as_secs_f64() || lane.acks.len() > ACKS_TOGETHER);
         if let Some(stream) = &lane.stream {
-            util::set_option(stream.as_raw_fd(), libc::TCP_QUICKACK, 1);
+            system::confirm_soon(stream);
         }
         let (queued, thanks) = (!lane.queue.is_empty(), !lane.acks.is_empty());
         drop(lane);

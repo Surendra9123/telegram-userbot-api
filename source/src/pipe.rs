@@ -10,7 +10,7 @@ use crate::files::download::{self, Found};
 use crate::http::{alone, body_of, Server};
 use crate::methods::{self, media, Files, Params};
 use crate::schema::encode::number;
-use crate::updates;
+use crate::{system, updates};
 use bytes::Bytes;
 use serde_json::{json, Map, Value};
 use std::fs::File;
@@ -69,11 +69,6 @@ fn write(lines: Receiver<Line>) {
     }
 }
 
-fn nobody_reads() -> bool {
-    let mut out = libc::pollfd { fd: libc::STDOUT_FILENO, events: 0, revents: 0 };
-    unsafe { libc::poll(&mut out, 1, 0) > 0 && out.revents & libc::POLLERR != 0 }
-}
-
 impl Pipe {
     pub fn new(server: Rc<Server>, home: PathBuf) -> Rc<Self> {
         let (out, lines) = channel();
@@ -107,7 +102,7 @@ impl Pipe {
     }
 
     pub async fn idle(&self) {
-        while self.turns.available_permits() < AT_ONCE as usize && !nobody_reads() {
+        while self.turns.available_permits() < AT_ONCE as usize && !system::nobody_reads() {
             self.server.app.accounts.borrow().values().for_each(|a| updates::end_reading(a));
             tokio::select! {
                 _ = self.turns.acquire_many(AT_ONCE) => return,

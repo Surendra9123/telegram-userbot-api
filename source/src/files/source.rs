@@ -4,10 +4,9 @@
 // SPDX-License-Identifier: MIT
 
 use crate::accounts::ApiError;
-use crate::util;
+use crate::system;
 use bytes::Bytes;
-use std::fs::{File, OpenOptions};
-use std::os::unix::fs::{FileExt, OpenOptionsExt};
+use std::fs::File;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -105,7 +104,7 @@ impl Data {
                 let file = file.clone();
                 let read = move || {
                     let mut out = vec![0; size];
-                    file.read_exact_at(&mut out, from).map(|_| Bytes::from(out))
+                    system::read_at(&file, &mut out, from).map(|_| Bytes::from(out))
                 };
                 aside(read).await
             }
@@ -131,7 +130,7 @@ impl Given {
             if whole.starts_with(std::env::current_dir()?.canonicalize()?) {
                 return Err(std::io::Error::other("it belongs to this program's own data"));
             }
-            let file = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(whole)?;
+            let file = system::open_to_read(&whole)?;
             let about = file.metadata()?;
             if about.is_file() { Ok((file, about.len())) } else { Err(std::io::Error::other("it is not a file")) }
         };
@@ -194,16 +193,16 @@ impl Spool {
 
     async fn write(&mut self) -> Result<(), ApiError> {
         let Some(least) = self.room.free_disk else { return Err(too_big()) };
-        if util::free_disk() < least {
+        if system::free_disk() < least {
             return Err(ApiError::new(507, "Insufficient Storage: the disk of this server is full, try again later"));
         }
         let (known, at, buffer) = (self.file.clone(), self.written, std::mem::take(&mut self.buffer));
         let work = move || {
             let file = match known {
                 Some(file) => file,
-                None => Arc::new(OpenOptions::new().read(true).write(true).mode(0o600).custom_flags(libc::O_TMPFILE).open(".")?),
+                None => Arc::new(system::nameless_file()?),
             };
-            file.write_all_at(&buffer, at)?;
+            system::write_at(&file, &buffer, at)?;
             Ok((file, buffer))
         };
         let (file, mut buffer) = aside(work).await.map_err(disk)?;

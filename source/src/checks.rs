@@ -153,6 +153,11 @@ pub fn run(what: &str) {
     match what {
         "schema" => schema_check(std::env::args().nth(2).and_then(|n| n.parse().ok()).unwrap_or(3)),
         "convert" => convert_check(5000),
+        #[cfg(target_arch = "x86_64")]
+        "crypt" => {
+            assert!(crate::engine::crypt::both_ways_agree());
+            println!("both ways to encrypt give the same");
+        }
         "examples" => examples_check(&given()),
         "text" => {
             let one = |case: &Value| {

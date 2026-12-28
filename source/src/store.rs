@@ -7,13 +7,12 @@ use crate::pack::{pack, unpack};
 use crate::safe::Safe;
 use crate::schema::decode::base64_of;
 use crate::schema::encode::from_base64;
-use crate::util;
+use crate::{system, util};
 use rusqlite::{params, Connection, Transaction};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
@@ -149,7 +148,7 @@ fn master_key(path: &Path, needed: bool) -> Result<[u8; 32], String> {
         Err(_) => {
             let key: [u8; 32] = util::random();
             let write = || {
-                let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)?;
+                let mut file = system::new_private_file(path)?;
                 file.write_all(format!("{}\n", base64_of(&key)).as_bytes())?;
                 file.sync_all()
             };
@@ -173,7 +172,7 @@ impl Vault {
     pub fn open(folder: &str, key: &str, stored: Stored) -> Result<(Self, Vec<(Store, Saved)>), String> {
         let bad = |e: std::io::Error| format!("{folder} cannot be used: {e}");
         let folder_path = PathBuf::from(folder);
-        fs::DirBuilder::new().recursive(true).mode(0o700).create(&folder_path).map_err(bad)?;
+        system::private_folder(&folder_path).map_err(bad)?;
         let mut ids = Vec::new();
         for entry in fs::read_dir(&folder_path).map_err(bad)? {
             let name = entry.map_err(bad)?.file_name();
@@ -208,7 +207,7 @@ impl Vault {
         db.pragma_update(None, "wal_autocheckpoint", LOG_PAGES)?;
         db.pragma_update(None, "journal_size_limit", LOG_BYTES)?;
         db.execute_batch(TABLES)?;
-        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+        system::only_mine(&path);
         Ok(Book { db, safe: Safe::new(&self.master, id), path, account: id, stored: self.stored.clone() })
     }
 
