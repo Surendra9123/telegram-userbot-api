@@ -3574,6 +3574,178 @@ async def without_server():
     return world, program
 
 
+def install(kind, folder):
+    packages, out = os.path.join(EXAMPLES, "../packages"), os.path.join(folder, "packages")
+    quiet = dict(check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    copy = os.path.join(folder, "source")
+    os.makedirs(copy + "/source")
+    shutil.copytree(packages, copy + "/packages")
+    shutil.copy(os.path.join(EXAMPLES, "../source/Cargo.toml"), copy + "/source")
+    for name in ("LICENSE", ".env.example"):
+        shutil.copy(os.path.join(EXAMPLES, "..", name), copy)
+    build = [sys.executable, copy + "/packages/build.py"]
+    subprocess.run(["strip", "-o", folder + "/program", os.path.join(HERE, "userbot_api")], **quiet)
+    subprocess.run([*build, "program", folder + "/program", "linux-x64", out], **quiet)
+    if kind == "Python":
+        wheel = next(n for n in os.listdir(out) if n.endswith(".whl"))
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--no-index", "--no-deps", "--target", folder + "/site", os.path.join(out, wheel)], **quiet)
+        return
+    subprocess.run([*build, "npm", out], **quiet)
+    for name in (n for n in os.listdir(out) if n.endswith(".tgz")):
+        place = os.path.join(folder, "node_modules", name.rsplit("-", 1)[0])
+        os.makedirs(place)
+        subprocess.run(["tar", "xzf", os.path.join(out, name), "-C", place, "--strip-components=1"], **quiet)
+
+
+async def package(kind, command, check, easy):
+    a, b = anna(), ben()
+    name = kind.lower() + "_package"
+    world, program = await world_and_program(name, a, b)
+    await program.stop()
+    room = world.add(Room(501, "Team", username="team_room"))
+    a.rooms.add(501), b.rooms.add(501)
+    for n in range(150):
+        world.post(room, b, f"line {n}")
+    if not shutil.which(command):
+        print("      not installed here:", kind)
+        return world, program
+    folder = os.path.join(program.folder, "work")
+    os.makedirs(folder)
+    install(kind, folder)
+    for source in (os.path.join(HERE, check), os.path.join(EXAMPLES, easy)):
+        shutil.copy(source, folder)
+    said, process = b"", None
+
+    async def begin(file, **more):
+        nonlocal process, said
+        said = b""
+        about = {"TRUST_KEY": telegram.TRUST, "PYTHONPATH": folder + "/site", "PYTHONUNBUFFERED": "1", **more}
+        process = await asyncio.create_subprocess_exec(command, file, cwd=folder, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, env={**os.environ, **about}, start_new_session=True, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+
+    async def until(text):
+        nonlocal said
+        while text not in said.decode():
+            more = await asyncio.wait_for(process.stdout.read(1000), 25)
+            if not more:
+                raise Wrong(f"{kind}: no {text!r} in {said.decode()[-2500:]}")
+            said += more
+
+    def write(text):
+        process.stdin.write(text.encode() + b"\n")
+
+    async def sent(count, before):
+        await asyncio.sleep(0 if count else 0.3)
+        for _ in range(500):
+            if len(world.sent) >= before + count:
+                break
+            await asyncio.sleep(0.02)
+        return [(to.id, q["message"], q.get("reply_to", {}).get("reply_to_msg_id")) for to, q in world.sent[before:]]
+
+    async def log_in():
+        await until("+15551234567: ")
+        write("what?")
+        write(f"+{a.phone}")
+        await until("Telegram has sent you a code")
+        await until("Code: ")
+        write("99999")
+        await until("the code is wrong")
+        write(world.codes[a.phone][0])
+        await until("Logged in as Anna")
+
+    async def exchange(text, count, sender=b, receiver=a, **more):
+        before = len(world.sent)
+        world.say(sender, receiver, text, **more)
+        return await sent(count, before)
+
+    def there(place):
+        return [m for number, m in {u["message"]["id"]: u["message"] for u in place.log if "message" in u}.items() if (id(place), number) not in world.office.gone]
+
+    async def seen(check):
+        for _ in range(500):
+            if check():
+                return
+            await asyncio.sleep(0.02)
+        raise Wrong(f"{kind}: did not happen, {said.decode()[-1500:]}")
+
+    try:
+        await begin(check)
+        await log_in()
+        for seconds in (2, 9):
+            await until(f"WAIT {seconds}")
+            world.refuse["messages.sendMessage"] = [420, f"FLOOD_WAIT_{seconds}", 1]
+            write("")
+        await until("READY")
+        same(sorted(n for n in os.listdir(folder + "/my_account") if n.startswith(".")), [".gitignore"])
+        await asyncio.sleep(0.5)
+        same([row[:2] for row in await exchange("/ping a b", 1)], [(1002, "pong a b")])
+        same([row[:2] for row in await exchange("!LATE", 2)], [(1002, "one"), (1002, "two")])
+        same(await exchange("number 41", 1), [(1002, "42", None)])
+        same(await exchange("ping", 0), [])
+        await exchange("/nothing", 0)
+        world.delete(room, [7])
+        await until("DELETED [7] Team")
+        await exchange("/break", 0)
+        await until("Error: broken on purpose")
+        child = int(subprocess.run(["pgrep", "-P", str(process.pid), "userbot_api"], capture_output=True, text=True, check=True).stdout.split()[0])
+        os.kill(child, signal.SIGKILL)
+        await until("starting it again")
+        same([row[:2] for row in await exchange("number 1", 1)], [(1002, "2")])
+        same(await exchange("ping", 0), [])
+        same([row[:2] for row in await exchange("/end", 1)], [(1002, "bye")])
+        await until("END")
+        same(await asyncio.wait_for(process.wait(), 10), 0, said.decode()[-1500:])
+        same(said.decode().count("Error: broken on purpose"), 1, said.decode())
+
+        shutil.rmtree(folder + "/my_account")
+        easy = os.path.basename(easy)
+        await begin(easy)
+        await until("api_id: ")
+        write("12345")
+        await until("api_hash: ")
+        write("0123456789abcdef" * 2)
+        await log_in()
+        same(oct(os.stat(folder + "/my_account/.env").st_mode & 0o777), "0o600")
+        await asyncio.sleep(0.5)
+        same([row[:2] for row in await exchange(".ping", 1, a, b)], [(1002, "pong")])
+        same(await exchange(".ping", 0), [])
+        world.post(room, a, ".who")
+        await seen(lambda: any(m["message"] == "Team, 2 members" for m in there(room)))
+        number = world.say(b, a, "worth keeping")
+        world.say(a, b, ".save", reply_to={"_": "messageReplyHeader", "reply_to_msg_id": number})
+        await seen(lambda: any(m["message"] == "worth keeping" and m.get("fwd_from") for m in there(a)))
+        await seen(lambda: not any(m["message"] == ".save" for m in there(a)))
+        picture = os.urandom(5000)
+        world.say(b, a, "look", media=telegram.Shown(world.keep("photo", picture, 2)))
+        await until("Saved ")
+        await until(".jpg")
+        with open(said.decode().rsplit("Saved ", 1)[1].split("\n")[0], "rb") as file:
+            same(file.read(), picture)
+        process.send_signal(signal.SIGINT)
+        same(await asyncio.wait_for(process.wait(), 10), 0, said.decode()[-1500:])
+        await begin(easy)
+        await until("Write .ping")
+        await asyncio.sleep(1)
+        same([row[:2] for row in await exchange(".ping", 1, a, b)], [(1002, "pong")])
+        os.killpg(process.pid, signal.SIGINT)
+        rest = await asyncio.wait_for(process.stdout.read(), 10)
+        same((await process.wait(), rest), (0, b""), "Ctrl+C")
+        print(f"      {kind} package: good")
+    finally:
+        if process and process.returncode is None:
+            os.killpg(process.pid, signal.SIGKILL)
+    return world, program
+
+
+@test
+async def python_package():
+    return await package("Python", PYTHON, "easy_check.py", "python/easy.py")
+
+
+@test
+async def javascript_package():
+    return await package("JavaScript", os.environ.get("EXAMPLES_NODE", "node"), "easy_check.mjs", "javascript/easy.mjs")
+
+
 @test
 async def solo_examples():
     a, b = anna(), ben()

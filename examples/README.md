@@ -1,5 +1,24 @@
 # Examples
 
+## The easiest start
+
+`python/easy.py` and `javascript/easy.mjs` need no server, only the package for [Python](../docs/python.md) or [JavaScript](../docs/javascript.md):
+
+    python3 python/easy.py
+    node javascript/easy.mjs
+
+They ask for the login at the first start and then listen to commands that you write yourself, in any chat:
+
+| | |
+|---|---|
+| `.ping` | answers "pong" |
+| `.save` | as a reply: forwards that message to your Saved Messages |
+| `.who` | shows the name of the chat and how many members it has |
+
+Photos that others send you privately are saved in the folder `downloads`.
+
+## With the server
+
 Every program of the first table does the same:
 
 1. shows which account it uses

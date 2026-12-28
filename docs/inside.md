@@ -13,6 +13,8 @@ start                 starts the program
 login                 logs an account in, or in again
 docs/                 the pages of this site
 examples/             programs in many languages that use the API
+packages/             the Python and the JavaScript package: `methods.txt` lists the methods with their parameters,
+                      `build.py` makes the code for both from it. GitHub builds them for all systems
 .env.example          every setting with its usual value, for a new data/.env
 data/.env             settings, `start` creates it
 data/accounts/        one encrypted database per account: login, known chats, waiting updates
@@ -20,6 +22,7 @@ data/accounts.key     the key to them (secret!)
 data/userbot_api.log  log, older ones end in .1, .2 and so on
 source/setup          builds the program, `bash source/setup test` runs all tests
 source/src/engine     connections, encryption, key exchange
+source/src/system.rs  what is different on Linux, macOS and Windows
 source/src/schema     Telegram's types to JSON and back
 source/src/files      file ids, uploads, downloads, other data centers
 source/src/accounts   accounts, logins, known chats

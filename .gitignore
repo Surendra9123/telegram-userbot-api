@@ -11,3 +11,10 @@ __pycache__/
 docs/raw/
 solo_data/
 docs/speed*
+dist/
+packages/python/telegram_userbot_api/types.py
+packages/python/telegram_userbot_api/methods.py
+packages/javascript/tables.js
+packages/javascript/index.d.ts
+examples/**/my_account/
+examples/**/downloads/

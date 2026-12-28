@@ -1,12 +1,15 @@
 ---
-title: Start
-description: Install the API, log in and send the first message
+title: Start the server
+description: Install the server, log in and send the first message
 nav_order: 2
 ---
 
-# Start
+# Start the server
 
-You need Linux on a 64-bit Intel or AMD computer. Everything else is fetched by the setup, on Debian and Ubuntu also the compiler and `git` (as root).
+{: .note }
+For a program in Python or JavaScript you do not need a server. Take the [Python](python.md) or the [JavaScript](javascript.md) package.
+
+You need Linux. Everything else is fetched by the setup, on Debian and Ubuntu also the compiler and `git` (as root).
 
 ## 1. Get the program
 
@@ -80,6 +83,10 @@ WantedBy=multi-user.target
 systemctl daemon-reload
 systemctl enable --now userbot-api
 ```
+
+## Without building
+
+The [releases](https://github.com/Surendra9123/telegram-userbot-api/releases) contain the finished program for Linux, Windows and macOS as `userbot_api-….tar.gz` or `.zip`. Unpack it, rename `.env.example` to `.env`, fill in `API_ID` and `API_HASH`, and start `userbot_api` in that folder. Logins and the log are kept there too. Log in as described under [Log in](login.md).
 
 ## Update
 

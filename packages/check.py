@@ -1,0 +1,63 @@
+# Telegram Userbot API, https://github.com/Surendra9123/telegram-userbot-api
+# Copyright (c) 2026 Surendra9123
+# Licensed under the MIT License, see the file LICENSE
+# SPDX-License-Identifier: MIT
+
+import os, platform, shutil, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request
+
+from telegram_userbot_api import ApiError, Client, filters
+from telegram_userbot_api.engine import Engine, program_path
+
+folder = tempfile.mkdtemp()
+keys = {"API_ID": "1", "API_HASH": "0" * 32}
+quiet = lambda *_: None
+engine = Engine(folder, keys, 0, quiet, quiet)
+assert engine.ask("admin/getAccounts", {}).result(20)["accounts"] == []
+
+second = Engine(folder, keys, 0, quiet, quiet)
+try:
+    second.ask("admin/getAccounts", {}).result(20)
+    sys.exit("the same folder was opened twice")
+except ApiError as problem:
+    print("Second program:", problem)
+second.stop()
+
+try:
+    engine.ask("login", {"qr": True}).result(60)
+    sys.exit("Telegram accepts wrong keys")
+except ApiError as problem:
+    print("Telegram:", problem)
+    assert "API_ID" in str(problem)
+
+began = time.time()
+engine.stop()
+assert engine.process.returncode == 0 and time.time() - began < 10, (engine.process.returncode, time.time() - began)
+shutil.rmtree(folder)
+settings = subprocess.run([sys.executable, "-m", "telegram_userbot_api", "settings"], capture_output=True, text=True, encoding="utf-8", check=True).stdout
+assert "API_ID=" in settings and shutil.which("telegram-userbot-api")
+
+with socket.socket() as place:
+    place.bind(("127.0.0.1", 0))
+    port = place.getsockname()[1]
+os.makedirs(folder)
+with open(os.path.join(folder, ".env"), "w") as file:
+    file.write(f"API_ID=1\nAPI_HASH={'0' * 32}\nPORT={port}\n")
+server = subprocess.Popen([program_path()], cwd=folder)
+for _ in range(100):
+    try:
+        urllib.request.urlopen(f"http://127.0.0.1:{port}/user1/getMe", timeout=5)
+    except urllib.error.HTTPError as answer:
+        print("Server:", answer.code, answer.read().decode())
+        break
+    except OSError:
+        time.sleep(0.1)
+else:
+    sys.exit("the server does not answer")
+server.terminate()
+server.wait(10)
+shutil.rmtree(folder)
+
+app = Client("nobody", workdir=folder)
+app.on_message(filters.me & filters.command("ping"))(lambda message: message.reply("pong"))
+assert not os.path.exists(folder)
+print("Good:", platform.system(), platform.machine(), "Python", platform.python_version())

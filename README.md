@@ -1,23 +1,45 @@
 # Telegram Userbot API
 
-An HTTP server that lets programs use Telegram **user accounts** the way the Bot API lets them use bots.
-It speaks Telegram's own protocol (MTProto) itself, with Telegram's types from [grammers](https://codeberg.org/Lonami/grammers).
+Programs for Telegram **user accounts**, in a few lines and very fast.
+
+```python
+from telegram_userbot_api import Client, filters
+
+app = Client("my_account")
+
+@app.on_message(filters.me & filters.command("ping"))
+def ping(message):
+    message.reply("pong")
+
+app.run()
+```
+
+The first start asks for your phone number and the code. Then write `.ping` in any chat.
 
 **Documentation: https://surendra9123.github.io/telegram-userbot-api/**
 
-    curl http://127.0.0.1:8090/user<token>/sendMessage -d chat_id=me -d text=Hello
+There are three ways to use it, all with the same methods:
 
-* Works with every language that can send an HTTP request, and with Bot API libraries such as aiogram and grammY
-* Can also be used [without a server](docs/pipe.md), the way TDLib is used: a program starts it and exchanges lines of JSON with it
+| | Install | For |
+|---|---|---|
+| [Python](docs/python.md) | `pip install telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.1.0` | the easiest start, works like Pyrogram |
+| [JavaScript](docs/javascript.md) | `npm install https://github.com/Surendra9123/telegram-userbot-api/releases/download/v0.1.0/telegram-userbot-api-0.1.0.tgz` | the same for Node.js, with types |
+| [Server](docs/start.md) | `git clone`, then `bash start` | every other language, many accounts: an HTTP server like the Bot API |
+
+The packages bring the finished program along, for Linux, Windows and macOS. Nothing has to be compiled.
+
+* Speaks Telegram's own protocol (MTProto) itself, with Telegram's types from [grammers](https://codeberg.org/Lonami/grammers)
+* The server works with every language that can send an HTTP request, and with Bot API libraries such as aiogram and grammY
+* Other programs can also [start it themselves](docs/pipe.md), the way TDLib is used, and exchange lines of JSON with it
 * Reads chats and their history, searches, joins, presses the buttons of bots, schedules messages
 * Reaches every method of the Telegram API directly, [with an example for each](https://surendra9123.github.io/telegram-userbot-api/raw/)
 * Sends and downloads files up to 2 GB, with Telegram Premium 4 GB
 * Stores updates before it hands them out, and fetches what was missed after an outage
 * Every account has its own encrypted database and its own limits
 
-## Start
+## Start the server
 
-You need Linux on a 64-bit Intel or AMD computer.
+You need Linux. For another system take the finished program from the [releases](https://github.com/Surendra9123/telegram-userbot-api/releases).
 
     git clone https://github.com/Surendra9123/telegram-userbot-api.git
     cd telegram-userbot-api
@@ -46,7 +68,8 @@ The pages of the site are in [docs](docs/index.md):
 
 | | |
 |---|---|
-| [Start](docs/start.md) | install, run as a service, update |
+| [Python](docs/python.md), [JavaScript](docs/javascript.md) | the packages: first program, filters, files, errors |
+| [Start the server](docs/start.md) | install, run as a service, update |
 | [Log in](docs/login.md) | phone number, QR code, existing session |
 | [Requests](docs/requests.md) | address, parameters, errors, Bot API libraries |
 | [Without a server](docs/pipe.md) | use the program alone, without HTTP |

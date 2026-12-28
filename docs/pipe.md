@@ -6,6 +6,9 @@ nav_order: 5
 
 # Without a server
 
+{: .note }
+For Python and JavaScript there are finished packages that do all of this for you: [Python](python.md), [JavaScript](javascript.md).
+
 Your program can start `userbot_api` itself and talk to it directly, the way TDLib is used. There is no HTTP server, no port and no token: requests go in as lines of JSON, answers and updates come out as lines of JSON.
 
 ```bash
