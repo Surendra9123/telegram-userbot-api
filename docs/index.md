@@ -24,6 +24,7 @@ It runs on your own server and speaks Telegram's protocol (MTProto) itself, with
 
 * **Any language**: Everything that can send an HTTP request can use it. There are [ready programs](examples.md) in nine languages
 * **Bot API libraries**: aiogram and grammY work after changing the [server address](requests.md#libraries-made-for-bots)
+* **No server needed**: a program can also [start it and talk to it directly](pipe.md), the way TDLib is used
 * **More than bots can do**: read [chats and their history](user-methods.md), search, join, press the buttons of bots, schedule messages
 * **All of Telegram**: [every method](raw.md) of the Telegram API can be called directly, with an example for each
 * **Files**: up to 2 GB, with Telegram Premium [4 GB](files.md)

@@ -437,7 +437,17 @@ pub async fn texts(me: &Account, wanted: Vec<Wanted>) -> Result<Vec<String>, Api
     Ok(out)
 }
 
-pub async fn get_updates(me: &Account, offset: i64, limit: usize, timeout: f64, allowed: Option<Vec<String>>) -> Result<String, ApiError> {
+pub fn hook_is_set() -> ApiError {
+    ApiError::new(409, "Conflict: can't use getUpdates method while webhook is active; use deleteWebhook to delete the webhook first")
+}
+
+pub fn end_reading(me: &Account) {
+    let mut inbox = me.inbox.borrow_mut();
+    inbox.reader += 1;
+    inbox.wake.notify_waiters();
+}
+
+pub async fn next(me: &Account, offset: i64, limit: usize, timeout: f64, allowed: Option<Vec<String>>) -> Result<(i64, Vec<String>), ApiError> {
     let end = util::now() + timeout.clamp(0.0, LONGEST_WAIT);
     let hooked = me.inbox.borrow().hook.is_some();
     let (wake, reader) = {
@@ -457,7 +467,7 @@ pub async fn get_updates(me: &Account, offset: i64, limit: usize, timeout: f64, 
         tokio::pin!(woken);
         woken.as_mut().enable();
         if me.inbox.borrow().hook.is_some() {
-            return Err(ApiError::new(409, "Conflict: can't use getUpdates method while webhook is active; use deleteWebhook to delete the webhook first"));
+            return Err(hook_is_set());
         }
         if me.inbox.borrow().reader != reader {
             return Err(ApiError::new(409, "Conflict: terminated by other getUpdates request; make sure that only one program reads the updates"));
@@ -470,11 +480,12 @@ pub async fn get_updates(me: &Account, offset: i64, limit: usize, timeout: f64, 
             return Err(ApiError::new(503, format!("Service Unavailable: Telegram refuses the login of this account: {why}")));
         }
         if count > 0 || left <= 0.0 {
+            let last = found.last().map_or(offset - 1, |w| w.0);
             let found = texts(me, found).await?;
             if count > 0 && found.is_empty() {
                 continue;
             }
-            return Ok(format!("[{}]", found.join(",")));
+            return Ok((last, found));
         }
         if me.closed.get() {
             return Err(ApiError::new(401, "Unauthorized: the account was logged out"));

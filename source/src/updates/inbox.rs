@@ -259,6 +259,10 @@ impl Inbox {
         self.lines.get(&place).is_some_and(|l| l.behind > 0)
     }
 
+    pub fn is_ahead(&self) -> bool {
+        self.lines.values().any(|l| l.waiting.iter().any(|s| s.own) || l.behind > 0 && !self.marks.is_empty())
+    }
+
     pub fn due(&mut self, now: f64) -> (Vec<i64>, Vec<(i64, Vec<Step>)>, f64) {
         if now - self.heard > SILENCE {
             self.heard = now;

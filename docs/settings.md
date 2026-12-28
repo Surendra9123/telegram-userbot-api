@@ -1,7 +1,7 @@
 ---
 title: Settings
 description: Every setting of data/.env with its usual value
-nav_order: 8
+nav_order: 9
 ---
 
 # Settings

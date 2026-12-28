@@ -72,6 +72,16 @@ Every method of this API is there: `getChatHistory` is `app.get_chat_history(…
 
 `python3 python/raw.py` calls [methods of Telegram itself](../docs/raw.md): it reads the last messages in Saved Messages, sends one there, changes it and deletes it again.
 
+### Without a server
+
+`python/solo.py` and `javascript/solo.mjs` need no running API: they start the program themselves and talk to it directly, see [Without a server](../docs/pipe.md). Each is a small client to copy into your own project, and a complete program too:
+
+    export API_ID=12345 API_HASH=0123456789abcdef0123456789abcdef
+    python3 python/solo.py
+    node javascript/solo.mjs
+
+The first start asks for phone number, code and password. The login stays in the folder `solo_data` (`FOLDER` changes it). It is a login of its own: do not use the folder `data` of a running API.
+
 ### With a Bot API library
 
 Libraries made for bots work too. They only need the address of this server and the account's token.

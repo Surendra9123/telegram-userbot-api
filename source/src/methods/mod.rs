@@ -348,7 +348,8 @@ async fn get_updates(me: &Rc<Account>, params: &Params) -> Result<String, ApiErr
     let kinds = allowed(params)?;
     let limit = params.int("limit").unwrap_or(MOST_UPDATES).clamp(1, MOST_UPDATES) as usize;
     let timeout = params.int("timeout").unwrap_or(0) as f64;
-    updates::get_updates(me, params.int("offset").unwrap_or(0), limit, timeout, kinds).await
+    let (_, found) = updates::next(me, params.int("offset").unwrap_or(0), limit, timeout, kinds).await?;
+    Ok(format!("[{}]", found.join(",")))
 }
 
 pub async fn log_out(me: &Rc<Account>) -> Result<Value, ApiError> {

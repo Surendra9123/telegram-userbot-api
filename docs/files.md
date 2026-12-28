@@ -1,7 +1,7 @@
 ---
 title: Files
 description: Send and download files up to 4 GB
-nav_order: 6
+nav_order: 7
 ---
 
 # Files

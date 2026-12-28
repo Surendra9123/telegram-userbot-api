@@ -9,3 +9,4 @@ examples/javascript/package-lock.json
 examples/rust/target/
 __pycache__/
 docs/raw/
+solo_data/

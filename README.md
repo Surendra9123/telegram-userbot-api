@@ -8,6 +8,7 @@ It speaks Telegram's own protocol (MTProto) itself, with Telegram's types from [
     curl http://127.0.0.1:8090/user<token>/sendMessage -d chat_id=me -d text=Hello
 
 * Works with every language that can send an HTTP request, and with Bot API libraries such as aiogram and grammY
+* Can also be used [without a server](docs/pipe.md), the way TDLib is used: a program starts it and exchanges lines of JSON with it
 * Reads chats and their history, searches, joins, presses the buttons of bots, schedules messages
 * Reaches every method of the Telegram API directly, [with an example for each](https://surendra9123.github.io/telegram-userbot-api/raw/)
 * Sends and downloads files up to 2 GB, with Telegram Premium 4 GB
@@ -39,6 +40,7 @@ The pages of the site are in [docs](docs/index.md):
 | [Start](docs/start.md) | install, run as a service, update |
 | [Log in](docs/login.md) | phone number, QR code, existing session |
 | [Requests](docs/requests.md) | address, parameters, errors, Bot API libraries |
+| [Without a server](docs/pipe.md) | use the program alone, without HTTP |
 | [Methods](docs/methods.md) | [of the Bot API](docs/bot-methods.md), [for user accounts](docs/user-methods.md), [any other](docs/raw.md), [access hashes](docs/access-hashes.md) |
 | [Files](docs/files.md) | send and download |
 | [Updates](docs/updates.md) | `getUpdates` and webhooks |

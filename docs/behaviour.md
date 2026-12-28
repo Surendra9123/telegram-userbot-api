@@ -1,7 +1,7 @@
 ---
 title: What it takes care of
 description: Outages, missed updates and the limits of user accounts
-nav_order: 10
+nav_order: 11
 ---
 
 # What it takes care of

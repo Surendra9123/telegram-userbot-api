@@ -1,7 +1,7 @@
 ---
 title: Open it to others
 description: Run the API for other people, with limits and admin methods
-nav_order: 9
+nav_order: 10
 ---
 
 # Open it to others

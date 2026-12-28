@@ -133,19 +133,26 @@ async fn respond(server: Rc<Server>, request: Request<Incoming>) -> Response<Rep
         read_rest(&head, &mut body, size).await;
     }
     let mut response = Response::builder().header(CONTENT_TYPE, "application/json");
-    let body = match result {
+    if let Err(e) = &result {
+        response = response.status(StatusCode::from_u16(e.code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR));
+        if e.wait > 0 {
+            response = response.header(RETRY_AFTER, e.wait);
+        }
+    }
+    response.body(Reply::whole(body_of(&result).into())).unwrap_or_default()
+}
+
+pub fn body_of(result: &Result<String, ApiError>) -> String {
+    match result {
         Ok(result) => format!("{{\"ok\":true,\"result\":{result}}}"),
         Err(e) => {
-            response = response.status(StatusCode::from_u16(e.code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR));
             let mut body = json!({ "ok": false, "error_code": e.code, "description": e.text });
             if e.wait > 0 {
-                response = response.header(RETRY_AFTER, e.wait);
                 body["parameters"] = json!({ "retry_after": e.wait });
             }
             body.to_string()
         }
-    };
-    response.body(Reply::whole(body.into())).unwrap_or_default()
+    }
 }
 
 fn not_found() -> ApiError {
@@ -205,7 +212,7 @@ async fn answer(server: Rc<Server>, parts: &[&str], head: &Parts, body: &mut Inc
     .await
 }
 
-async fn alone(server: Rc<Server>, work: impl std::future::Future<Output = Result<String, ApiError>> + 'static) -> Result<String, ApiError> {
+pub async fn alone(server: Rc<Server>, work: impl std::future::Future<Output = Result<String, ApiError>> + 'static) -> Result<String, ApiError> {
     server.busy.set(server.busy.get() + 1);
     let busy = Busy(server);
     let task = tokio::task::spawn_local(async move {

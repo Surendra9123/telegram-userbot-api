@@ -149,12 +149,18 @@ impl Given<'_> {
     }
 }
 
-pub fn load(path: &str) -> Result<Config, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{path} cannot be read: {e}"))?;
+pub fn load(path: &str, piped: bool) -> Result<Config, String> {
+    let text = match std::fs::read_to_string(path) {
+        Err(e) if piped && e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        text => text.map_err(|e| format!("{path} cannot be read: {e}"))?,
+    };
     let mut found = HashMap::new();
     for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
         let (name, value) = line.split_once('=').ok_or_else(|| format!("{path}: a line without \"=\": {}", line.chars().take(20).collect::<String>()))?;
         found.insert(name.trim().to_string(), value.trim().trim_matches(['"', '\'']).to_string());
+    }
+    if piped {
+        found.extend(["API_ID", "API_HASH"].into_iter().filter_map(|name| Some((name.to_string(), std::env::var(name).ok()?))));
     }
     let mut given = Given { path, found, public: false };
     let public = given.yes("PUBLIC")?;
@@ -191,7 +197,7 @@ pub fn load(path: &str) -> Result<Config, String> {
         log_level: LEVELS.iter().find(|l| l.0 == level).map(|l| l.1).ok_or_else(|| format!("{path}: LOG_LEVEL must be info, notice, warning or error"))?,
         log_bytes: given.number("LOG_MAX_MB")? << 20,
         log_backups: given.number("LOG_BACKUPS")? as u32,
-        log_screen: given.yes("LOG_SCREEN")?,
+        log_screen: given.yes("LOG_SCREEN")? && !piped,
         limits,
     };
     match given.found.keys().min() {

@@ -1,7 +1,7 @@
 ---
 title: Inside
 description: Folders, databases, tests and credits
-nav_order: 12
+nav_order: 13
 ---
 
 # Inside
@@ -29,6 +29,7 @@ source/src/config.rs  the settings and their usual values
 source/src/limits.rs  what an account may use
 source/src/admin.rs   the admin methods
 source/src/http.rs    the HTTP server
+source/src/pipe.rs    the mode without a server
 source/src/web.rs     links and webhooks, http and https
 source/src/store.rs   the databases
 source/src/safe.rs    their encryption

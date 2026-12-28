@@ -3390,6 +3390,235 @@ async def raw_example():
     return world, program
 
 
+class Piped:
+    def __init__(self, name, account=None, folder="data"):
+        self.home = os.path.join(HERE, "runs", name)
+        self.folder, self.account, self.number, self.answers, self.updates, self.odd = folder, account, 0, {}, [], []
+
+    async def start(self, **more):
+        os.makedirs(self.home, exist_ok=True)
+        about = {"API_ID": "12345", "API_HASH": "0123456789abcdef" * 2, "TRUST_KEY": telegram.TRUST}
+        pipes = dict(stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, limit=1 << 26)
+        self.process = await asyncio.create_subprocess_exec(os.path.join(HERE, "userbot_api"), "pipe", self.folder, cwd=self.home, env={**os.environ, **about, **more}, **pipes)
+        self.reader = asyncio.create_task(self.read())
+        return self
+
+    async def read(self):
+        async for line in self.process.stdout:
+            line = json.loads(line)
+            if "update" in line:
+                self.updates.append((line["account"], line["update"]))
+            elif isinstance(line.get("id"), int) and line["id"] in self.answers:
+                self.answers.pop(line["id"]).set_result(line)
+            else:
+                self.odd.append(line)
+
+    def write(self, text):
+        self.process.stdin.write(text.encode() + b"\n")
+
+    async def ask(self, method, good=True, /, account=None, **params):
+        self.number += 1
+        self.answers[self.number] = answer = asyncio.get_running_loop().create_future()
+        self.write(json.dumps({"id": self.number, "account": account or self.account, "method": method, "params": params}))
+        answer = await asyncio.wait_for(answer, 60)
+        if good and not answer["ok"]:
+            raise Wrong(f"{method} {params}: {answer}")
+        return answer["result"] if good else answer
+
+    async def login(self, world, person):
+        state = await self.ask("login", phone_number="+" + person.phone)
+        state = await self.ask("login", login=state["login"], code=world.codes[person.phone][0])
+        has(state, {"state": "ready", "user": {"id": person.id}}, "login")
+
+    async def until(self, true, what):
+        for _ in range(400):
+            if true():
+                return
+            await asyncio.sleep(0.02)
+        raise Wrong(what)
+
+    async def end(self, limit=3):
+        began = time.time()
+        self.process.stdin.close()
+        code = await asyncio.wait_for(self.process.wait(), 10)
+        same(code, 0, (await self.process.stderr.read()).decode()[-500:])
+        await self.reader
+        assert time.time() - began < limit, f"the end took {time.time() - began:.1f}s"
+
+
+@test
+async def without_server():
+    a, b = anna(), ben()
+    world = World(1)
+    world.add(a), world.add(b)
+    await world.start()
+    program = Program("without_server", world)
+    os.remove(program.folder + "/.env")
+    solo = await Piped("without_server").start()
+    has(await solo.ask("getMe", False), {"ok": False, "error_code": 401, "description": "Unauthorized: the account is not logged in, use the method login"})
+    await solo.login(world, a)
+    same((await solo.ask("getMe"))["first_name"], "Anna")
+    has(await solo.ask("sendMessage", chat_id="@ben_b", text="<b>hi</b>", parse_mode="HTML"), {"text": "hi", "chat": {"id": 1002}})
+    same((await solo.ask("raw/users.getUsers", id=["me"]))[0]["first_name"], "Anna")
+    same((await solo.ask("nothing", False))["error_code"], 404)
+
+    for text, what in [
+        ("{", "Bad Request: can't parse the JSON of the request: EOF while parsing an object at line 2 column 0"),
+        ("[]", "Bad Request: a request must be a JSON object"),
+        ("{}", "Bad Request: method not specified"),
+        ('{"method":"getMe","params":1}', "Bad Request: params must be a JSON object"),
+        ('{"method":"sendMessage","text":"x"}', "Bad Request: a request has no field text, parameters of the method belong into params"),
+        ('{"method":"getMe","account":7}', "Unauthorized: the account is not logged in, use the method login"),
+    ]:
+        solo.odd.clear()
+        solo.write(text)
+        await solo.until(lambda: solo.odd, "no answer to " + text)
+        same((solo.odd[0]["id"], solo.odd[0]["ok"], solo.odd[0]["description"]), (None, False, what))
+    solo.odd.clear()
+    solo.write("\n  \n" + '{"id":{"own":"name"},"method":"getMe"}')
+    await solo.until(lambda: solo.odd, "no answer to a request with its own id")
+    same((solo.odd[0]["id"], solo.odd[0]["ok"]), ({"own": "name"}, True))
+
+    answers = await asyncio.gather(*[solo.ask("getLimits") for _ in range(3000)])
+    same(len(answers), 3000)
+
+    world.say(b, a, "early")
+    await asyncio.sleep(0.5)
+    same(solo.updates, [], "updates come only when they are asked for")
+    same(await solo.ask("receiveUpdates", allowed_updates=["message"]), True)
+    for n in range(50):
+        world.say(b, a, f"text {n}")
+    await solo.until(lambda: len(solo.updates) >= 51, "updates are missing")
+    same([(account, u["message"]["text"]) for account, u in solo.updates], [(1001, "early")] + [(1001, f"text {n}") for n in range(50)])
+
+    data = os.urandom(3_300_000)
+    open(solo.home + "/big.bin", "wb").write(data)
+    sent = await solo.ask("sendDocument", chat_id="me", document="file://" + solo.home + "/big.bin")
+    got = await solo.ask("downloadFile", file_id=sent["document"]["file_id"], path="copy.bin")
+    same(got, {"path": solo.home + "/copy.bin", "file_size": len(data)})
+    same(open(solo.home + "/copy.bin", "rb").read() == data, True, "the downloaded file")
+    has(await solo.ask("downloadFile", False, file_id=sent["document"]["file_id"], path="nowhere/copy.bin"), {"error_code": 400})
+    has(await solo.ask("downloadFile", False, file_id="nothing", path="x"), {"error_code": 400})
+    same(sorted(n for n in os.listdir(solo.home) if n.endswith(".part")), [])
+
+    await solo.login(world, b)
+    has(await solo.ask("getMe", False), {"error_code": 400, "description": "Bad Request: account not specified, several are logged in"})
+    same([(await solo.ask("getMe", account=p.id))["id"] for p in (a, b)], [a.id, b.id])
+    same((await solo.ask("admin/getAccounts"))["total_count"], 2)
+    solo.account = a.id
+
+    solo.updates.clear()
+    await solo.login(world, a)
+    world.say(b, a, "after a new login")
+    await solo.until(lambda: solo.updates, "no updates after a new login")
+    same(solo.updates[0][1]["message"]["text"], "after a new login")
+
+    second = await Piped("without_server").start()
+    server = await asyncio.create_subprocess_exec(os.path.join(HERE, "userbot_api"), cwd=solo.home + "/data", stderr=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL, env=os.environ)
+    code, said = await asyncio.wait_for(second.process.wait(), 10), (await second.process.stderr.read()).decode()
+    same((code, said), (1, f"another Userbot API uses {solo.home}/data\n"))
+    same(await server.wait(), 2, "a server without settings")
+    program.folder = solo.home + "/data"
+    program.write()
+    server = await asyncio.create_subprocess_exec(os.path.join(HERE, "userbot_api"), cwd=solo.home + "/data", stderr=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL, env=os.environ)
+    same((await asyncio.wait_for(server.wait(), 10), (await server.stderr.read()).decode()), (1, said), "a server in the same folder")
+    same((await solo.ask("getMe"))["id"], a.id, "the first program goes on")
+
+    solo.process.send_signal(signal.SIGINT)
+    await asyncio.sleep(0.2)
+    same((await solo.ask("getMe"))["id"], a.id, "Ctrl+C is for the program that uses this one")
+    waiting = await solo.ask("getUpdates", account=b.id, allowed_updates=["poll"])
+    waiting = waiting[-1]["update_id"] + 1 if waiting else 0
+    late = [asyncio.create_task(solo.ask("sendMessage", chat_id="@ben_b", text=f"last {n}")) for n in range(20)]
+    reading = asyncio.create_task(solo.ask("getUpdates", False, account=b.id, offset=waiting, timeout=50))
+    await asyncio.sleep(0)
+    await solo.end()
+    same([(await t)["text"] for t in late], [f"last {n}" for n in range(20)], "everything is answered before the end")
+    same((await reading)["error_code"], 409)
+
+    once = await Piped("without_server", a.id).start()
+    one = asyncio.create_task(once.ask("sendMessage", chat_id="me", text="only one line"))
+    await asyncio.sleep(0)
+    await once.end()
+    same((await one)["text"], "only one line", "one request and the end of the input")
+
+    world.say(b, a, "while it was off")
+    solo = await Piped("without_server", a.id).start()
+    await solo.ask("receiveUpdates")
+    await solo.until(lambda: solo.updates, "no updates after a restart")
+    same([u["message"]["text"] for _, u in solo.updates], ["while it was off"], "nothing comes twice")
+
+    dead = subprocess.Popen(["bash", "-c", f'exec 3> >(exec "{HERE}/userbot_api" pipe gone > >(sleep 0.5)); echo \'{{"method":"login","params":{{"phone_number":"+{b.phone}"}}}}\' >&3; sleep 0.3'], cwd=solo.home, env={**os.environ, "API_ID": "1", "API_HASH": "0" * 32, "TRUST_KEY": telegram.TRUST})
+    dead.wait()
+    began = time.time()
+    while subprocess.run(["pgrep", "-f", "userbot_api pipe gone"], stdout=subprocess.DEVNULL).returncode == 0:
+        assert time.time() - began < 6, "the program goes on without the one that started it"
+        await asyncio.sleep(0.05)
+
+    reading = asyncio.create_task(solo.ask("getUpdates", False, offset=solo.updates[-1][1]["update_id"] + 1, timeout=50))
+    await asyncio.sleep(0.2)
+    solo.process.send_signal(signal.SIGTERM)
+    same(await asyncio.wait_for(solo.process.wait(), 2), 0, "exit code")
+    same((await reading)["error_code"], 409)
+    text = open(solo.home + "/data/console.txt", "w")
+    text.write((await solo.process.stderr.read()).decode())
+    text.close()
+    same("without a server" in open(solo.home + "/data/userbot_api.log").read(), True)
+    return world, program
+
+
+@test
+async def solo_examples():
+    a, b = anna(), ben()
+    world, program = await world_and_program("solo_examples", a, b)
+    await program.stop()
+    for name, command in {"Python": (PYTHON, "python/solo.py"), "JavaScript": (os.environ.get("EXAMPLES_NODE", "node"), "javascript/solo.mjs")}.items():
+        if not runs_here(name, command):
+            print("      not installed here:", name)
+            continue
+        folder = os.path.join(program.folder, name)
+        about = {"FOLDER": folder, "PROGRAM": os.path.join(HERE, "userbot_api"), "API_ID": "12345", "API_HASH": "0123456789abcdef" * 2, "TRUST_KEY": telegram.TRUST, "PYTHONUNBUFFERED": "1"}
+        process = await asyncio.create_subprocess_exec(*command, cwd=EXAMPLES, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, env={**os.environ, **about}, start_new_session=True)
+        said = b""
+
+        async def until(text):
+            nonlocal said
+            while text not in said.decode():
+                more = await asyncio.wait_for(process.stdout.read(1000), 20)
+                if not more:
+                    raise Wrong(f"{name}: no {text!r} in {said.decode()[-1500:]}")
+                said += more
+
+        try:
+            await until("country code: ")
+            process.stdin.write(f"+{a.phone}\n".encode())
+            await until("Code: ")
+            process.stdin.write(b"99999\n")
+            await until("the code is wrong")
+            process.stdin.write(world.codes[a.phone][0].encode() + b"\n")
+            await until("Write .ping")
+            assert "Logged in as Anna" in said.decode(), said
+            before = len(world.sent)
+            world.say(b, a, ".ping")
+            world.say(a, b, ".ping")
+            asked = a.next_id - 1
+            for _ in range(400):
+                if len(world.sent) > before:
+                    break
+                await asyncio.sleep(0.02)
+            await asyncio.sleep(0.2)
+            same([(to.id, q["message"], q["reply_to"]["reply_to_msg_id"]) for to, q in world.sent[before:]], [(b.id, "pong", asked)], name)
+            os.killpg(process.pid, signal.SIGINT)
+            rest = await asyncio.wait_for(process.stdout.read(), 8)
+            same((await process.wait(), rest), (0, b""), name)
+            print(f"      without a server in {name}: good")
+        finally:
+            if process.returncode is None:
+                os.killpg(process.pid, signal.SIGKILL)
+    program.process = None
+    return world, program
+
+
 async def run(name):
     began = time.time()
     world = program = None
