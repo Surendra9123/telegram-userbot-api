@@ -45,6 +45,7 @@ const SALT_MARGIN: f64 = 60.0;
 const START: usize = 28;
 const FIRST: usize = START + 40;
 const BIGGEST_PACKET: usize = 1 << 24;
+const ACKS_TOGETHER: usize = 100;
 const TICK: Duration = Duration::from_millis(20);
 const CONNECT_LIMIT: f64 = 4.0;
 const GRACE: f64 = 3.0;
@@ -682,7 +683,7 @@ impl Session {
         buf.drain(..from);
         let mut lane = self.lane.borrow_mut();
         lane.inbuf = buf;
-        let greeted = lane.greeted;
+        let soon = lane.greeted && (util::now() - lane.pinged > TICK.as_secs_f64() || lane.acks.len() > ACKS_TOGETHER);
         if let Some(stream) = &lane.stream {
             util::set_option(stream.as_raw_fd(), libc::TCP_QUICKACK, 1);
         }
@@ -690,7 +691,7 @@ impl Session {
         drop(lane);
         if queued {
             self.send_queue();
-        } else if greeted && thanks {
+        } else if soon && thanks {
             self.ping();
         }
         Ok(())

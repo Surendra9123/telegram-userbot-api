@@ -2975,6 +2975,7 @@ async def many_people():
         if n % 40 == 39:
             got += await me.updates(40)
     same([(u["message"]["from"]["first_name"], u["message"]["text"]) for u in got], [(f"P{n}", f"from {n}") for n in range(400)])
+    world.only_named = True
     await asyncio.sleep(1.5)
     for _ in range(2):
         has(await me("sendMessage", chat_id=2399, text="hi"), {"chat": {"first_name": "P399"}})

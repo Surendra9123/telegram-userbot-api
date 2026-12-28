@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 const AT_ONCE: usize = 2000;
 const MOST_WAITING: usize = 200_000;
+const GATHER: Duration = Duration::from_millis(5);
 const TRY_AGAIN: Duration = Duration::from_secs(1);
 const TIDY_AFTER: Duration = Duration::from_secs(if cfg!(feature = "fake") { 1 } else { 30 });
 const TIDY_EVERY: Duration = Duration::from_secs(600);
@@ -97,6 +98,12 @@ struct Book {
     path: PathBuf,
     account: i64,
     stored: Stored,
+}
+
+#[derive(Default)]
+struct Newest<'a> {
+    state: Option<&'a String>,
+    channels: HashMap<i64, i32>,
 }
 
 fn json(text: &[u8]) -> Value {
@@ -329,31 +336,46 @@ impl Book {
 
     fn write(&self, changes: &[Change]) -> rusqlite::Result<()> {
         let tx = self.db.unchecked_transaction()?;
-        changes.iter().try_for_each(|c| self.write_one(&tx, c))?;
+        let mut newest = Newest::default();
+        changes.iter().try_for_each(|c| self.write_one(&tx, c, &mut newest))?;
+        if let Some(state) = newest.state {
+            self.fact(&tx, STATE, 0, state.as_bytes())?;
+        }
+        newest.channels.iter().try_for_each(|(id, pts)| self.fact(&tx, CHANNEL, *id, &pts.to_le_bytes()).map(|_| ()))?;
         tx.commit()
     }
 
-    fn write_one(&self, tx: &Transaction, change: &Change) -> rusqlite::Result<()> {
+    fn write_one<'a>(&self, tx: &Transaction, change: &'a Change, newest: &mut Newest<'a>) -> rusqlite::Result<()> {
         match change {
-            Change::Together(all) => return all.iter().try_for_each(|c| self.write_one(tx, c)),
+            Change::Together(all) => return all.iter().try_for_each(|c| self.write_one(tx, c, newest)),
+            Change::State(state) => newest.state = Some(state),
+            Change::Channel(id, pts) => {
+                newest.channels.insert(*id, *pts);
+            }
+            other => {
+                self.write_other(tx, other)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn write_other(&self, tx: &Transaction, change: &Change) -> rusqlite::Result<usize> {
+        Ok(match change {
             Change::Login { token, dc, key, me } => {
                 let login = json!({ "token": token, "dc": dc, "key": base64_of(key), "me": me });
                 self.fact(tx, LOGIN, 0, login.to_string().as_bytes())?
             }
-            Change::State(state) => self.fact(tx, STATE, 0, state.as_bytes())?,
             Change::Limits(limits) => self.fact(tx, LIMITS, 0, limits.as_bytes())?,
             Change::Peer(id, data) => self.fact(tx, PEER, *id, data.as_bytes())?,
             Change::Forget(id) => tx.prepare_cached("DELETE FROM facts WHERE place = ?")?.execute([self.safe.place(PEER, *id)])?,
-            Change::Channel(id, pts) => self.fact(tx, CHANNEL, *id, &pts.to_le_bytes())?,
             Change::Key(dc, key) => self.fact(tx, KEY, *dc as i64, key)?,
             Change::Update(id, date, text) => {
                 tx.prepare_cached("INSERT OR REPLACE INTO updates VALUES(?, ?, ?)")?.execute(params![id, date, self.safe.close(*id, &pack(text))])?
             }
             Change::Confirmed(before) => tx.prepare_cached("DELETE FROM updates WHERE id < ?")?.execute([before])?,
             Change::Delivered(id) => tx.prepare_cached("DELETE FROM updates WHERE id = ?")?.execute([id])?,
-            Change::Remove | Change::Close | Change::Flush(_) | Change::Read { .. } => 0,
-        };
-        Ok(())
+            _ => 0,
+        })
     }
 
     fn tell(&self, change: &Change, on_disk: bool) {
@@ -373,7 +395,7 @@ impl Book {
     }
 
     fn work(self, rx: Receiver<Change>) {
-        let (mut untidy, mut tidied) = (false, Instant::now());
+        let (mut untidy, mut tidied, mut written) = (false, Instant::now(), None::<Instant>);
         loop {
             let first = match rx.recv_timeout(if untidy { TIDY_AFTER } else { Duration::MAX }) {
                 Ok(first) => first,
@@ -391,6 +413,9 @@ impl Book {
             untidy = true;
             let mut changes = Vec::new();
             self.receive(first, &mut changes);
+            if let Some(rest) = written.and_then(|at| GATHER.checked_sub(at.elapsed())).filter(|_| !changes.is_empty()) {
+                std::thread::sleep(rest);
+            }
             while changes.len() < AT_ONCE {
                 let Ok(next) = rx.try_recv() else { break };
                 self.receive(next, &mut changes);
@@ -424,6 +449,7 @@ impl Book {
                 }
                 changes[known..].iter().for_each(|c| self.tell(c, false));
             }
+            written = Some(Instant::now());
             let answers: Vec<_> = changes.into_iter().filter_map(|c| if let Change::Flush(done) = c { Some(done) } else { None }).collect();
             if closed {
                 drop(self.db);
