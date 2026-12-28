@@ -1,0 +1,461 @@
+use crate::pack::{pack, unpack};
+use crate::safe::Safe;
+use crate::schema::decode::base64_of;
+use crate::schema::encode::from_base64;
+use crate::util;
+use rusqlite::{params, Connection, Transaction};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::fs;
+use std::io::Write;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use std::time::{Duration, Instant};
+
+const AT_ONCE: usize = 2000;
+const MOST_WAITING: usize = 200_000;
+const TRY_AGAIN: Duration = Duration::from_secs(1);
+const TIDY_AFTER: Duration = Duration::from_secs(if cfg!(feature = "fake") { 1 } else { 30 });
+const TIDY_EVERY: Duration = Duration::from_secs(600);
+const READ_LIMIT: Duration = Duration::from_secs(10);
+const STACK: usize = 512 << 10;
+const CACHE_KB: i64 = 128;
+const LOG_PAGES: i64 = 128;
+const LOG_BYTES: i64 = 64 << 10;
+const SHRINKS: i64 = 2;
+const MORE_FILES: [&str; 3] = ["", "-wal", "-shm"];
+
+const LOGIN: u8 = 0;
+const STATE: u8 = 1;
+const PEER: u8 = 2;
+const CHANNEL: u8 = 3;
+const KEY: u8 = 4;
+const LIMITS: u8 = 5;
+
+const TABLES: &str = "
+CREATE TABLE IF NOT EXISTS facts(place INTEGER PRIMARY KEY, data BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS updates(id INTEGER PRIMARY KEY, date INTEGER NOT NULL, data BLOB NOT NULL);
+";
+
+pub struct Waiting {
+    pub id: i64,
+    pub chat: i64,
+    pub date: i64,
+    pub size: usize,
+    text: Option<String>,
+}
+
+#[derive(Default)]
+pub struct Saved {
+    pub id: i64,
+    pub token: String,
+    pub dc: i32,
+    pub key: Vec<u8>,
+    pub me: Value,
+    pub state: Value,
+    pub peers: Vec<(i64, String)>,
+    pub channels: HashMap<i64, i32>,
+    pub updates: Vec<Waiting>,
+    pub keys: Vec<(i32, Vec<u8>)>,
+    pub limits: Value,
+}
+
+pub enum Change {
+    Login { token: String, dc: i32, key: Vec<u8>, me: Value },
+    State(String),
+    Peer(i64, String),
+    Forget(i64),
+    Channel(i64, i32),
+    Limits(String),
+    Key(i32, Vec<u8>),
+    Update(i64, i64, String),
+    Confirmed(i64),
+    Delivered(i64),
+    Together(Vec<Change>),
+    Read { from: i64, to: i64, done: tokio::sync::oneshot::Sender<Vec<(i64, String)>> },
+    Remove,
+    Close,
+    Flush(tokio::sync::oneshot::Sender<()>),
+}
+
+pub type Stored = tokio::sync::mpsc::UnboundedSender<(i64, i64, bool)>;
+
+pub struct Vault {
+    folder: PathBuf,
+    master: [u8; 32],
+    stored: Stored,
+}
+
+pub struct Store {
+    tx: Sender<Change>,
+}
+
+struct Book {
+    db: Connection,
+    safe: Safe,
+    path: PathBuf,
+    account: i64,
+    stored: Stored,
+}
+
+fn json(text: &[u8]) -> Value {
+    serde_json::from_slice(text).unwrap_or(Value::Null)
+}
+
+fn chat_in(text: &str) -> i64 {
+    let whole: Value = serde_json::from_str(text).unwrap_or(Value::Null);
+    whole.as_object().and_then(|all| all.values().find_map(|v| v["chat"]["id"].as_i64())).unwrap_or(0)
+}
+
+pub fn small_databases() {
+    let (size, count): (i32, i32) = (128, 48);
+    unsafe { rusqlite::ffi::sqlite3_config(rusqlite::ffi::SQLITE_CONFIG_LOOKASIDE, size, count) };
+}
+
+fn prepare(db: &Connection) -> rusqlite::Result<()> {
+    let now: i64 = db.query_row("PRAGMA auto_vacuum", [], |r| r.get(0))?;
+    if now != SHRINKS {
+        db.pragma_update(None, "auto_vacuum", SHRINKS)?;
+        db.execute_batch("VACUUM")?;
+    }
+    Ok(())
+}
+
+fn more(path: &Path, what: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(what);
+    name.into()
+}
+
+fn master_key(path: &Path, needed: bool) -> Result<[u8; 32], String> {
+    let name = path.display();
+    match fs::read_to_string(path) {
+        Ok(text) => from_base64(&text).and_then(|k| k.try_into().ok()).ok_or_else(|| format!("{name} is damaged, the accounts cannot be read without it")),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("{name} cannot be read: {e}")),
+        Err(_) if needed => Err(format!("{name} is missing, the accounts cannot be read without it. Put it back, or remove the accounts folder and log in again")),
+        Err(_) => {
+            let key: [u8; 32] = util::random();
+            let write = || {
+                let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)?;
+                file.write_all(format!("{}\n", base64_of(&key)).as_bytes())?;
+                file.sync_all()
+            };
+            write().map(|_| key).map_err(|e| format!("{name} cannot be written: {e}"))
+        }
+    }
+}
+
+fn set_aside(path: &Path) -> std::io::Result<()> {
+    let aside = more(path, ".damaged");
+    for end in MORE_FILES {
+        match fs::rename(more(path, end), more(&aside, end)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+impl Vault {
+    pub fn open(folder: &str, key: &str, stored: Stored) -> Result<(Self, Vec<(Store, Saved)>), String> {
+        let bad = |e: std::io::Error| format!("{folder} cannot be used: {e}");
+        let folder_path = PathBuf::from(folder);
+        fs::DirBuilder::new().recursive(true).mode(0o700).create(&folder_path).map_err(bad)?;
+        let mut ids = Vec::new();
+        for entry in fs::read_dir(&folder_path).map_err(bad)? {
+            let name = entry.map_err(bad)?.file_name();
+            ids.extend(name.to_str().and_then(|n| n.strip_suffix(".db")?.parse::<i64>().ok()));
+        }
+        ids.sort();
+        let vault = Vault { folder: folder_path, master: master_key(Path::new(key), !ids.is_empty())?, stored };
+        let mut all = Vec::new();
+        for id in ids {
+            match vault.load(id) {
+                Ok(found) => all.push(found),
+                Err(e) => crate::error!("[{id}] {} cannot be read ({e}), log in again with this account", vault.path(id).display()),
+            }
+        }
+        Ok((vault, all))
+    }
+
+    fn path(&self, id: i64) -> PathBuf {
+        self.folder.join(format!("{id}.db"))
+    }
+
+    fn book(&self, id: i64) -> rusqlite::Result<Book> {
+        let path = self.path(id);
+        let db = Connection::open(&path)?;
+        db.busy_timeout(Duration::from_secs(5))?;
+        db.pragma_update(None, "cache_size", -CACHE_KB)?;
+        if let Err(e) = prepare(&db) {
+            crate::warning!("[{id}] the database cannot be made to shrink ({e})");
+        }
+        db.pragma_update(None, "journal_mode", "WAL")?;
+        db.pragma_update(None, "synchronous", "NORMAL")?;
+        db.pragma_update(None, "wal_autocheckpoint", LOG_PAGES)?;
+        db.pragma_update(None, "journal_size_limit", LOG_BYTES)?;
+        db.execute_batch(TABLES)?;
+        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+        Ok(Book { db, safe: Safe::new(&self.master, id), path, account: id, stored: self.stored.clone() })
+    }
+
+    pub fn size(&self, id: i64) -> u64 {
+        MORE_FILES.iter().filter_map(|end| fs::metadata(more(&self.path(id), end)).ok()).map(|m| m.len()).sum()
+    }
+
+    fn load(&self, id: i64) -> Result<(Store, Saved), String> {
+        let mut book = self.book(id).map_err(|e| e.to_string())?;
+        let mut saved = book.login()?;
+        if let Err(e) = book.rest(&mut saved, false) {
+            crate::error!("[{id}] the database is damaged ({e}), what can be read is moved to a new one");
+            saved = book.login()?;
+            let _ = book.rest(&mut saved, true);
+            drop(book);
+            book = self.fresh(id)?;
+            book.write(&[saved.all()]).map_err(|e| e.to_string())?;
+            saved.updates.iter_mut().for_each(|u| u.text = None);
+        }
+        Ok((book.start()?, saved))
+    }
+
+    fn fresh(&self, id: i64) -> Result<Book, String> {
+        set_aside(&self.path(id)).map_err(|e| e.to_string())?;
+        self.book(id).map_err(|e| e.to_string())
+    }
+
+    pub fn create(&self, id: i64) -> Result<Store, String> {
+        self.fresh(id)?.start()
+    }
+}
+
+impl Saved {
+    pub fn login(&self) -> Change {
+        Change::Login { token: self.token.clone(), dc: self.dc, key: self.key.clone(), me: self.me.clone() }
+    }
+
+    fn all(&self) -> Change {
+        let mut out = vec![self.login(), Change::State(self.state.to_string()), Change::Limits(self.limits.to_string())];
+        out.extend(self.peers.iter().map(|(id, data)| Change::Peer(*id, data.clone())));
+        out.extend(self.channels.iter().map(|(id, pts)| Change::Channel(*id, *pts)));
+        out.extend(self.keys.iter().map(|(dc, key)| Change::Key(*dc, key.clone())));
+        out.extend(self.updates.iter().map(|u| Change::Update(u.id, u.date, u.text.clone().unwrap_or_default())));
+        Change::Together(out)
+    }
+}
+
+impl Book {
+    fn login(&self) -> Result<Saved, String> {
+        let place = self.safe.place(LOGIN, 0);
+        let data = self.db.query_row("SELECT data FROM facts WHERE place = ?", [place], |r| r.get(0)).map_err(|e| match e {
+            rusqlite::Error::QueryReturnedNoRows => "it does not fit to the key".to_string(),
+            other => other.to_string(),
+        })?;
+        let login = json(&self.safe.open(place, data).ok_or("the login in it is damaged")?[9..]);
+        let text = |name: &str| login[name].as_str().unwrap_or("").to_string();
+        let key = from_base64(&text("key")).filter(|k| k.len() == 256).ok_or("the login in it is damaged")?;
+        Ok(Saved { id: self.account, token: text("token"), dc: login["dc"].as_i64().unwrap_or(0) as i32, key, me: login["me"].clone(), ..Saved::default() })
+    }
+
+    fn rest(&self, out: &mut Saved, with_texts: bool) -> Result<(), String> {
+        let wrong = |e: rusqlite::Error| e.to_string();
+        let mut damaged = 0;
+        let mut facts = self.db.prepare("SELECT place, data FROM facts").map_err(wrong)?;
+        for row in facts.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get(1)?))).map_err(wrong)? {
+            let (place, data) = row.map_err(wrong)?;
+            let Some(data) = self.safe.open(place, data).filter(|d| d.len() >= 9) else {
+                damaged += 1;
+                continue;
+            };
+            let (id, data) = (i64::from_le_bytes(data[1..9].try_into().unwrap_or_default()), (data[0], &data[9..]));
+            match data {
+                (STATE, data) => out.state = json(data),
+                (LIMITS, data) => out.limits = json(data),
+                (PEER, data) => out.peers.push((id, String::from_utf8_lossy(data).into_owned())),
+                (CHANNEL, data) => out.channels.extend(data.try_into().map(|n| (id, i32::from_le_bytes(n)))),
+                (KEY, data) => out.keys.push((id as i32, data.to_vec())),
+                _ => {}
+            }
+        }
+        let mut updates = self.db.prepare("SELECT id, date, data FROM updates ORDER BY id").map_err(wrong)?;
+        for row in updates.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get(1)?, r.get(2)?))).map_err(wrong)? {
+            let (id, date, data) = row.map_err(wrong)?;
+            match self.safe.open(id, data).and_then(unpack) {
+                Some(text) => out.updates.push(Waiting { id, chat: chat_in(&text), date, size: text.len(), text: Some(text).filter(|_| with_texts) }),
+                None => damaged += 1,
+            }
+        }
+        let sound: String = self.db.query_row("PRAGMA quick_check(1)", [], |r| r.get(0)).map_err(wrong)?;
+        match (damaged, sound.as_str()) {
+            (0, "ok") => Ok(()),
+            (0, _) => Err(sound),
+            _ => Err(format!("{damaged} entries")),
+        }
+    }
+
+    fn texts(&self, from: i64, to: i64) -> rusqlite::Result<Vec<(i64, String)>> {
+        let mut ask = self.db.prepare_cached("SELECT id, data FROM updates WHERE id BETWEEN ? AND ? ORDER BY id")?;
+        let rows = ask.query_map([from, to], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.map(|row| row.map(|(id, data)| Some((id, self.safe.open(id, data).and_then(unpack)?)))).filter_map(Result::transpose).collect()
+    }
+
+    fn tidy(&self) {
+        for what in ["incremental_vacuum", "wal_checkpoint(TRUNCATE)", "shrink_memory"] {
+            if let Ok(mut work) = self.db.prepare(&format!("PRAGMA {what}")) {
+                if let Ok(mut rows) = work.query([]) {
+                    while let Ok(Some(_)) = rows.next() {}
+                }
+            }
+        }
+    }
+
+    fn receive(&self, change: Change, others: &mut Vec<Change>) {
+        match change {
+            Change::Read { from, to, done } => match self.texts(from, to) {
+                Ok(found) => drop(done.send(found)),
+                Err(e) => crate::error!("[Disk] the waiting updates of {} cannot be read: {e}", self.account),
+            },
+            other => others.push(other),
+        }
+    }
+
+    fn fact(&self, tx: &Transaction, kind: u8, id: i64, data: &[u8]) -> rusqlite::Result<usize> {
+        let mut whole = vec![kind];
+        whole.extend_from_slice(&id.to_le_bytes());
+        whole.extend_from_slice(data);
+        let place = self.safe.place(kind, id);
+        tx.prepare_cached("INSERT OR REPLACE INTO facts VALUES(?, ?)")?.execute(params![place, self.safe.close(place, &whole)])
+    }
+
+    fn write(&self, changes: &[Change]) -> rusqlite::Result<()> {
+        let tx = self.db.unchecked_transaction()?;
+        changes.iter().try_for_each(|c| self.write_one(&tx, c))?;
+        tx.commit()
+    }
+
+    fn write_one(&self, tx: &Transaction, change: &Change) -> rusqlite::Result<()> {
+        match change {
+            Change::Together(all) => return all.iter().try_for_each(|c| self.write_one(tx, c)),
+            Change::Login { token, dc, key, me } => {
+                let login = json!({ "token": token, "dc": dc, "key": base64_of(key), "me": me });
+                self.fact(tx, LOGIN, 0, login.to_string().as_bytes())?
+            }
+            Change::State(state) => self.fact(tx, STATE, 0, state.as_bytes())?,
+            Change::Limits(limits) => self.fact(tx, LIMITS, 0, limits.as_bytes())?,
+            Change::Peer(id, data) => self.fact(tx, PEER, *id, data.as_bytes())?,
+            Change::Forget(id) => tx.prepare_cached("DELETE FROM facts WHERE place = ?")?.execute([self.safe.place(PEER, *id)])?,
+            Change::Channel(id, pts) => self.fact(tx, CHANNEL, *id, &pts.to_le_bytes())?,
+            Change::Key(dc, key) => self.fact(tx, KEY, *dc as i64, key)?,
+            Change::Update(id, date, text) => {
+                tx.prepare_cached("INSERT OR REPLACE INTO updates VALUES(?, ?, ?)")?.execute(params![id, date, self.safe.close(*id, &pack(text))])?
+            }
+            Change::Confirmed(before) => tx.prepare_cached("DELETE FROM updates WHERE id < ?")?.execute([before])?,
+            Change::Delivered(id) => tx.prepare_cached("DELETE FROM updates WHERE id = ?")?.execute([id])?,
+            Change::Remove | Change::Close | Change::Flush(_) | Change::Read { .. } => 0,
+        };
+        Ok(())
+    }
+
+    fn tell(&self, change: &Change, on_disk: bool) {
+        match change {
+            Change::Update(id, ..) => {
+                let _ = self.stored.send((self.account, *id, on_disk));
+            }
+            Change::Together(all) => all.iter().for_each(|c| self.tell(c, on_disk)),
+            _ => {}
+        }
+    }
+
+    fn start(self) -> Result<Store, String> {
+        let (tx, rx) = channel();
+        std::thread::Builder::new().name("Store".into()).stack_size(STACK).spawn(move || self.work(rx)).map_err(|e| e.to_string())?;
+        Ok(Store { tx })
+    }
+
+    fn work(self, rx: Receiver<Change>) {
+        let (mut untidy, mut tidied) = (false, Instant::now());
+        loop {
+            let first = match rx.recv_timeout(if untidy { TIDY_AFTER } else { Duration::MAX }) {
+                Ok(first) => first,
+                Err(RecvTimeoutError::Timeout) => {
+                    self.tidy();
+                    (untidy, tidied) = (false, Instant::now());
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => return,
+            };
+            if untidy && tidied.elapsed() > TIDY_EVERY {
+                self.tidy();
+                tidied = Instant::now();
+            }
+            untidy = true;
+            let mut changes = Vec::new();
+            self.receive(first, &mut changes);
+            while changes.len() < AT_ONCE {
+                let Ok(next) = rx.try_recv() else { break };
+                self.receive(next, &mut changes);
+            }
+            let removed = changes.iter().any(|c| matches!(c, Change::Remove));
+            let closed = removed || changes.iter().any(|c| matches!(c, Change::Close));
+            let mut fails = 0u32;
+            while !removed && !changes.is_empty() {
+                let Err(e) = self.write(&changes) else {
+                    changes.iter().for_each(|c| self.tell(c, true));
+                    break;
+                };
+                fails += 1;
+                if fails.is_power_of_two() {
+                    crate::error!("[Disk] the database of {} cannot be written ({e}), trying again", self.account);
+                }
+                if fails == 1 {
+                    changes.iter().for_each(|c| self.tell(c, false));
+                }
+                if changes.iter().any(|c| matches!(c, Change::Flush(_))) {
+                    break;
+                }
+                if changes.len() > MOST_WAITING {
+                    crate::error!("[Disk] {} changes of {} could not be written and are given up", changes.len(), self.account);
+                    break;
+                }
+                std::thread::sleep(TRY_AGAIN);
+                let known = changes.len();
+                while let Ok(next) = rx.try_recv() {
+                    self.receive(next, &mut changes);
+                }
+                changes[known..].iter().for_each(|c| self.tell(c, false));
+            }
+            let answers: Vec<_> = changes.into_iter().filter_map(|c| if let Change::Flush(done) = c { Some(done) } else { None }).collect();
+            if closed {
+                drop(self.db);
+                for end in MORE_FILES.iter().filter(|_| removed) {
+                    let _ = fs::remove_file(more(&self.path, end));
+                }
+                return answers.into_iter().for_each(|a| a.send(()).unwrap_or_default());
+            }
+            answers.into_iter().for_each(|a| a.send(()).unwrap_or_default());
+        }
+    }
+}
+
+impl Store {
+    pub fn save(&self, change: Change) {
+        let _ = self.tx.send(change);
+    }
+
+    pub async fn read(&self, from: i64, to: i64) -> Option<Vec<(i64, String)>> {
+        let (done, found) = tokio::sync::oneshot::channel();
+        self.save(Change::Read { from, to, done });
+        tokio::time::timeout(READ_LIMIT, found).await.ok()?.ok()
+    }
+
+    pub async fn close(&self) {
+        self.save(Change::Close);
+        self.flush().await;
+    }
+
+    pub async fn flush(&self) {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.save(Change::Flush(tx));
+        let _ = tokio::time::timeout(Duration::from_secs(3), rx).await;
+    }
+}

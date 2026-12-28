@@ -1,0 +1,105 @@
+# Examples
+
+Every program of the first table does the same:
+
+1. shows which account it uses
+2. sends a text and a small file to your Saved Messages
+3. waits for messages and answers `.ping` with "pong", but only if you wrote it yourself, in any chat
+
+## Before you start
+
+The API must be running (`bash /root/userbot_api/start`) and an account must be logged in, see [the main README](../README.md#log-in).
+
+Give the programs the token this way, so it does not end up in the shell history:
+
+    cd /root/userbot_api/examples
+    read -rsp "Token: " TOKEN; export TOKEN
+
+They use `http://127.0.0.1:8090`. For another port: `export API=http://127.0.0.1:PORT`
+
+## Programs
+
+| Language | Start | Needs |
+|---|---|---|
+| Python | `python3 python/bot.py` | `pip install requests` |
+| JavaScript | `node javascript/bot.mjs` | Node.js 18 |
+| PHP | `php php/bot.php` | PHP 8.1 with curl |
+| Ruby | `ruby ruby/bot.rb` | Ruby 3 |
+| Go | `go run go/bot.go` | Go 1.18 |
+| Java | `java -cp java/gson.jar java/Bot.java` | Java 19, and Gson: `curl -Lo java/gson.jar https://repo1.maven.org/maven2/com/google/code/gson/gson/2.13.2/gson-2.13.2.jar` |
+| C# | `dotnet run csharp/bot.cs` | .NET 10 |
+| Rust | `cargo run --manifest-path rust/Cargo.toml` | Rust 1.88 |
+| Bash | `bash bash/bot.sh` | curl 7.82, jq |
+
+Ctrl+C ends a program.
+
+### A small client, and commands for your own account
+
+`python/userbot.py` and `javascript/userbot.mjs` are small clients to copy into your own project. They work much like Pyrogram or Kurigram:
+
+    from userbot import Userbot
+
+    app = Userbot()
+    app.send_message(chat_id="me", text="Hello")
+    app.resolve_peer(chat_id="@telegram")
+    app.invoke("messages.getHistory", peer="@telegram", limit=3)
+
+    for message in app.history("@telegram", limit=200):
+        print(message.get("text"))
+
+    @app.on_message(lambda message: message.get("text") == "hi")
+    def greet(message):
+        app.send_message(chat_id=message["chat"]["id"], text="Hello!")
+
+    app.run()
+
+Every method of this API is there: `getChatHistory` is `app.get_chat_history(…)` in Python and `app.getChatHistory({…})` in JavaScript. `invoke` calls any method of Telegram itself.
+
+`python3 python/advanced.py` and `node javascript/advanced.mjs` use them for commands that you write yourself, in any chat. The command is then replaced by the answer. They send nothing at the start.
+
+| Command | What it does | Python | JavaScript |
+|---|---|---|---|
+| `.ping` | time to Telegram and back | ✓ | ✓ |
+| `.id @name` | id and access hash, without a name those of the chat | ✓ | ✓ |
+| `.who @name` | about a person, in Python also as a reply | ✓ | ✓ |
+| `.translate en` | translates the message you reply to | ✓ | ✓ |
+| `.remind 20m drink water` | a scheduled message to yourself, with `s`, `m`, `h` or `d` | ✓ | ✓ |
+| `.last 5` | the last messages of the chat | | ✓ |
+| `.count word` | how many messages have this word | ✓ | |
+| `.save` | forwards the message you reply to to Saved Messages, without a trace in the chat | ✓ | |
+| `.mute` | mutes the chat for an hour | ✓ | |
+| `.clean 10` | deletes your last messages in the chat, for everyone | ✓ | |
+
+### With a Bot API library
+
+Libraries made for bots work too. They only need the address of this server and the account's token.
+
+| Library | Start | Needs |
+|---|---|---|
+| aiogram | `python3 python/aiogram_bot.py` | `pip install aiogram` |
+| grammY | `node javascript/grammy_bot.mjs` | `npm install grammy`, run in `javascript/` |
+
+The important line in aiogram:
+
+    Bot(TOKEN, session=AiohttpSession(api=TelegramAPIServer.from_base("http://127.0.0.1:8090")))
+
+and in grammY:
+
+    new Bot(TOKEN, { client: { apiRoot: "http://127.0.0.1:8090" } })
+
+### With a webhook
+
+Here the API brings the messages to the program, instead of the program asking for them. They listen on port 9000 (`PORT` changes it), check the secret, and answer directly in the reply. They send nothing at the start.
+
+    python3 python/webhook.py
+    node javascript/webhook.mjs
+
+Ctrl+C also removes the webhook. If a program is killed instead, the webhook stays set and `getUpdates` answers 409 until `deleteWebhook` is called.
+
+## Good to know
+
+* **Waiting messages are used up.** Everything that came in since the last program is handed to the program you start, and then it is gone from the queue. The messages stay in Telegram.
+* Only one program per account can collect messages at a time.
+* A program that is stopped right after an answer may get the last message once more at the next start.
+* When Telegram asks to wait (error 429), the programs without a library wait as long as it says and try again.
+* Your own messages have `"outgoing": true`, except in Saved Messages. That is why the examples compare `from.id` with the account's own number.

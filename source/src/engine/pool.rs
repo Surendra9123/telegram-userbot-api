@@ -1,0 +1,157 @@
+use super::crypt::Key;
+use super::session::{Clock, Event, Kind, Session, Setup};
+use super::{put_bytes, Answer, Failure};
+use crate::util;
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+use tokio::sync::{mpsc, Notify};
+
+const INVOKE_WITH_LAYER: u32 = 0xda9b0d0d;
+const INIT_CONNECTION: u32 = 0xc1cd5ea9;
+const ASK_NEXT_AFTER: f64 = 1.5;
+const SILENT_AFTER: f64 = 1.5;
+const LOOK_AGAIN: f64 = 0.05;
+
+pub struct Pool {
+    sessions: Vec<Rc<Session>>,
+    ready: Rc<Notify>,
+}
+
+pub fn hello(layer: i32, api_id: i32) -> Vec<u8> {
+    let mut b = Vec::with_capacity(96);
+    b.extend_from_slice(&INVOKE_WITH_LAYER.to_le_bytes());
+    b.extend_from_slice(&layer.to_le_bytes());
+    b.extend_from_slice(&INIT_CONNECTION.to_le_bytes());
+    b.extend_from_slice(&0u32.to_le_bytes());
+    b.extend_from_slice(&api_id.to_le_bytes());
+    for text in ["Userbot API", "Linux", env!("CARGO_PKG_VERSION"), "en", "", "en"] {
+        put_bytes(&mut b, text.as_bytes());
+    }
+    b
+}
+
+pub struct Plan {
+    pub key: Rc<Key>,
+    pub dc: i32,
+    pub salt: i64,
+    pub hello: Rc<Vec<u8>>,
+    pub greeting: Vec<u8>,
+    pub links: usize,
+    pub bulk: bool,
+}
+
+impl Pool {
+    pub fn start(plan: Plan, events: mpsc::UnboundedSender<Event>) -> Self {
+        let ready = Rc::new(Notify::new());
+        let clock = Rc::new(RefCell::new(Clock::new(plan.salt)));
+        let greeting = Rc::new(plan.greeting);
+        let sessions = (0..plan.links)
+            .map(|i| {
+                let setup = Setup {
+                    key: plan.key.clone(),
+                    dc: plan.dc,
+                    hello: plan.hello.clone(),
+                    greeting: greeting.clone(),
+                    clock: clock.clone(),
+                    phase: i as f64 / plan.links as f64,
+                    index: i,
+                    bulk: plan.bulk,
+                };
+                Session::start(setup, events.clone(), ready.clone())
+            })
+            .collect();
+        Pool { sessions, ready }
+    }
+
+    pub fn close(&self) {
+        self.sessions.iter().for_each(|s| s.close());
+    }
+
+    pub fn first_up(&self) -> Option<usize> {
+        self.sessions.iter().position(|s| s.up().is_some())
+    }
+
+    fn best(&self, but: Option<&Rc<Session>>) -> Option<Rc<Session>> {
+        let now = util::now();
+        let others = || self.sessions.iter().filter(|s| but.is_none_or(|b| !Rc::ptr_eq(b, s)));
+        let good = others().filter_map(|s| s.up().map(|(rtt, heard)| (now - heard > SILENT_AFTER, rtt, s)));
+        good.min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))).map(|x| x.2).or_else(|| others().find(|s| s.connecting())).cloned()
+    }
+
+    fn idlest(&self) -> Option<Rc<Session>> {
+        let up = self.sessions.iter().filter(|s| s.up().is_some()).min_by_key(|s| s.load());
+        up.or_else(|| self.sessions.iter().filter(|s| s.connecting()).min_by_key(|s| s.load())).cloned()
+    }
+
+    async fn connected(&self, end: f64, pick: impl Fn() -> Option<Rc<Session>>) -> Result<Rc<Session>, Failure> {
+        loop {
+            if let Some(session) = pick() {
+                return Ok(session);
+            }
+            if let Some(why) = self.sessions.iter().find_map(|s| s.lost.borrow().clone()) {
+                return Err(Failure::KeyLost(why));
+            }
+            if self.sessions.iter().all(|s| s.is_closed()) {
+                return Err(Failure::down("the connection was closed"));
+            }
+            if util::now() > end {
+                return Err(Failure::down("no connection to Telegram"));
+            }
+            let _ = tokio::time::timeout(Duration::from_secs_f64(LOOK_AGAIN), self.ready.notified()).await;
+        }
+    }
+
+    pub async fn ask(&self, body: Vec<u8>, kind: Kind, limit: f64) -> Answer {
+        let end = util::now() + limit;
+        let body = Rc::new(body);
+        loop {
+            let session = self.connected(end, || self.best(None)).await?;
+            let left = |now: f64| Duration::from_secs_f64((end - now).max(0.0));
+            let mut first = session.ask(body.clone(), kind);
+            if kind != Kind::Read {
+                return match tokio::time::timeout(left(util::now()), first).await {
+                    Ok(Ok(answer)) => answer,
+                    _ => Err(Failure::Unsure),
+                };
+            }
+            let answer = match tokio::time::timeout(Duration::from_secs_f64(ASK_NEXT_AFTER.min(limit)), &mut first).await {
+                Ok(answer) => answer,
+                Err(_) => match self.best(Some(&session)) {
+                    None => tokio::time::timeout(left(util::now()), first).await.unwrap_or(Ok(Err(Failure::Timeout))),
+                    Some(other) => {
+                        let second = other.ask(body.clone(), kind);
+                        let either = async {
+                            tokio::select! {
+                                a = first => a,
+                                a = second => a,
+                            }
+                        };
+                        tokio::time::timeout(left(util::now()), either).await.unwrap_or(Ok(Err(Failure::Timeout)))
+                    }
+                },
+            };
+            match answer {
+                Ok(Ok(data)) => return Ok(data),
+                Ok(Err(e @ (Failure::Refused(..) | Failure::Timeout | Failure::KeyLost(_)))) => return Err(e),
+                _ if util::now() > end => return Err(Failure::Timeout),
+                _ => super::pause(LOOK_AGAIN).await,
+            }
+        }
+    }
+
+    pub async fn carry(&self, body: Rc<Vec<u8>>, limit: f64) -> Answer {
+        let end = util::now() + limit;
+        loop {
+            let session = self.connected(end, || self.idlest()).await?;
+            let left = Duration::from_secs_f64((end - util::now()).max(0.0));
+            match tokio::time::timeout(left, session.ask(body.clone(), Kind::Read)).await {
+                Ok(Ok(Ok(data))) => return Ok(data),
+                Ok(Ok(Err(e @ (Failure::Refused(..) | Failure::KeyLost(_))))) => return Err(e),
+                Err(_) => return Err(Failure::Timeout),
+                _ if util::now() > end => return Err(Failure::Timeout),
+                _ => super::pause(LOOK_AGAIN).await,
+            }
+        }
+    }
+}

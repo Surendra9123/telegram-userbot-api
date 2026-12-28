@@ -1,0 +1,47 @@
+[package]
+name = "userbot_api"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+fake = []
+
+[dependencies]
+grammers-tl-types = { git = "https://codeberg.org/Lonami/grammers", rev = "b2840bdc1db78047a874ea9dab8996b566097bc4", default-features = false, features = ["tl-mtproto"] }
+grammers-tl-parser = { git = "https://codeberg.org/Lonami/grammers", rev = "b2840bdc1db78047a874ea9dab8996b566097bc4" }
+tokio = { version = "1", features = ["rt", "net", "time", "sync", "macros", "signal", "io-util"] }
+hyper = { version = "1", features = ["http1", "server", "client"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+bytes = "1"
+form_urlencoded = "1"
+futures-core = "0.3"
+multer = "3"
+ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+flate2 = "1"
+zstd = { version = "0.13", default-features = false }
+base64 = "0.22"
+getrandom = "0.3"
+libc = "0.2"
+sha2 = "0.10"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "debuginfo"
+
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 16
+
+[profile.dev]
+opt-level = 2
+debug = "line-tables-only"

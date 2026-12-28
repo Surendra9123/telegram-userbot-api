@@ -1,0 +1,531 @@
+use super::webhook::Hook;
+use crate::methods::message::Recent;
+use crate::store::{Change, Waiting};
+use crate::util;
+use serde_json::{json, Value};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::rc::Rc;
+use tokio::sync::Notify;
+
+pub const COMMON: i64 = 0;
+
+const GAP_WAIT: f64 = 0.3;
+const SILENCE: f64 = 900.0;
+const CHANNELS_AT_ONCE: usize = 10;
+const PATIENCE: f64 = 3.0;
+const TRIES: u32 = 4;
+const TEXTS_IN_MEMORY: usize = if cfg!(feature = "fake") { 16 << 10 } else { 64 << 10 };
+const USUAL_LENGTH: usize = 1024;
+const COMPLAIN_EVERY: f64 = 3600.0;
+const MARKS: usize = 5000;
+const USUAL: [&str; 4] = ["message", "edited_message", "channel_post", "edited_channel_post"];
+
+pub struct Step {
+    pub pts: i64,
+    count: i64,
+    at: f64,
+    pub own: bool,
+    pub strange: bool,
+    pub update: Option<Value>,
+}
+
+impl Step {
+    pub fn new(numbers: &Value, own: bool) -> Self {
+        let number = |name: &str| numbers[name].as_i64().unwrap_or(0);
+        Step { pts: number("pts"), count: number("pts_count"), at: util::now(), own, strange: false, update: None }
+    }
+}
+
+#[derive(Default)]
+pub struct Line {
+    pub pts: i64,
+    behind: i64,
+    pub wanted: bool,
+    waiting: Vec<Step>,
+    still: Vec<Value>,
+    gap_since: Option<f64>,
+    busy: bool,
+    fails: u32,
+    try_at: f64,
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub enum Mark {
+    Pts(i64, i64),
+    Message(i64, i64),
+}
+
+pub struct Held {
+    pub before: u64,
+    pub place: i64,
+    pub pts: Option<i64>,
+    pub update: Value,
+}
+
+struct Entry {
+    id: i64,
+    chat: i64,
+    date: i64,
+    size: u32,
+    on_disk: bool,
+    text: Option<Box<str>>,
+}
+
+pub type Wanted = (i64, Option<String>);
+
+pub struct Inbox {
+    lines: HashMap<i64, Line>,
+    moved: HashSet<i64>,
+    qts: i64,
+    date: i64,
+    changed: bool,
+    queue: VecDeque<Entry>,
+    bytes: usize,
+    in_memory: usize,
+    light: i64,
+    dropped: u64,
+    most: usize,
+    most_bytes: usize,
+    seconds: i64,
+    next: i64,
+    allowed: Vec<String>,
+    pub wake: Rc<Notify>,
+    pub news: Rc<Notify>,
+    pub reader: u64,
+    pub heard: f64,
+    pub held: Vec<Held>,
+    pub recent: Recent,
+    pub hook: Option<Rc<Hook>>,
+    pub pending: Vec<Change>,
+    stored: i64,
+    rest_until: f64,
+    marks: HashSet<Mark>,
+    marks_order: VecDeque<Mark>,
+    calls: BTreeSet<u64>,
+    next_call: u64,
+    complained: f64,
+}
+
+impl Line {
+    fn drain(&mut self, forced: Option<f64>) -> Vec<Step> {
+        let mut ready = Vec::new();
+        if self.busy || self.pts == 0 {
+            return ready;
+        }
+        self.waiting.sort_by_key(|s| (s.pts, s.pts - s.count));
+        let mut left = Vec::new();
+        for step in std::mem::take(&mut self.waiting) {
+            let is_forced = forced.is_some_and(|began| step.at < began);
+            if step.count == 0 && step.pts == self.pts {
+                let body = step.update.clone().unwrap_or(Value::Null);
+                if !self.still.contains(&body) {
+                    self.still.push(body);
+                    ready.push(step);
+                }
+            } else if step.pts <= self.pts {
+                continue;
+            } else if is_forced || step.pts - step.count == self.pts && !step.strange {
+                self.pts = step.pts;
+                self.still.clear();
+                ready.push(step);
+            } else {
+                left.push(step);
+            }
+        }
+        self.waiting = left;
+        self.wanted |= self.waiting.iter().any(|s| s.strange);
+        self.gap_since = if self.waiting.is_empty() { None } else { self.gap_since.or(Some(util::now())) };
+        ready
+    }
+
+    fn let_go(&mut self) -> Vec<Step> {
+        self.behind = self.fetched_to();
+        self.drain(Some(f64::INFINITY))
+    }
+
+    pub fn fetched_to(&self) -> i64 {
+        if self.behind > 0 { self.behind } else { self.pts }
+    }
+
+    fn due_at(&self) -> Option<f64> {
+        if self.busy {
+            return None;
+        }
+        let gap = self.gap_since.map(|t| t + GAP_WAIT);
+        let start = if self.wanted { Some(0.0) } else { gap };
+        start.map(|t| t.max(self.try_at))
+    }
+}
+
+impl Inbox {
+    pub fn load(state: &Value, channels: HashMap<i64, i32>, updates: Vec<Waiting>) -> Self {
+        let number = |name: &str| state[name].as_i64().unwrap_or(0);
+        let mut lines: HashMap<i64, Line> = channels.into_iter().map(|(id, pts)| (id, Line { pts: pts as i64, ..Line::default() })).collect();
+        lines.insert(COMMON, Line { pts: number("pts"), wanted: true, ..Line::default() });
+        let last = updates.last().map_or(0, |u| u.id);
+        Inbox {
+            lines,
+            moved: HashSet::new(),
+            qts: number("qts"),
+            date: number("date"),
+            changed: false,
+            bytes: updates.iter().map(|u| u.size).sum(),
+            in_memory: 0,
+            light: last,
+            dropped: 0,
+            most: usize::MAX,
+            most_bytes: usize::MAX,
+            seconds: i64::MAX,
+            queue: updates.into_iter().map(|u| Entry { id: u.id, chat: u.chat, date: u.date, size: u.size as u32, on_disk: true, text: None }).collect(),
+            next: number("next").max(last + 1),
+            allowed: state["allowed"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect(),
+            wake: Rc::new(Notify::new()),
+            news: Rc::new(Notify::new()),
+            reader: 0,
+            heard: util::now(),
+            held: Vec::new(),
+            recent: Recent::default(),
+            hook: Hook::saved(&state["webhook"]),
+            pending: Vec::new(),
+            stored: last,
+            rest_until: 0.0,
+            marks: HashSet::new(),
+            marks_order: VecDeque::new(),
+            calls: BTreeSet::new(),
+            next_call: 1,
+            complained: f64::NEG_INFINITY,
+        }
+    }
+
+    pub fn line(&mut self, place: i64) -> &mut Line {
+        self.lines.entry(place).or_default()
+    }
+
+    pub fn feed(&mut self, place: i64, step: Step) -> Vec<Step> {
+        let line = self.lines.entry(place).or_default();
+        if line.pts == 0 && place != COMMON {
+            line.pts = (step.pts - step.count).max(1);
+        }
+        line.waiting.push(step);
+        let ready = line.drain((line.behind > 0).then_some(f64::INFINITY));
+        if line.gap_since.is_some() || line.wanted {
+            self.news.notify_one();
+        }
+        self.advanced(place, !ready.is_empty());
+        ready
+    }
+
+    fn advanced(&mut self, place: i64, really: bool) {
+        if really && place == COMMON {
+            self.changed = true;
+        } else if really {
+            self.moved.insert(place);
+        }
+    }
+
+    pub fn begin_at(&mut self, place: i64, pts: i64) {
+        if self.line(place).pts == 0 {
+            self.move_to(place, pts);
+        }
+    }
+
+    pub fn move_to(&mut self, place: i64, pts: i64) {
+        let line = self.line(place);
+        (line.pts, line.behind) = (pts, 0);
+        line.still.clear();
+        self.advanced(place, true);
+    }
+
+    pub fn fetched(&mut self, place: i64, pts: i64, last: bool) {
+        let line = self.line(place);
+        match (line.behind > 0, last) {
+            (false, _) => line.pts = pts,
+            (true, false) => line.behind = pts,
+            (true, true) => (line.pts, line.behind) = (line.pts.max(pts), 0),
+        }
+        line.still.clear();
+        self.advanced(place, true);
+    }
+
+    pub fn hurry(&mut self) {
+        for line in self.lines.values_mut() {
+            (line.fails, line.try_at) = (0, 0.0);
+        }
+        self.line(COMMON).wanted = true;
+        self.news.notify_one();
+    }
+
+    pub fn is_behind(&self, place: i64) -> bool {
+        self.lines.get(&place).is_some_and(|l| l.behind > 0)
+    }
+
+    pub fn due(&mut self, now: f64) -> (Vec<i64>, Vec<(i64, Vec<Step>)>, f64) {
+        if now - self.heard > SILENCE {
+            self.heard = now;
+            self.line(COMMON).wanted = true;
+        }
+        let mut free = CHANNELS_AT_ONCE.saturating_sub(self.lines.values().filter(|l| l.busy).count());
+        let (mut due, mut loose, mut next) = (Vec::new(), Vec::new(), f64::INFINITY);
+        for (place, line) in &mut self.lines {
+            let Some(at) = line.due_at() else { continue };
+            if at > now {
+                next = next.min(at - now);
+            } else if *place != COMMON && now < self.rest_until {
+                (line.wanted, line.try_at) = (true, self.rest_until);
+                loose.push((*place, line.let_go()));
+            } else if free > 0 || *place == COMMON {
+                free = free.saturating_sub(1);
+                (line.busy, line.wanted, line.gap_since) = (true, false, None);
+                due.push(*place);
+            }
+        }
+        for (place, steps) in &loose {
+            if !steps.is_empty() {
+                self.moved.insert(*place);
+            }
+        }
+        (due, loose, next)
+    }
+
+    pub fn caught_up(&mut self, place: i64, began: f64, failed: Option<(f64, bool)>, most: f64) -> (Vec<Step>, u32) {
+        if let Some((wait, _)) = failed.filter(|(wait, _)| place != COMMON && *wait > PATIENCE) {
+            self.rest_until = self.rest_until.max(util::now() + wait);
+        }
+        let line = self.line(place);
+        line.busy = false;
+        if let Some((wait, refused)) = failed {
+            line.fails += 1;
+            line.wanted = true;
+            line.try_at = util::now() + wait.max((0.25 * 2f64.powi(line.fails.min(10) as i32)).min(most));
+            let fails = line.fails;
+            if line.pts == 0 || line.behind == 0 && !(refused && (wait > PATIENCE || fails >= TRIES)) {
+                return (Vec::new(), fails);
+            }
+            let ready = line.let_go();
+            self.advanced(place, !ready.is_empty());
+            return (ready, fails);
+        }
+        (line.fails, line.try_at) = (0, 0.0);
+        if let (true, 0, Some(first)) = (place != COMMON, line.pts, line.waiting.iter().map(|s| s.pts - s.count).min()) {
+            line.pts = first.max(1);
+        }
+        let ready = line.drain(Some(began));
+        self.advanced(place, !ready.is_empty());
+        (ready, 0)
+    }
+
+    pub fn position(&mut self) -> (i64, i64, i64) {
+        (self.line(COMMON).fetched_to(), self.qts, self.date)
+    }
+
+    pub fn set_position(&mut self, state: &Value, last: bool) {
+        let number = |name: &str| state[name].as_i64().unwrap_or(0);
+        self.fetched(COMMON, number("pts").max(1), last);
+        self.qts = number("qts");
+        self.date = number("date");
+    }
+
+    pub fn moved(&mut self) -> Vec<(i64, i32)> {
+        let places: Vec<i64> = self.moved.drain().collect();
+        places.into_iter().map(|place| (place, self.lines.get(&place).map_or(0, |l| l.fetched_to() as i32))).collect()
+    }
+
+    pub fn changed(&mut self) -> Option<String> {
+        if !std::mem::take(&mut self.changed) {
+            return None;
+        }
+        let pts = self.line(COMMON).fetched_to();
+        let hook = self.hook.as_ref().map(|h| h.settings());
+        Some(json!({ "pts": pts, "qts": self.qts, "date": self.date, "next": self.next, "allowed": self.allowed, "webhook": hook }).to_string())
+    }
+
+    pub fn wants(&self, kind: &str) -> bool {
+        if self.allowed.is_empty() { USUAL.contains(&kind) } else { self.allowed.iter().any(|k| k == kind) }
+    }
+
+    pub fn allow(&mut self, kinds: Vec<String>) {
+        if self.allowed != kinds {
+            self.allowed = kinds;
+            self.changed = true;
+        }
+    }
+
+    pub fn push(&mut self, kind: &str, body: &Value) -> Option<(i64, i64, String)> {
+        let (id, date) = (self.next, util::wall() as i64);
+        let text = format!("{{\"update_id\":{id},\"{kind}\":{body}}}");
+        if self.queue.len() >= self.most || self.bytes + text.len() > self.most_bytes {
+            self.dropped += 1;
+            return None;
+        }
+        self.next += 1;
+        self.changed = true;
+        self.bytes += text.len();
+        self.in_memory += text.len();
+        let chat = body["chat"]["id"].as_i64().unwrap_or(0);
+        self.queue.push_back(Entry { id, chat, date, size: text.len() as u32, on_disk: false, text: Some(text.as_str().into()) });
+        Some((id, date, text))
+    }
+
+    pub fn room(&mut self, most: u64, bytes: u64, seconds: u64) {
+        (self.most, self.most_bytes, self.seconds) = (most as usize, bytes as usize, seconds as i64);
+    }
+
+    pub fn bytes(&self) -> usize {
+        self.bytes
+    }
+
+    pub fn dropped(&self) -> u64 {
+        self.dropped
+    }
+
+    fn lost(&mut self, entry: &Entry) {
+        self.bytes -= entry.size as usize;
+        self.in_memory -= entry.text.as_ref().map_or(0, |t| t.len());
+    }
+
+    fn remove_first(&mut self, count: usize) -> bool {
+        for _ in 0..count {
+            if let Some(entry) = self.queue.pop_front() {
+                self.lost(&entry);
+            }
+        }
+        if self.queue.capacity() > USUAL_LENGTH && self.queue.capacity() > 4 * self.queue.len() {
+            self.queue.shrink_to(USUAL_LENGTH.max(2 * self.queue.len()));
+        }
+        count > 0
+    }
+
+    fn lighten(&mut self) {
+        if self.in_memory <= TEXTS_IN_MEMORY {
+            return;
+        }
+        let from = self.queue.partition_point(|e| e.id <= self.light);
+        let mut all = true;
+        for entry in self.queue.range_mut(from..) {
+            if self.in_memory <= TEXTS_IN_MEMORY {
+                break;
+            }
+            if entry.on_disk {
+                self.in_memory -= entry.text.take().map_or(0, |t| t.len());
+            } else {
+                all = false;
+            }
+            if all {
+                self.light = entry.id;
+            }
+        }
+    }
+
+    pub fn expire(&mut self) -> bool {
+        let first = (util::wall() as i64).saturating_sub(self.seconds);
+        let count = self.queue.iter().take_while(|e| e.date < first).count();
+        self.remove_first(count)
+    }
+
+    pub fn is_stored(&mut self, id: i64, on_disk: bool) {
+        if on_disk {
+            if let Some(i) = self.place(id) {
+                self.queue[i].on_disk = true;
+            }
+            self.lighten();
+        }
+        if id > self.stored {
+            self.stored = id;
+            self.wake.notify_waiters();
+        }
+    }
+
+    pub fn complain(&mut self) -> bool {
+        let now = util::now();
+        let again = now - self.complained > COMPLAIN_EVERY;
+        if again {
+            self.complained = now;
+        }
+        again
+    }
+
+    pub fn oldest(&self) -> i64 {
+        self.queue.front().map_or(self.next, |e| e.id)
+    }
+
+    pub fn confirm(&mut self, offset: i64) -> Option<i64> {
+        let before = match offset {
+            0 => return None,
+            n if n < 0 => self.queue.len().checked_sub(n.unsigned_abs() as usize).and_then(|i| self.queue.get(i)).map_or(self.oldest(), |e| e.id),
+            n => n,
+        };
+        let count = self.queue.iter().take_while(|e| e.id < before).count();
+        self.remove_first(count).then_some(before)
+    }
+
+    pub fn first(&self, limit: usize) -> Vec<Wanted> {
+        self.queue.iter().take_while(|e| e.id <= self.stored).take(limit).map(|e| (e.id, e.text.as_deref().map(str::to_string))).collect()
+    }
+
+    pub fn after(&self, seen: i64) -> Vec<(i64, i64)> {
+        let from = self.queue.partition_point(|e| e.id <= seen);
+        self.queue.range(from..).take_while(|e| e.id <= self.stored).map(|e| (e.id, e.chat)).collect()
+    }
+
+    fn place(&self, id: i64) -> Option<usize> {
+        self.queue.binary_search_by_key(&id, |e| e.id).ok()
+    }
+
+    pub fn one(&self, id: i64) -> Option<Wanted> {
+        self.place(id).map(|i| (id, self.queue[i].text.as_deref().map(str::to_string)))
+    }
+
+    pub fn delivered(&mut self, id: i64) -> bool {
+        let taken = self.place(id).and_then(|i| self.queue.remove(i));
+        taken.as_ref().inspect(|e| self.lost(e)).is_some()
+    }
+
+    pub fn allowed(&self) -> &[String] {
+        &self.allowed
+    }
+
+    pub fn touch(&mut self) {
+        self.changed = true;
+    }
+
+    pub fn set_hook(&mut self, hook: Option<Rc<Hook>>) {
+        self.hook = hook;
+        self.changed = true;
+        self.wake.notify_waiters();
+    }
+
+    pub fn waiting(&self) -> usize {
+        self.queue.len()
+    }
+
+    pub fn mark(&mut self, mark: Mark) {
+        if self.marks.insert(mark.clone()) {
+            self.marks_order.push_back(mark);
+            if self.marks_order.len() > MARKS {
+                self.marks_order.pop_front().map(|old| self.marks.remove(&old));
+            }
+        }
+    }
+
+    pub fn is_own(&self, mark: &Mark) -> bool {
+        self.marks.contains(mark)
+    }
+
+    pub fn open_call(&mut self) -> u64 {
+        self.calls.insert(self.next_call);
+        self.next_call += 1;
+        self.next_call - 1
+    }
+
+    pub fn open_calls(&self) -> Option<u64> {
+        (!self.calls.is_empty()).then_some(self.next_call)
+    }
+
+    pub fn close_call(&mut self, number: u64) -> Vec<Held> {
+        self.calls.remove(&number);
+        let oldest = self.calls.first().copied().unwrap_or(u64::MAX);
+        let (free, held) = std::mem::take(&mut self.held).into_iter().partition(|h| h.before <= oldest);
+        self.held = held;
+        free
+    }
+}

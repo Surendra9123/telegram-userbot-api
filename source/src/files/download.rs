@@ -1,0 +1,164 @@
+use super::id::FileId;
+use super::{ask, begin, is_old, reference, renew};
+use crate::accounts::{Account, ApiError};
+use crate::engine::{bytes_at, u32_at, Failure};
+use bytes::Bytes;
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::ops::Range;
+use std::rc::Rc;
+use tokio::sync::{mpsc, Mutex};
+use tokio::task::JoinSet;
+
+const PART: u64 = 1 << 20;
+const AT_ONCE: usize = 8;
+const TRIES: usize = 6;
+const UPLOAD_FILE: u32 = 0x096a18d5;
+const DATA_AT: usize = 12;
+
+pub type Piece = Result<Bytes, std::io::Error>;
+
+pub enum Found {
+    Whole(Bytes),
+    Flow(mpsc::Receiver<Piece>),
+}
+
+struct Work {
+    me: Rc<Account>,
+    file: FileId,
+    range: Range<u64>,
+    dc: Cell<i32>,
+    reference: RefCell<Vec<u8>>,
+    turn: Mutex<()>,
+}
+
+fn unreadable() -> ApiError {
+    ApiError::new(500, "Internal Server Error: Telegram's answer to a file request cannot be read")
+}
+
+impl Work {
+    async fn fresh(&self, old: &[u8]) -> Result<(), ApiError> {
+        let _turn = self.turn.lock().await;
+        if *self.reference.borrow() == old {
+            let new = renew(&self.me, &self.file).await?;
+            *self.reference.borrow_mut() = new;
+        }
+        Ok(())
+    }
+
+    async fn part(&self, number: u64) -> Result<Bytes, ApiError> {
+        let mut last = Failure::Timeout;
+        for _ in 0..TRIES {
+            let used = self.reference.borrow().clone();
+            let place = self.me.app.schema.write_type("InputFileLocation", &self.file.location(&used)).map_err(ApiError::bad)?;
+            let mut body = begin(&self.me, "upload.getFile");
+            body.extend_from_slice(&0u32.to_le_bytes());
+            body.extend_from_slice(&place);
+            body.extend_from_slice(&(number * PART).to_le_bytes());
+            body.extend_from_slice(&(PART as u32).to_le_bytes());
+            let e = match ask(&self.me, self.dc.get(), Rc::new(body)).await {
+                Ok(answer) => return self.cut(number, answer),
+                Err(e) => e,
+            };
+            match (&e, e.other_dc()) {
+                (_, Some(dc)) => self.dc.set(dc),
+                (Failure::Refused(_, text), _) if is_old(text) => self.fresh(&used).await?,
+                (Failure::Refused(_, text), _) if ["LOCATION_INVALID", "FILE_ID_INVALID"].contains(&text.as_str()) => {
+                    return Err(ApiError::bad("wrong file_id or the file is temporarily unavailable"));
+                }
+                _ => return Err(e.into()),
+            }
+            last = e;
+        }
+        Err(last.into())
+    }
+
+    fn cut(&self, number: u64, mut answer: Vec<u8>) -> Result<Bytes, ApiError> {
+        if u32_at(&answer, 0) != Some(UPLOAD_FILE) {
+            return Err(unreadable());
+        }
+        let size = bytes_at(&answer, DATA_AT).ok_or_else(unreadable)?.len();
+        let begin = DATA_AT + if size < 254 { 1 } else { 4 };
+        let start = number * PART;
+        if self.file.size > 0 && (size as u64) < (self.range.end - start).min(PART) {
+            return Err(ApiError::new(500, "Internal Server Error: the file at Telegram is shorter than expected"));
+        }
+        answer.truncate(begin + size);
+        let inside = |at: u64| (at.saturating_sub(start).min(size as u64)) as usize;
+        Ok(Bytes::from(answer).slice(begin + inside(self.range.start)..begin + inside(self.range.end)))
+    }
+}
+
+struct Parts {
+    work: Rc<Work>,
+    flying: JoinSet<(u64, Result<Bytes, ApiError>)>,
+    early: BTreeMap<u64, Bytes>,
+    wanted: u64,
+    next: u64,
+    end: u64,
+}
+
+impl Parts {
+    async fn next(&mut self) -> Option<Result<Bytes, ApiError>> {
+        if self.wanted >= self.end {
+            return None;
+        }
+        while self.next < self.end && self.flying.len() + self.early.len() < AT_ONCE {
+            let (work, number) = (self.work.clone(), self.next);
+            self.flying.spawn_local(async move { (number, work.part(number).await) });
+            self.next += 1;
+        }
+        loop {
+            if let Some(data) = self.early.remove(&self.wanted) {
+                self.wanted += 1;
+                return Some(Ok(data));
+            }
+            match self.flying.join_next().await {
+                Some(Ok((number, Ok(data)))) => self.early.insert(number, data),
+                Some(Ok((_, Err(e)))) => return Some(Err(e)),
+                _ => return Some(Err(ApiError::new(500, "Internal Server Error: the download failed inside the program"))),
+            };
+        }
+    }
+}
+
+fn work(me: &Rc<Account>, file: FileId, range: Range<u64>) -> Work {
+    Work { me: me.clone(), range, dc: Cell::new(file.dc), reference: RefCell::new(reference(me, &file)), file, turn: Mutex::new(()) }
+}
+
+pub async fn small(me: &Rc<Account>, file: FileId) -> Result<Bytes, ApiError> {
+    work(me, file, 0..PART).part(0).await
+}
+
+pub async fn read(me: &Rc<Account>, file: FileId, range: Range<u64>) -> Result<Found, ApiError> {
+    if range.is_empty() {
+        return Ok(Found::Whole(Bytes::new()));
+    }
+    let (first, end) = (range.start / PART, range.end.div_ceil(PART));
+    let work = work(me, file, range);
+    let mut parts = Parts { work: Rc::new(work), flying: JoinSet::new(), early: BTreeMap::new(), wanted: first, next: first, end };
+    let start = parts.next().await.unwrap_or_else(|| Ok(Bytes::new()))?;
+    if end - first == 1 {
+        return Ok(Found::Whole(start));
+    }
+    let (tx, rx) = mpsc::channel(2);
+    tokio::task::spawn_local(async move {
+        let mut data = start;
+        while tx.send(Ok(data)).await.is_ok() {
+            let next = tokio::select! {
+                next = parts.next() => next,
+                _ = tx.closed() => return,
+            };
+            data = match next {
+                Some(Ok(data)) => data,
+                Some(Err(e)) => {
+                    crate::warning!("[{}] a download was cut off: {}", parts.work.me.id, e.text);
+                    let _ = tx.send(Err(std::io::Error::other(e.text))).await;
+                    return;
+                }
+                None => return,
+            };
+        }
+    });
+    Ok(Found::Flow(rx))
+}

@@ -1,0 +1,231 @@
+use crate::log;
+use std::collections::HashMap;
+use std::net::IpAddr;
+
+pub const LIMITS: usize = 11;
+pub type Limits = [u64; LIMITS];
+
+#[derive(Clone, Copy)]
+pub enum Limit {
+    Updates,
+    UpdatesMb,
+    UpdatesHours,
+    RequestsPerSecond,
+    RequestsAtOnce,
+    MessagesPerMinute,
+    UploadMb,
+    DownloadMb,
+    WebhookConnections,
+    KnownPeople,
+    KnownPeopleDays,
+}
+
+struct Rule {
+    name: &'static str,
+    usual: &'static str,
+    public: &'static str,
+    range: (u64, u64),
+    about: &'static str,
+}
+
+const MANY: u64 = 1_000_000_000;
+const LEVELS: [(&str, u8); 4] = [("info", log::INFO), ("notice", log::NOTICE), ("warning", log::WARNING), ("error", log::ERROR)];
+
+const fn number(name: &'static str, usual: &'static str, public: &'static str, range: (u64, u64), about: &'static str) -> Rule {
+    Rule { name, usual, public, range, about }
+}
+
+const fn word(name: &'static str, usual: &'static str, public: &'static str, about: &'static str) -> Rule {
+    Rule { name, usual, public, range: (0, 0), about }
+}
+
+const PER_ACCOUNT: [Rule; LIMITS] = [
+    number("MAX_UPDATES", "100000", "10000", (1, 10_000_000), "updates that wait to be collected; if it is full, new ones are dropped"),
+    number("MAX_UPDATES_MB", "128", "16", (1, 100_000), "their size"),
+    number("UPDATES_HOURS", "24", "24", (1, 8760), "how long they wait"),
+    number("REQUESTS_PER_SECOND", "0", "30", (0, MANY), "requests to this API"),
+    number("REQUESTS_AT_ONCE", "0", "50", (0, MANY), "requests, uploads and downloads that run at the same time"),
+    number("MESSAGES_PER_MINUTE", "0", "60", (0, MANY), "messages sent, also through raw methods and webhook answers"),
+    number("MAX_UPLOAD_MB", "4000", "50", (1, 4000), "biggest file to send"),
+    number("MAX_DOWNLOAD_MB", "4000", "50", (1, 4000), "biggest file to download"),
+    number("WEBHOOK_CONNECTIONS", "1000", "10", (1, 1000), "most connections to one webhook"),
+    number("KNOWN_PEOPLE", "30000", "10000", (100, 10_000_000), "people an account remembers; those not seen for the longest time are forgotten first"),
+    number("KNOWN_PEOPLE_DAYS", "90", "90", (0, 36500), "days a person or chat is remembered after it was last seen"),
+];
+
+const PROGRAM: [Rule; 9] = [
+    word("API_ID", "", "", "from my.telegram.org"),
+    word("API_HASH", "", "", "from my.telegram.org"),
+    word("LISTEN", "127.0.0.1", "127.0.0.1", "address to listen on; any other than 127.0.0.1 or ::1 needs PUBLIC=yes"),
+    number("PORT", "8090", "8090", (1, 65535), "port to listen on"),
+    number("CONNECTIONS", "2", "1", (1, 10), "connections to Telegram per account"),
+    word("PUBLIC", "no", "no", "yes: strangers use this server; sets the careful values given in brackets below"),
+    word("LOCAL_FILES", "yes", "no", "accounts may send files of this server with file:///path"),
+    word("LOCAL_ADDRESSES", "yes", "no", "webhooks and links may point to this server and its private network"),
+    word("ADMIN_KEY", "", "", "opens the admin methods under /admin<key>/, 20 or more letters and digits; empty: closed"),
+];
+
+const LOGINS: [Rule; 5] = [
+    word("NEW_ACCOUNTS", "yes", "yes", "no: only accounts that are already here may log in"),
+    word("LOGIN_KEY", "", "", "if set, /login wants it as key=..."),
+    number("MAX_ACCOUNTS", "0", "1000", (0, MANY), "accounts on this server"),
+    number("LOGINS_PER_HOUR", "0", "100", (0, MANY), "logins that may be started"),
+    number("LOGINS_AT_ONCE", "20", "100", (1, 10_000), "unfinished logins"),
+];
+
+const SERVER: [Rule; 7] = [
+    number("HTTP_CONNECTIONS", "0", "2000", (0, MANY), "open connections to this API"),
+    number("ADDRESS_CONNECTIONS", "0", "100", (0, MANY), "open connections from one IP address (one /64 network for IPv6); this server itself is not counted"),
+    number("MIN_FREE_DISK_MB", "0", "1000", (0, MANY), "if less is free, new updates and big uploads are not stored"),
+    word("LOG_LEVEL", "notice", "notice", "info, notice, warning or error"),
+    number("LOG_MAX_MB", "10", "10", (1, 100_000), "size of userbot_api.log before a new one is begun"),
+    number("LOG_BACKUPS", "5", "5", (0, 100), "older logs that are kept"),
+    word("LOG_SCREEN", "yes", "yes", "show the log in the terminal too"),
+];
+
+const PARTS: [(&str, &[Rule]); 4] = [
+    ("Program", &PROGRAM),
+    ("Logins, 0 = no limit", &LOGINS),
+    ("Every account, 0 = no limit. The admin method setLimits sets other values for one account", &PER_ACCOUNT),
+    ("Server and log, 0 = no limit", &SERVER),
+];
+
+#[derive(Clone, PartialEq)]
+pub struct Config {
+    pub api_id: i32,
+    pub api_hash: String,
+    pub listen: IpAddr,
+    pub port: u16,
+    pub connections: usize,
+    pub public: bool,
+    pub local_files: bool,
+    pub local_addresses: bool,
+    pub admin_key: String,
+    pub new_accounts: bool,
+    pub login_key: String,
+    pub max_accounts: u64,
+    pub logins_per_hour: u64,
+    pub logins_at_once: u64,
+    pub http_connections: u64,
+    pub address_connections: u64,
+    pub min_free_disk: u64,
+    pub log_level: u8,
+    pub log_bytes: u64,
+    pub log_backups: u32,
+    pub log_screen: bool,
+    pub limits: Limits,
+}
+
+struct Given<'a> {
+    path: &'a str,
+    found: HashMap<String, String>,
+    public: bool,
+}
+
+impl Given<'_> {
+    fn text(&mut self, name: &str) -> (String, (u64, u64)) {
+        let rule = PARTS.iter().flat_map(|p| p.1).find(|r| r.name == name).expect("a setting of the table");
+        let usual = if self.public { rule.public } else { rule.usual };
+        (self.found.remove(name).filter(|v| !v.is_empty()).unwrap_or_else(|| usual.to_string()), rule.range)
+    }
+
+    fn number(&mut self, name: &str) -> Result<u64, String> {
+        let (text, (least, most)) = self.text(name);
+        text.parse().ok().filter(|n| (least..=most).contains(n)).ok_or_else(|| format!("{}: {name} must be a number from {least} to {most}", self.path))
+    }
+
+    fn yes(&mut self, name: &str) -> Result<bool, String> {
+        match self.text(name).0.to_ascii_lowercase().as_str() {
+            "yes" | "true" | "on" | "1" => Ok(true),
+            "no" | "false" | "off" | "0" => Ok(false),
+            _ => Err(format!("{}: {name} must be yes or no", self.path)),
+        }
+    }
+
+    fn key(&mut self, name: &str, least: usize) -> Result<String, String> {
+        let text = self.text(name).0;
+        let good = text.is_empty() || text.len() >= least && text.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b));
+        if good { Ok(text) } else { Err(format!("{}: {name} needs at least {least} letters and digits, - and _ are allowed", self.path)) }
+    }
+}
+
+pub fn load(path: &str) -> Result<Config, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{path} cannot be read: {e}"))?;
+    let mut found = HashMap::new();
+    for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        let (name, value) = line.split_once('=').ok_or_else(|| format!("{path}: a line without \"=\": {}", line.chars().take(20).collect::<String>()))?;
+        found.insert(name.trim().to_string(), value.trim().trim_matches(['"', '\'']).to_string());
+    }
+    let mut given = Given { path, found, public: false };
+    let public = given.yes("PUBLIC")?;
+    given.public = public;
+    let api_id = given.text("API_ID").0.parse().map_err(|_| format!("{path}: API_ID must be the number from my.telegram.org"))?;
+    let api_hash = Some(given.text("API_HASH").0).filter(|v| v.len() == 32).ok_or_else(|| format!("{path}: API_HASH must be the 32 letters from my.telegram.org"))?;
+    let listen: IpAddr = given.text("LISTEN").0.parse().map_err(|_| format!("{path}: LISTEN must be an IP address"))?;
+    if !listen.is_loopback() && !public {
+        return Err(format!("{path}: LISTEN={listen} lets others reach this server, that needs PUBLIC=yes"));
+    }
+    let level = given.text("LOG_LEVEL").0.to_ascii_lowercase();
+    let mut limits = [0; LIMITS];
+    for (place, rule) in limits.iter_mut().zip(&PER_ACCOUNT) {
+        *place = given.number(rule.name)?;
+    }
+    let config = Config {
+        api_id,
+        api_hash,
+        listen,
+        port: given.number("PORT")? as u16,
+        connections: given.number("CONNECTIONS")? as usize,
+        public,
+        local_files: given.yes("LOCAL_FILES")?,
+        local_addresses: given.yes("LOCAL_ADDRESSES")?,
+        admin_key: given.key("ADMIN_KEY", 20)?,
+        new_accounts: given.yes("NEW_ACCOUNTS")?,
+        login_key: given.key("LOGIN_KEY", 8)?,
+        max_accounts: given.number("MAX_ACCOUNTS")?,
+        logins_per_hour: given.number("LOGINS_PER_HOUR")?,
+        logins_at_once: given.number("LOGINS_AT_ONCE")?,
+        http_connections: given.number("HTTP_CONNECTIONS")?,
+        address_connections: given.number("ADDRESS_CONNECTIONS")?,
+        min_free_disk: given.number("MIN_FREE_DISK_MB")? << 20,
+        log_level: LEVELS.iter().find(|l| l.0 == level).map(|l| l.1).ok_or_else(|| format!("{path}: LOG_LEVEL must be info, notice, warning or error"))?,
+        log_bytes: given.number("LOG_MAX_MB")? << 20,
+        log_backups: given.number("LOG_BACKUPS")? as u32,
+        log_screen: given.yes("LOG_SCREEN")?,
+        limits,
+    };
+    match given.found.keys().min() {
+        Some(odd) => Err(format!("{path}: unknown setting {odd}")),
+        None => Ok(config),
+    }
+}
+
+impl Config {
+    pub fn fixed_as(&mut self, old: &Config) -> bool {
+        let same = (self.api_id, &self.api_hash, self.listen, self.port) == (old.api_id, &old.api_hash, old.listen, old.port);
+        (self.api_id, self.listen, self.port) = (old.api_id, old.listen, old.port);
+        self.api_hash.clone_from(&old.api_hash);
+        same
+    }
+}
+
+pub fn limit_names() -> impl Iterator<Item = String> {
+    PER_ACCOUNT.iter().map(|r| r.name.to_ascii_lowercase())
+}
+
+pub fn limit_range(place: usize) -> (u64, u64) {
+    PER_ACCOUNT[place].range
+}
+
+pub fn template() -> String {
+    let mut out = String::from("# Settings of the userbot API. The file belongs at data/.env, inside the userbot_api folder.\n# The first `bash start` creates it. By hand: mkdir -p data && cp .env.example data/.env\n#\n# A line with # in front is not used, the value in it is the usual one.\n# Changes are taken over within seconds, only LISTEN, PORT, API_ID and API_HASH need a restart.\n");
+    for (title, rules) in PARTS {
+        out.push_str(&format!("\n# {title}\n"));
+        for rule in rules {
+            let careful = if rule.usual == rule.public { String::new() } else { format!(" [{}]", rule.public) };
+            let off = if rule.name.starts_with("API_") { "" } else { "#" };
+            out.push_str(&format!("# {}{careful}\n{off}{}={}\n", rule.about, rule.name, rule.usual));
+        }
+    }
+    out
+}

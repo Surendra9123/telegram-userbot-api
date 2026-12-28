@@ -1,0 +1,10 @@
+data/
+.env
+source/bin/
+source/tools/
+examples/java/gson.jar
+examples/javascript/node_modules/
+examples/javascript/package.json
+examples/javascript/package-lock.json
+examples/rust/target/
+__pycache__/

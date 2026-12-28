@@ -1,0 +1,128 @@
+#!/bin/bash
+set -euo pipefail
+source=$(dirname "$(readlink -f "$0")")
+place=$source/tools
+rust_version=1.101.0
+installer=https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init
+test_kurigram=git+https://github.com/KurimuzonAkuma/kurigram.git@41df549ee18f14d86d438051bfcc033e39afaa4b
+test_packages=(kuricrypt==0.1.2 httpx==0.28.1)
+shared=${RUST_TOOLS:-/root/ubot_rust/source/tools}
+
+say() { echo "[setup] $*"; }
+
+folder() {
+  if [ -d "$place" ] && [ ! -f "$place/.made_by_setup" ] && [ -n "$(ls -A "$place")" ]; then
+    say "$place was not made by this script, nothing was changed"
+    exit 1
+  fi
+  mkdir -p "$place"
+  touch "$place/.made_by_setup"
+}
+
+programs() {
+  local missing=() pair
+  for pair in "$@"; do
+    command -v "${pair%%:*}" > /dev/null || missing+=("${pair#*:}")
+  done
+  [ ${#missing[@]} -eq 0 ] && return
+  say "installing ${missing[*]}"
+  apt-get update -qq
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${missing[@]}" > /dev/null
+}
+
+use_rust() {
+  export RUSTUP_HOME=$1/rustup CARGO_HOME=$1/cargo CARGO_NET_RETRY=10
+  "$1/cargo/bin/rustc" --version 2>/dev/null | grep -q "^rustc $rust_version " && PATH=$1/cargo/bin:$PATH
+}
+
+compiler() {
+  folder
+  programs cc:build-essential git:git curl:curl
+  if ! use_rust "$shared" && ! use_rust "$place"; then
+    say "downloading Rust $rust_version"
+    curl -fsSL --retry 3 -o "$place/rustup-init" "$installer"
+    echo "$(curl -fsSL --retry 3 "$installer.sha256" | cut -d' ' -f1)  $place/rustup-init" | sha256sum -c --quiet
+    chmod +x "$place/rustup-init"
+    "$place/rustup-init" -y -q --profile minimal --default-toolchain "$rust_version" --no-modify-path > "$place/rustup.log" 2>&1 || { cat "$place/rustup.log"; exit 1; }
+    rm "$place/rustup-init"
+    use_rust "$place"
+  fi
+}
+
+build() {
+  local out=$source/bin/userbot_api
+  compiler
+  say "building, about 2 minutes"
+  (cd "$source" && CARGO_TARGET_DIR=$place/target nice -n 10 cargo build --release --locked -q)
+  mkdir -p "$(dirname "$out")"
+  cp "$place/target/release/userbot_api" "$out.new"
+  chmod 700 "$out.new"
+  [ -f "$out" ] && cp -p "$out" "$out.old"
+  mv "$out.new" "$out"
+  "$out" settings > "$source/../.env.example"
+  say "ready: $out (a running program keeps the old version until it is restarted)"
+}
+
+python_for_tests() {
+  local check="import pyrogram, kuricrypt, httpx"
+  for py in /root/venv/bin/python3 "$place/venv/bin/python3"; do
+    "$py" -c "$check" 2>/dev/null && return
+  done
+  say "creating the Python environment for the fake Telegram server"
+  python3 -m venv "$place/venv" 2>/dev/null || { programs none:python3-venv; python3 -m venv "$place/venv"; }
+  py=$place/venv/bin/python3
+  "$py" -m pip install -q "$test_kurigram" "${test_packages[@]}"
+  "$py" -c "$check"
+}
+
+test_key() {
+  [ -f "$tests/key.json" ] && return
+  openssl genrsa -traditional -out "$tests/key.pem" 2048 2>/dev/null
+  openssl rsa -in "$tests/key.pem" -text -noout | "$py" -c '
+import json, re, sys
+text = sys.stdin.read()
+number = lambda name: int(re.sub(r"[:\s]", "", re.search(name + r":\s*\n((?:\s+[0-9a-f:]+\n)+)", text).group(1)), 16)
+json.dump(dict(n=number("modulus"), p=number("prime1"), q=number("prime2"), d=number("privateExponent"), e=65537), open(sys.argv[1], "w"))
+' "$tests/key.json"
+}
+
+run_tests() {
+  local names=("$@") name good=0
+  compiler
+  programs ip:iproute2 iptables:iptables openssl:openssl unshare:util-linux
+  python_for_tests
+  tests=$place/tests
+  mkdir -p "$tests/out"
+  test_key
+  say "building the test version"
+  (cd "$source" && CARGO_TARGET_DIR=$place/target nice -n 10 cargo build --locked --features fake -q)
+  cp "$source"/tests/*.py "$source"/tests/*.json "$source/schema/api.tl" "$source/../login" "$tests/"
+  cp "$source/../.env.example" "$tests/env.example"
+  cp "$place/target/debug/userbot_api" "$tests/userbot_api.new"
+  mv "$tests/userbot_api.new" "$tests/userbot_api"
+  cd "$tests"
+  if [ ${#names[@]} -eq 0 ]; then
+    "$py" check_schema.py ./userbot_api 5 api.tl
+    ./userbot_api convert
+    "$py" check_text.py ./userbot_api text_cases.json
+    "$py" check_password.py ./userbot_api
+    ./userbot_api pack < packed.json
+    mapfile -t names < <("$py" run.py names)
+  fi
+  say "running ${#names[@]} tests, ${PARALLEL:-3} at a time, in a closed network with a fake Telegram"
+  printf '%s\n' "${names[@]}" | xargs -P "${PARALLEL:-3}" -I{} unshare -nmpf --mount-proc sh -c '
+    nice -n 10 timeout 130 "$1" run.py "$2" > "out/$2.txt" 2>&1' _ "$py" {} || true
+  for name in "${names[@]}"; do
+    grep -q "^GOOD" "out/$name.txt" && good=$((good + 1)) || { echo "--- $name"; tail -c 1500 "out/$name.txt"; }
+  done
+  say "$good of ${#names[@]} tests are good, full results: $tests/out"
+  [ "$good" -eq ${#names[@]} ]
+}
+
+case "${1:-}" in
+  build) build ;;
+  test) shift; run_tests "$@" ;;
+  "") if [ -z "$(find "$source/src" "$source/schema" "$source"/Cargo.* -newer "$source/bin/userbot_api" 2>&1 | head -1)" ]; then say "the program is up to date"; else build; fi ;;
+  clean) folder; rm -rf "$place"; say "removed $place" ;;
+  *) echo "usage: bash $0 [build | test [names] | clean], without a word it builds the program if needed"; exit 1 ;;
+esac

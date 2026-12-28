@@ -1,0 +1,23 @@
+folder=$(dirname "$(readlink -f "$0")")
+[ -x "$folder/source/bin/userbot_api" ] || bash "$folder/source/setup" || exit 1
+(umask 077; mkdir -p "$folder/data") && cd "$folder/data" || exit 1
+if [ ! -f .env ]; then
+  (umask 077; ../source/bin/userbot_api settings > .env) || { rm -f .env; exit 1; }
+  echo "Fill in API_ID and API_HASH from my.telegram.org in $PWD/.env, then start again"
+  exit 1
+fi
+stty -ixon 2>/dev/null
+trap '' TSTP
+echo -500 2>/dev/null > /proc/self/oom_score_adj
+wait=1
+while :; do
+  began=$(date +%s)
+  ../source/bin/userbot_api
+  code=$?
+  [ "$code" -eq 0 ] && break
+  [ "$code" -eq 2 ] && exit 2
+  [ $(($(date +%s) - began)) -gt 60 ] && wait=1
+  echo "Userbot API stopped with code $code, starting it again in ${wait}s"
+  sleep "$wait"
+  wait=$((wait < 30 ? wait * 2 : 30))
+done
