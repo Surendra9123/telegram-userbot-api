@@ -223,7 +223,7 @@ impl Writer<'_> {
                 let count = given.get("id")?.as_array()?.len();
                 return Some((0..count).map(|_| util::random_id()).collect());
             }
-            ("hash", Kind::Long | Kind::Int) => return Some(Value::from(0)),
+            ("hash", Kind::Long | Kind::Int) if self.relaxed || depth > 0 => return Some(Value::from(0)),
             _ => {}
         }
         if !self.relaxed || depth > 0 {

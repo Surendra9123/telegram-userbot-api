@@ -6,6 +6,7 @@ sys.path.insert(0, os.path.join(HERE, "tests"))
 import tl
 
 LIST = os.path.join(HERE, "schema", "api.tl")
+ABOUT_FILE = os.path.join(HERE, "schema", "methods.txt")
 TELEGRAM = "https://core.telegram.org/method"
 FILE = {"_": "inputFile", "id": 1234567890, "parts": 1, "name": "photo.jpg", "md5_checksum": ""}
 WORDS = {
@@ -61,21 +62,6 @@ ALSO = {
     "messages.setChatWallPaper": ["wallpaper"], "messages.updateDialogFilter": ["filter"], "phone.toggleGroupCallRecord": ["title"],
     "phone.toggleGroupCallSettings": ["join_muted"], "stickers.setStickerSetThumb": ["thumb_document_id"], "stories.editStory": ["caption", "entities"],
 }
-CAREFUL = {
-    "account.deleteAccount": "Deletes the whole account for good.",
-    "account.resetPassword": "Starts the removal of the password for two-step verification.",
-    "account.resetAuthorization": "Logs one of the account's devices out.",
-    "account.changePhone": "Moves the account to another phone number.",
-    "auth.logOut": "Ends the login. Use `logOut` of this API instead, it also removes the account here.",
-    "auth.resetAuthorizations": "Logs out all other devices of the account.",
-    "channels.deleteChannel": "Deletes the channel or supergroup for all members.",
-    "channels.deleteHistory": "Deletes messages for good.",
-    "messages.deleteChat": "Deletes the group for all members.",
-    "messages.deleteHistory": "Deletes messages for good.",
-    "messages.sendPaidReaction": "Spends Telegram Stars.",
-    "payments.sendPaymentForm": "Spends money.",
-    "payments.sendStarsForm": "Spends Telegram Stars.",
-}
 GROUPS = {
     "auth": "This API logs accounts in by itself, see [Log in](../login.md). Most of these methods are only useful for programs with a login of their own.",
     "payments": "Many of these methods move money, Telegram Stars or gifts.",
@@ -85,6 +71,23 @@ GROUPS = {
     "other": "Each of these methods carries another one inside.",
 }
 
+
+
+def texts():
+    group, found = None, {}
+    for line in open(ABOUT_FILE):
+        if line.startswith("["):
+            group = line.strip()[1:-1]
+        elif group == "parameters":
+            name, text = line.strip().split(": ", 1)
+            found[f"= {name}"] = text
+        else:
+            name, mark, text = re.match(r"(\w+)([:!]) (.+)", line).groups()
+            found[name if group == "other" else f"{group}.{name}"] = (text, mark == "!")
+    return found
+
+
+ABOUT = texts()
 schema = tl.Schema(LIST)
 layer = re.search(r"// LAYER (\d+)", open(LIST).read())[1]
 methods = [d for d in schema.by_name.values() if d[4]]
@@ -123,7 +126,7 @@ def reads(method):
 def usual(method, field, kind, top=True):
     if field == "random_id" and (kind == "long" or inner(kind) and any(f == "id" for f, _, _ in schema.by_name[method][2])):
         return "filled in"
-    if field == "hash" and kind in ("long", "int"):
+    if field == "hash" and kind in ("long", "int") and (not top or reads(method)):
         return "0"
     if not top or not reads(method):
         return None
@@ -215,6 +218,16 @@ def together(fields, field, flag):
     return [f for f, k, other in fields if flag and other == flag and f != field and k != "true"]
 
 
+def about(method):
+    simple = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", method.split(".")[-1])
+    return ABOUT.get(method) or (simple[0].upper() + simple[1:].lower() + ".", False)
+
+
+def meaning(method, field, kind):
+    names = [f"{method} {field}", *([f"get {field}:{kind}", f"get {field}"] if reads(method) else []), field]
+    return next((ABOUT[f"= {name}"] for name in names if f"= {name}" in ABOUT), "")
+
+
 def row(method, fields, field, kind, flag):
     if flag:
         friends = together(fields, field, flag) if kind != "true" else []
@@ -222,7 +235,7 @@ def row(method, fields, field, kind, flag):
     else:
         value = usual(method, field, kind)
         needed = "yes" if value is None else "no, " + (value if value in ("filled in", "empty", "no filter") else f"`{value}`") + (" if left out" if value != "filled in" else "")
-    return f"| `{field}` | {words(kind)} | {needed} |"
+    return f"| `{field}` | {words(kind)} | {needed} | {meaning(method, field, kind)} |"
 
 
 def quoted(text):
@@ -233,11 +246,10 @@ def describe(definition, known):
     name, _, fields, gives, _ = definition
     fields = [f for f in fields if f[1] != "#"]
     given = example(definition)
-    out = [f"## {name}", ""]
-    if name in CAREFUL:
-        out += ["{: .warning }", CAREFUL[name], ""]
+    text, careful = about(name)
+    out = [f"## {name}", "", *(["{: .warning }"] if careful else []), text, ""]
     if fields:
-        out += ["| Parameter | Type | Needed |", "|---|---|---|"]
+        out += ["| Parameter | Type | Needed | Meaning |", "|---|---|---|---|"]
         out += [row(name, fields, *f) for f in sorted(fields, key=lambda f: bool(f[2] or usual(name, f[0], f[1])))] + [""]
     more = f" [Description by Telegram]({TELEGRAM}/{name})" if name in known else ""
     out += [f"Answer: {'that of the other method' if gives == 'X' else words(gives, True)}.{more}", "", "```bash"]
@@ -288,6 +300,9 @@ def pages(known):
 
 
 if sys.argv[1:] == ["examples"]:
+    known = {name for name in ABOUT if not name.startswith("= ")}
+    if known != {d[0] for d in methods}:
+        sys.exit(f"{ABOUT_FILE}: " + ", ".join(sorted(known ^ {d[0] for d in methods})) + " should be added or removed")
     needed = lambda d: [f for f, k, flag in d[2] if k != "#" and not flag and not usual(d[0], f, k)]
     print(json.dumps([[d[0], example(d), needed(d)] for d in methods]))
 elif len(sys.argv) == 2:

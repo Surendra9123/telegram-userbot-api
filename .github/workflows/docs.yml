@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - docs/**
-      - source/schema/api.tl
+      - source/schema/**
       - source/raw_docs.py
       - source/tests/tl.py
       - .github/workflows/docs.yml

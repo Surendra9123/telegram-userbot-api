@@ -1,0 +1,1069 @@
+[account]
+acceptAuthorization: Shares Telegram Passport data with a service that asked for it.
+cancelPasswordEmail: Cancels adding an email address for the recovery of the password.
+changeAuthorizationSettings: Confirms a login on another device, or decides whether that device may take calls and secret chats.
+changePhone! Moves the account to another phone number.
+checkUsername: Checks whether a username is valid and free for the account's profile.
+clearRecentEmojiStatuses: Empties the list of the emoji statuses used last.
+confirmBotConnection: Confirms that a business bot may be connected to the account.
+confirmPasswordEmail: Confirms the email address for the recovery of the password with the code that was sent there.
+confirmPhone: Stops the deletion of the account that was asked for from outside, with the code from the text message.
+confirmSimBind: Finishes binding the account to a SIM card with the code from the text message.
+confirmSimBindOutbound: Finishes binding the account to a SIM card after the phone has sent the text message for it.
+createBusinessChatLink: Creates a link that opens a chat with the business account, with a text already written.
+createTheme: Creates a theme for the app out of an uploaded file or out of settings.
+declinePasswordReset: Stops the removal of the password that was started without knowing it.
+deleteAccount! Deletes the whole account for good.
+deleteAutoSaveExceptions: Removes the special settings of single chats for saving media to the device.
+deleteBusinessChatLink: Deletes a link to the business chat.
+deletePasskey: Removes a passkey, it can no longer be used to log in.
+deleteSecureValue: Deletes documents from Telegram Passport.
+deleteWebBrowserSettingsExceptions: Removes the special settings of single websites for opening links.
+disablePeerConnectedBot: Takes a chat away from the connected business bots for good.
+editBusinessChatLink: Changes the text or the title of a link to the business chat.
+finishTakeoutSession: Ends an export of the account's data.
+getAccountTTL: Tells after how many days without use the account is deleted.
+getAllSecureValues: Returns everything saved in Telegram Passport.
+getAuthorizationForm: Shows which Telegram Passport data a service asks for and what is already saved.
+getAuthorizations: Lists all devices and programs that are logged in to the account.
+getAutoDownloadSettings: Returns the settings for downloading media by itself.
+getAutoSaveSettings: Returns the settings for saving media to the device.
+getBotBusinessConnection: Returns the connection of a bot to a business account. Only for bots.
+getBusinessChatLinks: Lists the links to the business chat.
+getChannelDefaultEmojiStatuses: Lists the emoji statuses that Telegram suggests for channels.
+getChannelRestrictedStatusEmojis: Lists the custom emoji that channels can't use as their status.
+getChatThemes: Lists the themes for single chats.
+getCollectibleEmojiStatuses: Lists the emoji statuses that belong to the account's collectible gifts.
+getConnectedBots: Lists the business bots that are connected to the account.
+getContactSignUpNotification: Tells whether messages about contacts who join Telegram arrive without a sound.
+getContentSettings: Tells whether sensitive content is shown and whether that can be changed.
+getDefaultBackgroundEmojis: Lists custom emoji that Telegram suggests for the pattern behind names and replies.
+getDefaultEmojiStatuses: Lists the emoji statuses that Telegram suggests.
+getDefaultGroupPhotoEmojis: Lists custom emoji that Telegram suggests for the photo of a group.
+getDefaultProfilePhotoEmojis: Lists custom emoji that Telegram suggests for the account's profile photo.
+getGlobalPrivacySettings: Returns the privacy settings for all chats, for example for new chats with strangers.
+getMultiWallPapers: Returns several wallpapers at once.
+getNotifyExceptions: Lists the chats that have their own notification settings.
+getNotifySettings: Returns the notification settings of a chat or of a kind of chats.
+getPaidMessagesRevenue: Tells how many Telegram Stars a person has paid for writing to the account.
+getPasskeys: Lists the passkeys of the account.
+getPassword: Returns whether two-step verification is on, and the numbers needed to check the password.
+getPasswordSettings: Returns the recovery address and the other settings behind the password.
+getPrivacy: Returns who may see something or do something, for example who sees the phone number.
+getReactionsNotifySettings: Returns the notification settings for reactions.
+getRecentEmojiStatuses: Lists the emoji statuses used last.
+getSavedMusicIds: Lists the ids of the songs on the account's profile.
+getSavedRingtones: Lists the saved notification sounds.
+getSecureValue: Returns single documents from Telegram Passport.
+getSimBindState: Tells whether the account is bound to a SIM card.
+getTheme: Returns one theme.
+getThemes: Lists the installed themes.
+getTmpPassword: Exchanges the password for a temporary one that is accepted for payments.
+getUniqueGiftChatThemes: Lists the chat themes that belong to the account's collectible gifts.
+getWallPaper: Returns one wallpaper.
+getWallPapers: Lists the installed wallpapers.
+getWebAuthorizations: Lists the websites that the account is logged in to with Telegram.
+getWebBrowserSettings: Returns the settings for opening links in the app or in the browser.
+initPasskeyRegistration: Starts adding a passkey and returns what the device needs to create it.
+initTakeoutSession: Starts an export of the account's data. The requests of the export go through `invokeWithTakeout`.
+installTheme: Switches to a theme.
+installWallPaper: Adds a wallpaper to the installed ones.
+invalidateSignInCodes: Makes login codes useless, for example after they were sent to somebody by mistake.
+registerDevice: Registers a device for push notifications.
+registerPasskey: Finishes adding a passkey with the answer of the device.
+reorderUsernames: Changes the order of the usernames on the account's profile.
+reportPeer: Reports a chat or a person to Telegram.
+reportProfilePhoto: Reports a profile photo to Telegram.
+reportSimBindDiagnostics: Reports to Telegram how binding a SIM card went. Only in Telegram's own apps.
+reportSimState: Reports to Telegram which SIM card is in the phone. Only in Telegram's own apps.
+requestSimBind: Starts binding the account to a SIM card, a code comes as a text message.
+requestSimBindOutbound: Starts binding the account to a SIM card with a text message that the phone sends itself.
+resendPasswordEmail: Sends the code for the recovery address again.
+resetAuthorization! Logs one of the account's devices out.
+resetNotifySettings: Sets all notification settings back.
+resetPassword! Starts the removal of the password for two-step verification, it takes a few days.
+resetWallPapers: Removes all installed wallpapers.
+resetWebAuthorization: Logs the account out of one website.
+resetWebAuthorizations: Logs the account out of all websites.
+resolveBusinessChatLink: Tells which chat and which text are behind a link to a business chat.
+saveAutoDownloadSettings: Changes the settings for downloading media by itself.
+saveAutoSaveSettings: Changes the settings for saving media to the device.
+saveMusic: Adds a song to the account's profile, or removes it.
+saveRingtone: Adds a sound to the saved notification sounds, or removes it.
+saveSecureValue: Saves a document in Telegram Passport.
+saveTheme: Adds a theme to the saved ones, or removes it.
+saveWallPaper: Adds a wallpaper to the saved ones, or removes it.
+sendChangePhoneCode: Sends a code to the new phone number, the first step to change the number.
+sendConfirmPhoneCode: Sends a code to stop the deletion of the account that was asked for from outside.
+sendVerifyEmailCode: Sends a code to an email address that is to be used for logging in or for Telegram Passport.
+sendVerifyPhoneCode: Sends a code to a phone number that is to be saved in Telegram Passport.
+setAccountTTL: Sets after how many days without use the account is deleted.
+setAuthorizationTTL: Sets after how many days without use a device is logged out.
+setContactSignUpNotification: Turns the sound of messages about contacts who join Telegram on or off.
+setContentSettings: Decides whether sensitive content is shown.
+setGlobalPrivacySettings: Changes the privacy settings for all chats, for example for new chats with strangers.
+setMainProfileTab: Chooses which tab of the account's profile is shown first.
+setPrivacy: Changes who may see something or do something, for example who sees the phone number.
+setReactionsNotifySettings: Changes the notification settings for reactions.
+toggleConnectedBotPaused: Pauses the connected business bots in one chat, or lets them go on.
+toggleNoPaidMessagesException: Lets a person write for free although others have to pay, or ends that.
+toggleSponsoredMessages: Turns advertisements in channels off or on for the account's account. Needs Telegram Premium.
+toggleUsername: Shows one of the usernames on the account's profile, or hides it.
+toggleWebBrowserSettingsException: Decides for one website whether it opens in the app or in the browser.
+unregisterDevice: Ends the push notifications for a device.
+updateBirthday: Changes the birthday on the account's profile, or removes it.
+updateBusinessAwayMessage: Changes the answer that is sent while the business is closed, or turns it off.
+updateBusinessGreetingMessage: Changes the greeting for people who write to the business account for the first time, or turns it off.
+updateBusinessIntro: Changes what people see in an empty chat with the business account.
+updateBusinessLocation: Changes the address of the business account, or removes it.
+updateBusinessWorkHours: Changes the opening hours of the business account, or removes them.
+updateColor: Changes the color of the account's name or of the account's profile.
+updateConnectedBot: Connects a business bot to the account, changes what it may do, or removes it.
+updateDeviceLocked: Tells Telegram that the app is locked with a code, notifications then come without the text.
+updateEmojiStatus: Changes the emoji next to the account's name.
+updateNotifySettings: Changes the notification settings of a chat or of a kind of chats.
+updatePasswordSettings: Sets, changes or removes the password for two-step verification.
+updatePersonalChannel: Shows a channel on the account's profile, or removes it.
+updateProfile: Changes the account's name or the text about the person.
+updateStatus: Shows the account as online or as offline.
+updateTheme: Changes a theme that the account has created.
+updateUsername: Changes the account's username, or removes it with an empty text.
+updateWebBrowserSettings: Changes the settings for opening links in the app or in the browser.
+uploadRingtone: Uploads a notification sound.
+uploadTheme: Uploads the file of a theme.
+uploadWallPaper: Uploads a picture as a wallpaper.
+verifyEmail: Confirms an email address with the code that was sent there.
+verifyPhone: Confirms a phone number for Telegram Passport with the code that was sent there.
+[aicompose]
+createTone: Creates a new writing style for texts that are rewritten by AI.
+deleteTone: Deletes a writing style that the account has created.
+getTone: Returns one writing style, for example one that somebody has shared.
+getToneExample: Returns an example of how a writing style changes a text.
+getTones: Lists the saved writing styles.
+saveTone: Adds a writing style to the saved ones, or removes it.
+setChatStyle: Sets the writing style for one chat, or removes it.
+updateTone: Changes a writing style that the account has created.
+[auth]
+acceptLoginToken: Lets another device in that shows a QR code.
+bindTempAuthKey: Connects a temporary encryption key to the lasting one.
+cancelCode: Cancels a login for which a code was already sent.
+cancelWebTokenAuthorization: Cancels a login with a web token.
+checkPaidAuth: Checks whether the payment for a login has arrived.
+checkPassword: Finishes a login with the password for two-step verification.
+checkRecoveryPassword: Checks the code from the recovery email before the password is removed.
+dropTempAuthKeys: Makes all temporary encryption keys useless, except those named here.
+exportAuthorization: Prepares the login for another data center of Telegram.
+exportLoginToken: Returns the token for a QR code that another device can scan to log this one in.
+finishFirebasePnvLogin: Finishes a login for which Google has checked the phone number. Only in Telegram's own apps.
+finishPasskeyLogin: Finishes a login with a passkey.
+firebasePnvSignUp: Creates an account after Google has checked the phone number. Only in Telegram's own apps.
+importAuthorization: Uses the prepared login in another data center of Telegram.
+importBotAuthorization: Logs a bot in with its token.
+importLoginToken: Finishes a login by QR code after a change of the data center.
+importWebTokenAuthorization: Logs in with a token from Telegram's website.
+initFirebasePnvLogin: Starts a login for which Google checks the phone number. Only in Telegram's own apps.
+initPasskeyLogin: Starts a login with a passkey.
+logOut! Ends the login. Use `logOut` of this API instead, it also removes the account here.
+recoverPassword! Removes the password for two-step verification, or sets a new one, with the code from the recovery email.
+reportMissingCode: Reports to Telegram that no code has arrived. Only in Telegram's own apps.
+requestFirebaseSms: Asks for a code by text message that Google helps to send. Only in Telegram's own apps.
+requestPasswordRecovery: Sends a code to the recovery address because the password was forgotten.
+resendCode: Sends the login code again in another way, for example as a call.
+resetAuthorizations! Logs out all other devices of the account.
+resetLoginEmail: Asks to remove the email address for logging in because it can't be reached.
+sendCode: Sends a login code to a phone number, the first step of a login.
+signIn: Logs in with the code that was sent.
+signUp: Creates an account for a new phone number.
+[bots]
+addPreviewMedia: Adds a photo or video to the preview of a bot's main Mini App.
+addUsername: Gives a bot of the account another username.
+allowSendMessage: Allows a bot to write to the account.
+answerWebhookJSONQuery: Answers a custom query. Only for bots.
+canSendMessage: Tells whether a bot may write to the account.
+checkDownloadFileParams: Checks whether a Mini App may offer a file for download.
+checkUsername: Checks whether a username is valid and free for a new bot.
+createBot: Creates a bot that belongs to the account and is managed by another bot.
+deletePreviewMedia: Removes photos or videos from the preview of a bot's main Mini App.
+editAccessSettings: Changes who may use a managed bot. Only for the bot that manages it.
+editPreviewMedia: Replaces a photo or video in the preview of a bot's main Mini App.
+editProfileWidgetChatData: Changes what one person sees in the widget on the bot's profile. Only for bots.
+editProfileWidgetData: Changes what everybody sees in the widget on the bot's profile. Only for bots.
+exportBotToken: Returns the token of a managed bot, or replaces it. Only for the bot that manages it.
+getAccessSettings: Tells who may use a managed bot. Only for the bot that manages it.
+getAdminedBots: Lists the bots of the account.
+getBotCommands: Returns the commands of the bot for a kind of chats and a language. Only for bots.
+getBotInfo: Returns the name and the texts of a bot of the account in a language.
+getBotMenuButton: Returns the button next to the text field for one person. Only for bots.
+getBotRecommendations: Lists bots that are similar to a bot.
+getPopularAppBots: Lists bots with popular Mini Apps.
+getPreviewInfo: Returns the preview of a bot of the account's main Mini App for editing.
+getPreviewMedias: Returns the photos and videos in the preview of a bot's main Mini App.
+getProfileWidgetPublicData: Returns what everybody sees in the widget on a bot's profile.
+getProfileWidgetQueryAnswer: Sends an action from the widget on a bot's profile to the bot and returns its answer.
+getRequestedWebViewButton: Returns the button for choosing a chat that a bot has prepared for its Mini App.
+invokeWebViewCustomMethod: Runs a method for a Mini App, for example to save its data at Telegram.
+removeUsername: Takes a username away from a bot of the account.
+reorderPreviewMedias: Changes the order in the preview of a bot's main Mini App.
+reorderUsernames: Changes the order of the usernames of a bot of the account.
+requestWebViewButton: Prepares a button for choosing a chat in a Mini App. Only for bots.
+resetBotCommands: Removes the commands of the bot for a kind of chats and a language. Only for bots.
+sendCustomRequest: Sends a custom request. Only for bots.
+setBotBroadcastDefaultAdminRights: Sets which rights the bot asks for in channels. Only for bots.
+setBotCommands: Sets the commands of the bot for a kind of chats and a language. Only for bots.
+setBotGroupDefaultAdminRights: Sets which rights the bot asks for in groups. Only for bots.
+setBotInfo: Changes the name or the texts of a bot of the account in a language.
+setBotMenuButton: Changes the button next to the text field, for one person or for all. Only for bots.
+setBotSettings: Changes the settings of a bot of the account, for example inline mode or whether it can be added to groups.
+setCustomVerification: Marks a chat or person as verified by an organization, or removes the mark.
+setJoinChatResults: Decides about a request to join a chat that the bot guards. Only for bots.
+toggleUserEmojiStatusPermission: Allows a bot to change the emoji next to the account's name, or forbids it.
+toggleUsername: Shows one of the usernames of a bot of the account, or hides it.
+updateStarRefProgram: Starts, changes or ends the affiliate program of a bot of the account.
+updateUserEmojiStatus: Changes the emoji next to the name of a person who has allowed it. Only for bots.
+[channels]
+checkSearchPostsFlood: Tells whether the next search in public posts is free or costs Telegram Stars.
+checkUsername: Checks whether a username is valid and free for a channel or supergroup.
+convertToGigagroup! Turns a supergroup into a broadcast group, in which only admins write. There is no way back.
+createChannel: Creates a channel, a supergroup or a forum.
+deactivateAllUsernames: Hides all usernames of a supergroup or channel.
+deleteChannel! Deletes the channel or supergroup for all members.
+deleteHistory! Deletes the messages of a supergroup, only for the account or for all.
+deleteMessages: Deletes messages in a channel or supergroup for all.
+deleteParticipantHistory! Deletes all messages of one member in a supergroup.
+editAdmin: Makes somebody an admin, changes the rights of an admin, or takes them away.
+editBanned: Bans or restricts a member, or lifts that again.
+editChannelNews: Adds a channel to the account's news feed, or removes it.
+editLocation: Changes the place that a group belongs to.
+editPhoto: Changes the photo of a channel or supergroup, or removes it.
+editTitle: Changes the name of a channel or supergroup.
+exportMessageLink: Returns the link to a message.
+getAdminLog: Lists what the admins have done in the last two days.
+getAdminedPublicChannels: Lists the public channels and supergroups that the account owns.
+getChannelRecommendations: Lists channels that are similar to a channel, or that fit to the account.
+getChannels: Returns the basic data of channels and supergroups.
+getFullChannel: Returns everything about a channel or supergroup, for example its description and settings.
+getGroupsForDiscussion: Lists the groups that can be used for the comments of a channel.
+getInactiveChannels: Lists the channels and supergroups that the account hasn't used for a long time.
+getLeftChannels: Lists the channels and supergroups that the account has left. Needs an export of the data, see `account.initTakeoutSession`.
+getMessageAuthor: Tells which admin wrote an answer in the direct messages of a channel.
+getMessages: Returns single messages of a channel or supergroup by their numbers.
+getParticipant: Returns one member with their role and rights.
+getParticipants: Lists the members, all of them, only admins, only bots or those with a certain name.
+getSendAs: Lists the names under which the account may write in a chat.
+inviteToChannel: Adds people to a channel or supergroup.
+joinChannel: Joins a public channel or supergroup.
+leaveChannel: Leaves a channel or supergroup.
+readHistory: Marks the messages of a channel or supergroup as read, up to a number.
+readMessageContents: Marks voice and video messages as played and mentions as seen.
+reorderUsernames: Changes the order of the usernames of a channel or supergroup.
+reportAntiSpamFalsePositive: Reports a message that Telegram's spam protection has deleted by mistake.
+reportSpam: Reports messages of a member as spam. For admins.
+restrictSponsoredMessages: Turns advertisements in a channel off or on for all.
+searchPosts: Searches the posts of all public channels for words or a hashtag.
+setBoostsToUnblockRestrictions: Lets members write freely who have boosted the group often enough.
+setDiscussionGroup: Connects a group to a channel for the comments, or separates them.
+setEmojiStickers: Sets the custom emoji that all members of a supergroup can use.
+setMainProfileTab: Chooses which tab of the channel's profile is shown first.
+setStickers: Sets the sticker set of a supergroup.
+toggleAntiSpam: Turns Telegram's spam protection for a supergroup on or off.
+toggleAutotranslation: Turns the automatic translation of a channel on or off.
+toggleForum: Turns the topics of a supergroup on or off.
+toggleJoinRequest: Decides whether new members have to be approved.
+toggleJoinToSend: Decides whether only members may write in the group with the comments of a channel.
+toggleParticipantsHidden: Hides the list of the members of a supergroup, or shows it.
+togglePreHistoryHidden: Hides the older messages of a supergroup from new members, or shows them.
+toggleSignatures: Decides whether the posts of a channel show who wrote them.
+toggleSlowMode: Sets how long members have to wait between two messages.
+toggleUsername: Shows one of the usernames of a channel or supergroup, or hides it.
+toggleViewForumAsMessages: Shows a forum as one chat or as topics, only for the account.
+updateColor: Changes the color of the name or profile of a channel.
+updateEmojiStatus: Changes the emoji next to the name of a channel or supergroup.
+updatePaidMessagesPrice: Sets how many Telegram Stars a message costs, and turns the direct messages of a channel on or off.
+updateUsername: Changes the username of a channel or supergroup, or removes it with an empty text.
+[chatlists]
+checkChatlistInvite: Shows the chats behind a link to a chat folder.
+deleteExportedInvite: Deletes a link to a chat folder.
+editExportedInvite: Changes the name or the chats of a link to a chat folder.
+exportChatlistInvite: Creates a link with which others can add a chat folder.
+getChatlistUpdates: Lists chats that were added to a shared folder since it was joined.
+getExportedInvites: Lists the links to a chat folder.
+getLeaveChatlistSuggestions: Lists the chats that the account might want to leave together with a shared folder.
+hideChatlistUpdates: Hides the hint about new chats in a shared folder.
+joinChatlistInvite: Adds a shared folder and joins its chats.
+joinChatlistUpdates: Joins chats that were added to a shared folder later.
+leaveChatlist: Removes a shared folder and leaves the chosen chats.
+[communities]
+create: Creates a community, a group of chats that belong together.
+getJoinedCommunities: Lists the communities that the account belongs to.
+getParticipantJoinedChats: Tells which chats of a community a person has joined or created.
+getPeerLinkRequests: Lists the chats that want to be added to a community.
+toggleAllPeerLinkRequestApproval: Accepts or declines all chats that want to be added to a community.
+toggleCommunityCollapsedInDialogs: Folds a community in the chat list, or opens it.
+toggleParticipantBanned: Bans a person from a whole community, or lifts that again.
+togglePeerLink: Adds a chat to a community, hides it there, or removes it.
+togglePeerLinkRequestApproval: Accepts or declines a chat that wants to be added to a community.
+[contacts]
+acceptContact: Adds a person who has already added the account as a contact.
+addContact: Adds a person to the contacts, or changes the name of a contact.
+block: Blocks a person.
+blockFromReplies: Blocks the writer of a message in the chat with replies, and can delete or report the message.
+deleteByPhones: Deletes contacts by their phone numbers.
+deleteContacts: Deletes contacts.
+editCloseFriends: Sets the list of close friends for stories.
+exportContactToken: Creates a link to the account's profile that works for a short time.
+exportNoPaidMessagesToken: Creates a link with which people may write for free although others have to pay.
+getBirthdays: Lists the contacts who have their birthday around today.
+getBlocked: Lists the blocked people.
+getContactIDs: Returns only the numbers of the contacts.
+getContacts: Lists the contacts.
+getLocated: Lists people and groups near a place.
+getSaved: Lists all saved phone contacts, also those without Telegram. Needs an export of the data, see `account.initTakeoutSession`.
+getSponsoredPeers: Returns paid results for a search.
+getStatuses: Tells when the contacts were online last.
+getTopPeers: Lists the people, bots or chats that the account uses most.
+importContactToken: Tells whose profile is behind a link that works for a short time.
+importContacts: Adds phone numbers to the contacts and tells who has Telegram.
+importNoPaidMessagesToken: Uses a link that allows to write to a person for free.
+resetSaved: Deletes the saved phone contacts who don't have Telegram.
+resetTopPeerRating: Removes a chat from the list of those used most.
+resolvePhone: Finds a person by phone number.
+resolveUsername: Finds a person, group or channel by username.
+search: Searches people, groups and channels by name.
+setBlocked: Replaces the whole list of blocked people.
+toggleTopPeers: Turns the list of the chats used most on or off.
+unblock: Unblocks a person.
+updateContactNote: Changes the private note about a contact.
+[ephemeral]
+deleteAllWelcomeMessages: Deletes all welcome messages of a chat.
+deleteMessage: Deletes a message that only one person can see.
+deleteWelcomeMessage: Deletes one welcome message of a chat.
+editMessage: Changes a message that only one person can see, or a welcome message.
+getCallbackAnswer: Presses a button under a message that only the account can see, and returns the bot's answer.
+getWelcomeMessages: Lists the messages that new members of a chat see.
+reportMessage: Reports a message that only the account can see.
+sendMessage: Sends a message into a chat that only one person can see, or sets a welcome message.
+[feed]
+dislikePost: Tells Telegram that a post in the news feed isn't interesting.
+getFeed: Returns the posts of the channels in the news feed, newest first.
+getForYou: Returns posts that Telegram suggests for the account.
+getHiddenChannels: Lists the channels that are hidden from the news feed.
+getInterestCategories: Lists the subjects for suggestions and which of them are chosen.
+getSettings: Returns the settings of the news feed.
+getSponsoredMessages: Returns the advertisements for the news feed.
+likePost: Tells Telegram that a post in the news feed is interesting.
+readFeed: Marks the news feed as read up to a post.
+setChannelHidden: Hides a channel from the news feed, or shows it again.
+setExpandedView: Decides whether the news feed shows whole posts.
+setForYouSettings: Changes how suggested posts are translated.
+setInterestCategories: Chooses the subjects for suggestions.
+setSelectedTab: Remembers which tab of the news feed was open last.
+translatePosts: Translates posts of the news feed.
+[folders]
+editPeerFolders: Moves chats into the archive or out of it.
+[fragment]
+getCollectibleInfo: Tells when and for how much a username or number was bought on Fragment.
+[help]
+acceptTermsOfService: Accepts new terms of service.
+dismissSuggestion: Hides a hint, for example the one about setting a birthday.
+editUserInfo: Changes notes about a person. Only for Telegram's support.
+getAppConfig: Returns the settings that Telegram gives to its apps, with many limits.
+getAppUpdate: Tells whether there is a new version of the app.
+getCdnConfig: Returns the keys of the servers that deliver popular files.
+getConfig: Returns the basic settings of Telegram, for example the addresses of its data centers and limits.
+getCountriesList: Lists all countries with their names and phone codes.
+getDeepLinkInfo: Tells what an unknown `t.me` link is for.
+getInviteText: Returns a text for inviting friends to Telegram.
+getNearestDc: Tells which data center is the nearest one and in which country the account seems to be.
+getPassportConfig: Returns the settings of Telegram Passport for the countries.
+getPeerColors: Lists the colors for names.
+getPeerProfileColors: Lists the colors for profiles.
+getPremiumPromo: Returns the texts, videos and prices for Telegram Premium.
+getPromoData: Returns the chat that a proxy or Telegram itself shows on top of the chat list, and hints for the account.
+getRecentMeUrls: Lists `t.me` links that were opened before the app was installed.
+getSupport: Returns the contact of Telegram's support.
+getSupportName: Returns the name of the support person. Only for Telegram's support.
+getTermsOfServiceUpdate: Tells whether there are new terms of service to accept.
+getTimezonesList: Lists all time zones.
+getUserInfo: Returns notes about a person. Only for Telegram's support.
+hidePromoData: Hides the chat that is shown on top of the chat list.
+saveAppLog: Sends events of the app to Telegram.
+setBotUpdatesStatus: Tells Telegram how many updates of the bot are waiting. Only for bots.
+[langpack]
+getDifference: Returns the texts of the app that have changed since a version.
+getLangPack: Returns all texts of the app in a language.
+getLanguage: Returns the data of one language.
+getLanguages: Lists the languages of the app.
+getStrings: Returns single texts of the app in a language.
+[messages]
+acceptEncryption: Accepts a secret chat.
+acceptUrlAuth: Agrees to log in to a website with Telegram.
+addChatUser: Adds a person to a small group.
+addPollAnswer: Adds an answer to a poll that allows it.
+appendTodoList: Adds tasks to a checklist.
+checkChatInvite: Shows the chat behind an invite link without joining it.
+checkHistoryImport: Checks by its first lines whether a chat export of another app can be read.
+checkHistoryImportPeer: Checks whether a chat export of another app can be brought into a chat.
+checkQuickReplyShortcut: Checks whether a name is valid and free for a quick reply.
+checkUrlAuthMatchCode: Checks the code that a website shows while logging in with Telegram.
+clearAllDrafts: Deletes the drafts of all chats.
+clearRecentReactions: Empties the list of the reactions used last.
+clearRecentStickers: Empties the list of the stickers used last.
+clickSponsoredMessage: Tells Telegram that an advertisement was opened.
+composeMessageWithAI: Corrects, translates or rewrites a text with AI.
+composeRichMessageWithAI: Corrects, translates or rewrites a text with rich formatting with AI.
+createChat: Creates a small group.
+createForumTopic: Creates a topic in a forum.
+declineUrlAuth: Refuses to log in to a website with Telegram.
+deleteChat! Deletes the group for all members.
+deleteChatUser: Removes a person from a small group, or leaves it.
+deleteExportedChatInvite: Deletes an invite link that was revoked.
+deleteFactCheck: Removes the note of a fact check from a message. Only for fact checkers.
+deleteHistory! Deletes the messages of a chat, only for the account or for both sides.
+deleteMessages: Deletes messages in private chats and small groups. For supergroups and channels there is `channels.deleteMessages`.
+deleteParticipantReaction: Removes the reaction of one member from a message. For admins.
+deleteParticipantReactions: Removes all reactions of one member in a chat. For admins.
+deletePhoneCallHistory: Deletes the list of calls.
+deletePollAnswer: Removes an added answer from a poll.
+deleteQuickReplyMessages: Deletes messages of a quick reply.
+deleteQuickReplyShortcut: Deletes a quick reply with all its messages.
+deleteRevokedExportedChatInvites: Deletes all revoked invite links of an admin.
+deleteSavedHistory! Deletes the messages of one chat inside Saved Messages or inside the direct messages of a channel.
+deleteScheduledMessages: Deletes messages that were to be sent later.
+deleteTopicHistory! Deletes a topic of a forum with all its messages.
+discardEncryption: Ends a secret chat or declines it.
+editChatAbout: Changes the description of a group or channel.
+editChatAdmin: Makes a member of a small group an admin, or takes that away.
+editChatCreator! Gives a group or channel to another owner.
+editChatDefaultBannedRights: Sets what all members of a group may do.
+editChatParticipantRank: Changes the title next to a member's name.
+editChatPhoto: Changes the photo of a small group, or removes it.
+editChatTitle: Changes the name of a small group.
+editExportedChatInvite: Changes an invite link, or revokes it.
+editFactCheck: Writes the note of a fact check under a message. Only for fact checkers.
+editForumTopic: Changes the name or the icon of a topic, closes it or hides it.
+editInlineBotMessage: Changes a message that was sent through the inline mode of the bot. Only for bots.
+editInlineBotMessageWidgetData: Changes the data of the widget in a message that was sent through the inline mode of the bot. Only for bots.
+editMessage: Changes the text, the media or the buttons of a message.
+editMessageWidgetData: Changes the data of the widget in a message. Only for bots.
+editQuickReplyShortcut: Renames a quick reply.
+editWidgetData: Changes the data that everybody sees in a widget. Only for bots.
+exportChatInvite: Creates an invite link.
+faveSticker: Adds a sticker to the favorites, or removes it.
+forwardMessages: Forwards messages into another chat, also as copies without the sender's name.
+getAdminsWithInvites: Lists the admins and how many invite links they have.
+getAllDrafts: Fetches the drafts of all chats, they arrive as updates.
+getAllStickers: Lists the installed sticker sets.
+getArchivedStickers: Lists the archived sticker sets.
+getAttachMenuBot: Returns one Mini App for the attachment menu.
+getAttachMenuBots: Lists the Mini Apps in the attachment menu.
+getAttachedStickers: Tells which sticker sets were used on a photo or video.
+getAvailableEffects: Lists the animated effects for messages.
+getAvailableReactions: Lists the emoji that can be used as reactions, with their animations.
+getBotApp: Returns the data of a Mini App.
+getBotCallbackAnswer: Presses a button under a bot's message and returns the bot's answer.
+getBotWidgetQueryAnswer: Sends an action from the widget in a message to the bot and returns its answer.
+getChatInviteImporters: Lists who has joined through an invite link or is waiting for approval.
+getChats: Returns the basic data of small groups.
+getCommonChats: Lists the groups that the account shares with a person.
+getCustomEmojiDocuments: Returns custom emoji by their numbers.
+getDefaultHistoryTTL: Tells after how long messages in new chats delete themselves.
+getDefaultTagReactions: Lists the emoji that Telegram suggests as tags in Saved Messages.
+getDhConfig: Returns the numbers needed to agree on a key for a secret chat or call.
+getDialogFilters: Lists the chat folders.
+getDialogUnreadMarks: Lists the chats that were marked as unread by hand.
+getDialogs: Returns the chat list with the last message of each chat.
+getDiscussionMessage: Returns the message in the discussion group that belongs to a post of a channel.
+getDocumentByHash: Finds a file that Telegram already has by its SHA-256.
+getEmojiGameInfo: Returns the state of the dice game.
+getEmojiGroups: Lists the groups of emoji for the search.
+getEmojiKeywords: Returns the words in a language with which emoji are found.
+getEmojiKeywordsDifference: Returns the words for emoji that have changed since a version.
+getEmojiKeywordsLanguages: Tells which languages belong together in the search for emoji.
+getEmojiProfilePhotoGroups: Lists the groups of emoji for profile photos.
+getEmojiStatusGroups: Lists the groups of emoji for statuses.
+getEmojiStickerGroups: Lists the groups of emoji for stickers.
+getEmojiStickers: Lists the installed sets of custom emoji.
+getEmojiURL: Returns a link to the page where words for emoji can be suggested.
+getExportedChatInvite: Returns one invite link and who used it.
+getExportedChatInvites: Lists the invite links of an admin.
+getExtendedMedia: Asks whether paid media has been unlocked, the answer comes as updates.
+getFactCheck: Returns the fact checks of messages.
+getFavedStickers: Lists the favorite stickers.
+getFeaturedEmojiStickers: Lists sets of custom emoji that Telegram recommends.
+getFeaturedStickers: Lists sticker sets that Telegram recommends.
+getForumTopics: Lists the topics of a forum.
+getForumTopicsByID: Returns single topics of a forum.
+getFullChat: Returns everything about a small group, for example its members.
+getFutureChatCreatorAfterLeave: Tells who becomes the owner if the owner leaves the chat.
+getGameHighScores: Returns the high scores of a game. Only for bots.
+getHistory: Returns the messages of a chat, newest first.
+getInlineBotResults: Asks a bot in inline mode, as when typing its username and some words.
+getInlineGameHighScores: Returns the high scores of a game that was sent through the inline mode. Only for bots.
+getMaskStickers: Lists the installed sets of masks for photos.
+getMessageEditData: Tells whether the caption of a message can be changed.
+getMessageReactionsList: Lists who has reacted to a message and how.
+getMessageReadParticipants: Lists who has read a message of the account in a small group.
+getMessages: Returns single messages of private chats and small groups by their numbers.
+getMessagesReactions: Fetches the reactions of messages, they arrive as updates.
+getMessagesViews: Returns how often posts were seen and forwarded, and can count a view.
+getMyStickers: Lists the sticker sets that the account has created.
+getOldFeaturedStickers: Lists sticker sets that Telegram recommended earlier.
+getOnlines: Tells how many members of a group are online.
+getOutboxReadDate: Tells when a person read a message of the account.
+getPaidReactionPrivacy: Fetches whether paid reactions are shown with the account's name, the answer comes as an update.
+getPeerDialogs: Returns the entries of single chats in the chat list.
+getPeerSettings: Tells which bar is shown above a chat, for example to report spam or to add a contact.
+getPersonalChannelHistory: Returns the posts of the channel on a person's profile.
+getPinnedDialogs: Lists the pinned chats of the chat list or of the archive.
+getPinnedSavedDialogs: Lists the pinned chats inside Saved Messages.
+getPollResults: Fetches the results of a poll, they arrive as an update.
+getPollVotes: Lists who voted for what in a public poll.
+getPreparedInlineMessage: Returns a message that a Mini App has prepared for sharing.
+getQuickReplies: Lists the quick replies.
+getQuickReplyMessages: Returns the messages of a quick reply.
+getRecentLocations: Returns the places that members share live in a chat.
+getRecentReactions: Lists the reactions used last.
+getRecentStickers: Lists the stickers used last.
+getReplies: Returns the messages of a topic or the comments under a post.
+getRichMessage: Returns a message with rich formatting in full length.
+getSavedDialogs: Lists the chats inside Saved Messages or inside the direct messages of a channel.
+getSavedDialogsByID: Returns single chats inside Saved Messages or inside the direct messages of a channel.
+getSavedGifs: Lists the saved GIFs.
+getSavedHistory: Returns the messages of one chat inside Saved Messages or inside the direct messages of a channel.
+getSavedReactionTags: Lists the tags in Saved Messages and how often they are used.
+getScheduledHistory: Lists the messages that will be sent later in a chat.
+getScheduledMessages: Returns single messages that will be sent later.
+getSearchCounters: Tells how many photos, videos, files and so on are in a chat.
+getSearchResultsCalendar: Tells on which days media was sent, for a calendar.
+getSearchResultsPositions: Returns some places in the media of a chat, for quick scrolling.
+getShareThemeBackdrops: Lists the backgrounds for sharing a profile or chat.
+getSplitRanges: Returns the ranges of message numbers for an export of the data.
+getSponsoredMessages: Returns the advertisements for a channel or bot.
+getStickerSet: Returns a sticker set with all its stickers.
+getStickers: Finds stickers for an emoji.
+getSuggestedDialogFilters: Lists chat folders that Telegram suggests.
+getTopReactions: Lists the reactions that are used most.
+getTranscriptionLangs: Lists the languages in which speech can be turned into text.
+getTranscriptionModels: Returns the files with which an app turns speech into text on the device.
+getUnreadMentions: Lists the messages in which the account was mentioned and that it hasn't seen yet.
+getUnreadPollVotes: Lists the account's polls with new votes in a chat.
+getUnreadReactions: Lists the account's messages with new reactions in a chat.
+getVoipModels: Returns the files with which an app improves the sound of calls on the device.
+getWebPage: Returns the preview or the quick view of a web page.
+getWebPagePreview: Returns the preview that a text with a link would get.
+getWidgetPublicData: Returns what everybody sees in the widget of a message.
+hideAllChatJoinRequests: Accepts or declines all requests to join a chat.
+hideChatJoinRequest: Accepts or declines one request to join a chat.
+hidePeerSettingsBar: Hides the bar above a new chat that offers to report spam or to add a contact.
+importChatInvite: Joins a chat through an invite link.
+initHistoryImport: Starts to bring the chat export of another app into a chat.
+installStickerSet: Installs a sticker set.
+inviteUsersToBot: Invites people to use a bot.
+markDialogUnread: Marks a chat as unread, or removes the mark.
+migrateChat! Turns a small group into a supergroup. There is no way back.
+prolongWebView: Tells Telegram that a Mini App is still open. Needed every 60 seconds.
+rateTranscribedAudio: Tells Telegram whether the text of a voice message was right.
+readDiscussion: Marks the comments under a post or the messages of a topic as read.
+readEncryptedHistory: Marks the messages of a secret chat as read.
+readFeaturedStickers: Marks recommended sticker sets as seen.
+readHistory: Marks the messages of a private chat or small group as read, up to a number.
+readMentions: Marks all mentions in a chat as seen.
+readMessageContents: Marks voice and video messages as played and mentions as seen.
+readPollVotes: Marks all new votes in a chat as seen.
+readReactions: Marks all new reactions in a chat as seen.
+readSavedHistory: Marks the messages of one chat inside the direct messages of a channel as read.
+receivedMessages: Tells Telegram that messages have arrived, so that it sends no push notification for them.
+receivedQueue: Tells Telegram that messages of secret chats have arrived.
+reorderPinnedDialogs: Changes the order of the pinned chats.
+reorderPinnedForumTopics: Changes the order of the pinned topics of a forum.
+reorderPinnedSavedDialogs: Changes the order of the pinned chats inside Saved Messages.
+reorderQuickReplies: Changes the order of the quick replies.
+reorderStickerSets: Changes the order of the installed sticker sets.
+report: Reports messages to Telegram. The first answers contain the reasons to choose from.
+reportEncryptedSpam: Reports a secret chat as spam.
+reportFeedEvents: Reports to Telegram how the news feed is used.
+reportMessagesDelivery: Tells Telegram that a message with a code has arrived.
+reportMusicListen: Reports to Telegram how long a song was played.
+reportNotSpam: Tells Telegram that a chat isn't spam.
+reportReaction: Reports the reaction of a person to Telegram.
+reportReadMetrics: Reports to Telegram how long messages were on the screen.
+reportSpam: Reports a new chat as spam.
+reportSponsoredMessage: Reports an advertisement to Telegram.
+requestAppWebView: Opens a Mini App from its direct link and returns its address.
+requestChatJoinWebView: Opens the Mini App with which a bot checks people who want to join a chat.
+requestEncryption: Asks a person to start a secret chat.
+requestMainWebView: Opens the main Mini App of a bot and returns its address.
+requestSimpleWebView: Opens a Mini App from a button of the keyboard, the side menu or the inline mode and returns its address.
+requestUrlAuth: Shows which website asks for a login with Telegram and what it wants to know.
+requestWebView: Opens a Mini App in a chat, for example from the attachment menu, and returns its address.
+saveDefaultSendAs: Remembers under which name the account writes in a chat.
+saveDraft: Saves a draft in a chat, an empty text deletes it.
+saveGif: Adds a GIF to the saved ones, or removes it.
+savePreparedInlineMessage: Prepares a message that a person can share from a Mini App. Only for bots.
+saveRecentSticker: Adds a sticker to those used last, or removes it.
+search: Searches the messages of a chat for words, a sender or a kind of media.
+searchCustomEmoji: Finds custom emoji for an emoji.
+searchEmojiStickerSets: Searches sets of custom emoji by name.
+searchGlobal: Searches the messages of all chats of the account.
+searchSentMedia: Searches the files that the account has sent.
+searchStickerSets: Searches sticker sets by name.
+searchStickers: Searches stickers by words.
+sendBotRequestedPeer: Shares the chosen people or chats with a bot that has asked for them.
+sendEncrypted: Sends a message into a secret chat.
+sendEncryptedFile: Sends a file into a secret chat.
+sendEncryptedService: Sends a service message into a secret chat, for example about the lifetime of messages.
+sendInlineBotResult: Sends one of the results that a bot gave in inline mode.
+sendMedia: Sends a photo, video, file, place, poll or anything else that isn't only text.
+sendMessage: Sends a text message.
+sendMultiMedia: Sends several photos, videos or files as an album.
+sendPaidReaction! Spends Telegram Stars for a paid reaction.
+sendQuickReplyMessages: Sends the messages of a quick reply into a chat.
+sendReaction: Reacts to a message. Without a reaction the earlier one is removed.
+sendScheduledMessages: Sends scheduled messages right now.
+sendScreenshotNotification: Tells the other side of a private chat that a screenshot was taken.
+sendVote: Votes in a poll. An empty list takes the vote back.
+sendWebViewData: Sends the data of a Mini App that was opened from the keyboard to its bot.
+sendWebViewResultMessage: Sends the result of a Mini App into the chat of the person who used it. Only for bots.
+setBotCallbackAnswer: Answers the press of a button under a message. Only for bots.
+setBotGuestChatResult: Answers in a chat that the bot isn't a member of. Only for bots.
+setBotPrecheckoutResults: Accepts or declines a payment right before it is made. Only for bots.
+setBotShippingResults: Answers with the ways and prices of delivery for a payment. Only for bots.
+setBotWidgetQueryAnswer: Answers an action from a widget. Only for bots.
+setChatAvailableReactions: Sets which reactions are allowed in a group or channel.
+setChatTheme: Changes the theme of a private chat, or removes it.
+setChatWallPaper: Changes the wallpaper of a chat, or removes it.
+setDefaultHistoryTTL: Sets after how long messages in new chats delete themselves.
+setDefaultReaction: Sets the reaction for a double tap.
+setEncryptedTyping: Shows in a secret chat that the account is typing.
+setGameScore: Sets the score of a person in a game. Only for bots.
+setHistoryTTL: Sets after how long new messages in a chat delete themselves.
+setInlineBotResults: Answers a request in inline mode. Only for bots.
+setInlineGameScore: Sets the score of a person in a game that was sent through the inline mode. Only for bots.
+setShareTheme: Chooses the look for sharing a profile or chat.
+setTyping: Shows in a chat that the account is typing, recording or uploading something.
+startBot: Starts a bot, also with a parameter or in a group.
+startHistoryImport: Finishes bringing the chat export of another app into a chat.
+summarizeText: Sums up a long message with AI.
+toggleBotInAttachMenu: Adds a Mini App to the attachment menu, or removes it.
+toggleDialogFilterTags: Shows the names of the folders next to the chats, or hides them.
+toggleDialogPin: Pins a chat in the chat list, or unpins it.
+toggleNoForwards: Forbids forwarding and saving in a chat, or allows it.
+togglePaidReactionPrivacy: Decides whether a paid reaction shows the account's name.
+togglePeerTranslations: Hides the translation bar in a chat, or shows it.
+toggleSavedDialogPin: Pins a chat inside Saved Messages, or unpins it.
+toggleStickerSets: Uninstalls, archives or unarchives several sticker sets at once.
+toggleSuggestedPostApproval: Accepts or declines a post that was suggested to a channel.
+toggleTodoCompleted: Marks tasks of a checklist as done or as open.
+transcribeAudio: Turns a voice or video message into text.
+transcribeAudioFile: Turns an uploaded sound file into text.
+translateRichMessage: Translates messages or texts with rich formatting.
+translateText: Translates messages or texts.
+uninstallStickerSet: Removes an installed sticker set.
+unpinAllMessages: Unpins all messages of a chat.
+updateDialogFilter: Creates or changes a chat folder. Without a folder it is deleted.
+updateDialogFiltersOrder: Changes the order of the chat folders.
+updatePinnedForumTopic: Pins a topic of a forum, or unpins it.
+updatePinnedMessage: Pins a message, or unpins it.
+updateSavedReactionTag: Changes the name of a tag in Saved Messages.
+uploadEncryptedFile: Uploads a file for a secret chat without sending it.
+uploadImportedMedia: Uploads a file that belongs to the chat export of another app.
+uploadMedia: Uploads media without sending it, for example for an album.
+viewSponsoredMessage: Tells Telegram that an advertisement was seen.
+[other]
+initConnection: Tells Telegram about the program and the device. This API does that by itself.
+invokeAfterMsg: Runs a method only after another request has been finished.
+invokeAfterMsgs: Runs a method only after several other requests have been finished.
+invokeWithApnsSecret: Runs a method with a proof from Apple. Only in Telegram's own apps.
+invokeWithBusinessConnection: Runs a method in the name of a business account that is connected to the bot. Only for bots.
+invokeWithGooglePlayIntegrity: Runs a method with a proof from Google. Only in Telegram's own apps.
+invokeWithLayer: Runs a method in another version of the schema. This API does that by itself.
+invokeWithMessagesRange: Runs a method for a range of messages, for an export of the data.
+invokeWithReCaptcha: Runs a method again after a check against bots. Only in Telegram's own apps.
+invokeWithTakeout: Runs a method as part of an export of the data, see `account.initTakeoutSession`.
+invokeWithoutUpdates: Runs a method on a connection that gets no updates.
+[payments]
+acceptStarGiftOnchainOffer: Prepares the transaction that accepts an offer for a gift on the TON blockchain.
+applyGiftCode: Uses a gift code for Telegram Premium.
+assignAppStoreTransaction: Reports a purchase in Apple's App Store. Only in Telegram's own apps.
+assignPlayMarketTransaction: Reports a purchase in Google's Play Store. Only in Telegram's own apps.
+botCancelStarsSubscription: Cancels the subscription of a person, or allows it again. Only for bots.
+buyStarGiftOnchain: Prepares the transaction that buys a gift on the TON blockchain.
+canPurchaseStore: Checks whether something can be bought in the app store. Only in Telegram's own apps.
+cancelStarGiftOnchainOffer: Prepares the transaction that takes back the account's offer for a gift on the TON blockchain.
+cancelStarGiftOnchainSale: Prepares the transaction that ends the sale of a gift on the TON blockchain.
+changeStarsSubscription: Cancels a subscription paid with Telegram Stars, or renews it.
+checkCanSendGift: Checks whether a gift can be sent, or why not.
+checkGiftCode: Tells what a gift code is for and whether it was used.
+clearSavedInfo: Deletes the saved cards or delivery data for payments.
+connectStarRefBot: Joins the affiliate program of a bot and returns the link for it.
+convertStarGift! Turns a received gift into Telegram Stars. The gift is gone then.
+craftStarGift! Combines collectible gifts into a new one. The old ones are gone then.
+createOnrampSession: Starts the purchase of cryptocurrency at a provider and returns its page.
+createStarGiftCollection: Creates a collection of gifts on a profile.
+declineStarGiftOnchainOffer: Declines an offer for a gift on the TON blockchain.
+deleteStarGift! Deletes a received gift.
+deleteStarGiftCollection: Deletes a collection of gifts, the gifts stay.
+depositStarGift: Prepares the transaction that brings a gift from the TON blockchain back to Telegram.
+displayStarGift: Shows a gift from the TON blockchain on a profile.
+editConnectedStarRefBot: Leaves the affiliate program of a bot by revoking the link for it.
+exportInvoice: Creates a link to an invoice. Only for bots.
+fulfillStarsSubscription: Joins the channel again that belongs to a paid subscription.
+getBankCardData: Tells which bank a card belongs to.
+getConnectedStarRefBot: Returns the account's link in the affiliate program of a bot.
+getConnectedStarRefBots: Lists the affiliate programs that were joined.
+getCraftStarGifts: Lists the account's collectible gifts that can be combined into a new one.
+getCurrencyRates: Returns exchange rates.
+getGiveawayInfo: Tells whether the account takes part in a giveaway, or who has won.
+getOnrampAvailability: Tells whether cryptocurrency can be bought at a provider from the account's country.
+getOnrampBaseCurrencies: Lists the currencies that a provider for cryptocurrency accepts.
+getOnrampLimits: Tells how much can be bought at a provider for cryptocurrency at once.
+getOnrampProviders: Lists the providers where cryptocurrency can be bought.
+getOnrampQuote: Returns the price and the fees of a provider for cryptocurrency.
+getPaymentForm: Returns the payment form of an invoice.
+getPaymentReceipt: Returns the receipt of a payment.
+getPremiumGiftCodeOptions: Lists what gift codes and giveaways of Telegram Premium cost.
+getResaleStarGifts: Lists the collectible gifts of one kind that people sell.
+getResaleStarGiftsMerged: Lists the collectible gifts of several kinds that people sell.
+getSavedInfo: Returns the saved delivery data and whether a card is saved.
+getSavedStarGift: Returns single received gifts.
+getSavedStarGifts: Lists the gifts that a person or channel has received.
+getStarGiftActiveAuctions: Lists the running auctions for gifts that the account takes part in.
+getStarGiftAuctionAcquiredGifts: Lists the gifts that the account has won in an auction.
+getStarGiftAuctionState: Returns the state of an auction for gifts and the account's bid.
+getStarGiftCollections: Lists the collections of gifts on a profile.
+getStarGiftUpgradeAttributes: Lists all looks that a gift can get when it becomes a collectible.
+getStarGiftUpgradePreview: Shows examples of how a gift can look as a collectible, and the price.
+getStarGiftWithdrawalUrl: Returns the page on which a collectible gift is moved to the TON blockchain.
+getStarGifts: Lists the gifts that can be bought.
+getStarsGiftOptions: Lists the amounts of Telegram Stars that can be given to a person, with prices.
+getStarsGiveawayOptions: Lists the amounts of Telegram Stars for a giveaway, with prices.
+getStarsRevenueAdsAccountUrl: Returns the page on which earned Telegram Stars can be spent for advertising.
+getStarsRevenueStats: Returns how much a channel or bot has earned.
+getStarsRevenueWithdrawalUrl: Returns the page on which earned money is paid out.
+getStarsStatus: Returns the balance of Telegram Stars or TON, with the last payments.
+getStarsSubscriptions: Lists the subscriptions paid with Telegram Stars.
+getStarsTopupOptions: Lists the amounts of Telegram Stars that can be bought, with prices.
+getStarsTransactions: Lists the payments with Telegram Stars or TON.
+getStarsTransactionsByID: Returns single payments with Telegram Stars or TON.
+getSuggestedStarRefBots: Lists bots with an affiliate program.
+getUniqueStarGift: Returns a collectible gift by the name in its link.
+getUniqueStarGiftValueInfo: Tells what a collectible gift is worth and what it was sold for.
+launchPrepaidGiveaway: Starts a giveaway that is already paid.
+refundStarsCharge: Pays Telegram Stars back to a person. Only for bots.
+reorderStarGiftCollections: Changes the order of the collections of gifts.
+resolveStarGiftOffer: Accepts or declines an offer for a collectible gift of the account.
+saveStarGift: Shows a received gift on the profile, or hides it.
+sendPaymentForm! Pays an invoice with real money.
+sendStarGiftOffer! Offers Telegram Stars or TON for somebody's collectible gift.
+sendStarGiftOnchainOffer: Prepares the transaction that offers TON for a gift on the TON blockchain.
+sendStarsForm! Pays an invoice with Telegram Stars, this is also the way to buy gifts.
+toggleChatStarGiftNotifications: Turns the notifications about gifts for a channel on or off.
+toggleStarGiftsPinnedToTop: Sets which gifts are pinned on top of the profile.
+transferStarGift! Gives a collectible gift to somebody else.
+updateStarGiftCollection: Renames a collection of gifts, or adds, removes and sorts its gifts.
+updateStarGiftOnchainPrice: Prepares the transaction that changes the price of a gift on the TON blockchain.
+updateStarGiftPrice: Offers a collectible gift for sale, changes its price, or ends the sale.
+upgradeStarGift: Turns a gift into a collectible one if that is already paid.
+validateRequestedInfo: Checks the delivery data for a payment and returns the ways of delivery.
+withdrawStarGift! Moves a collectible gift to the account's TON wallet.
+withdrawStarsRevenueToWallet! Pays earned money out to the account's TON wallet.
+[phone]
+acceptCall: Takes a call.
+checkGroupCall: Checks whether the account is still in a voice chat.
+confirmCall: Finishes agreeing on the key of a call, after the other side has taken it.
+createConferenceCall: Starts an encrypted call for several people.
+createGroupCall: Starts a voice chat or livestream in a group or channel, or plans one.
+declineConferenceCallInvite: Declines the invitation to an encrypted call for several people.
+deleteConferenceCallParticipants: Removes people from an encrypted call for several people.
+deleteGroupCallMessages: Deletes messages that were written in a voice chat.
+deleteGroupCallParticipantMessages: Deletes all messages that one person wrote in a voice chat. For admins.
+discardCall: Ends a call or declines it.
+discardGroupCall: Ends a voice chat or livestream for all.
+editGroupCallParticipant: Mutes a person in a voice chat, changes their volume, or asks to speak.
+editGroupCallTitle: Changes the name of a voice chat or livestream.
+exportGroupCallInvite: Returns the link to a voice chat or livestream.
+getCallConfig: Returns settings for the sound of calls. Outdated.
+getGroupCall: Returns a voice chat or livestream with its first participants.
+getGroupCallChainBlocks: Returns the steps with which the people in an encrypted call have agreed on their key.
+getGroupCallJoinAs: Lists the names under which the account can join a voice chat.
+getGroupCallStars: Returns how many Telegram Stars a live story has received, and from whom.
+getGroupCallStreamChannels: Returns the state of the streams of a livestream.
+getGroupCallStreamRtmpUrl: Returns the address and the key for streaming with another program.
+getGroupParticipants: Lists the people in a voice chat.
+inviteConferenceCallParticipant: Invites a person to an encrypted call for several people.
+inviteToGroupCall: Invites people to a voice chat.
+joinGroupCall: Joins a voice chat, a livestream or an encrypted call for several people.
+joinGroupCallPresentation: Starts sharing the screen in a voice chat.
+leaveGroupCall: Leaves a voice chat, it goes on for the others.
+leaveGroupCallPresentation: Stops sharing the screen in a voice chat.
+receivedCall: Tells Telegram that the phone is ringing.
+requestCall: Calls a person.
+saveCallDebug: Sends technical data about a call to Telegram.
+saveCallLog: Sends the log file of a call to Telegram. Outdated.
+saveDefaultGroupCallJoinAs: Remembers under which name the account joins the voice chats of a chat.
+saveDefaultSendAs: Remembers under which name the account writes in a live story.
+sendConferenceCallBroadcast: Sends the data with which the people in an encrypted call check each other.
+sendGroupCallEncryptedMessage: Sends an encrypted message to all people in a call.
+sendGroupCallMessage: Writes a message to all people in a voice chat or live story.
+sendSignalingData: Sends the data with which two programs build up a call.
+setCallRating: Rates the quality of a call.
+startScheduledGroupCall: Starts a planned voice chat now.
+toggleGroupCallRecord: Starts or stops the recording of a voice chat.
+toggleGroupCallSettings: Changes the settings of a voice chat, for example whether new people are muted.
+toggleGroupCallStartSubscription: Turns the reminder for a planned voice chat on or off.
+[photos]
+deletePhotos: Deletes the account's profile photos.
+getUserPhotos: Lists the profile photos of a person.
+updateProfilePhoto: Uses an older photo as the profile photo again, or removes the current one.
+uploadContactProfilePhoto: Sets a photo for a contact that only the account sees, or suggests one to that person.
+uploadProfilePhoto: Uploads a new profile photo or video for the account or one of its bots.
+[premium]
+applyBoost: Boosts a channel or supergroup.
+getBoostsList: Lists the boosts of a channel or supergroup.
+getBoostsStatus: Returns the level of a channel or supergroup and how many boosts the next one needs.
+getMyBoosts: Lists which chats the account boosts and how many boosts are left.
+getUserBoosts: Lists the boosts that one person has given to a chat.
+[smsjobs]
+finishJob: Reports that a text message for Telegram was sent. Only in Telegram's own apps.
+getSmsJob: Returns a text message that the phone is to send for Telegram. Only in Telegram's own apps.
+getStatus: Tells how many text messages the phone has sent for Telegram. Only in Telegram's own apps.
+isEligibleToJoin: Checks whether the account can send text messages for Telegram and get Premium for it. Only in Telegram's own apps.
+join: Agrees to send text messages for Telegram. Only in Telegram's own apps.
+leave: Stops sending text messages for Telegram. Only in Telegram's own apps.
+updateSettings: Decides whether text messages for Telegram may go to other countries. Only in Telegram's own apps.
+[stats]
+getBroadcastStats: Returns the statistics of a channel.
+getMegagroupStats: Returns the statistics of a supergroup.
+getMessagePublicForwards: Lists the public channels that have forwarded a post.
+getMessageStats: Returns the statistics of one post.
+getPollStats: Returns the statistics of a poll.
+getStoryPublicForwards: Lists the public chats and stories that have shared a story.
+getStoryStats: Returns the statistics of a story.
+loadAsyncGraph: Returns a graph of the statistics that wasn't sent along at once.
+[stickers]
+addStickerToSet: Adds a sticker to a sticker set of the account.
+changeSticker: Changes the emoji, the search words or the position of a mask for a sticker of the account.
+changeStickerPosition: Moves a sticker to another place in its set.
+checkShortName: Checks whether the name for the link to a sticker set is free.
+createStickerSet: Creates a sticker set, a set of masks or a set of custom emoji.
+deleteStickerSet! Deletes a sticker set of the account for all who use it.
+removeStickerFromSet: Removes a sticker from a set of the account.
+renameStickerSet: Changes the title of a sticker set of the account.
+replaceSticker: Replaces a sticker in a set of the account.
+setStickerSetThumb: Changes the small picture of a sticker set of the account.
+suggestShortName: Suggests a free name for the link to a sticker set.
+[stories]
+activateStealthMode: Hides for a while that the account has watched stories. Needs Telegram Premium.
+canSendStory: Tells whether and how many stories can be posted under a name.
+createAlbum: Creates an album of stories on a profile.
+deleteAlbum: Deletes an album, the stories stay.
+deleteStories: Deletes the account's stories.
+editStory: Changes the picture, the text or the viewers of a story.
+exportStoryLink: Returns the link to a story.
+getAlbumStories: Returns the stories of an album.
+getAlbums: Lists the albums of stories on a profile.
+getAllReadPeerStories: Fetches up to which story each one was watched, the answer comes as updates.
+getAllStories: Returns the current stories of all contacts and channels.
+getChatsToSend: Lists the channels and groups in which the account can post stories.
+getPeerMaxIDs: Tells for several people and channels whether they have current stories.
+getPeerStories: Returns the current stories of a person or channel.
+getPinnedStories: Lists the stories that stay on a profile.
+getStoriesArchive: Lists the expired stories of the account or one of its channels.
+getStoriesByID: Returns single stories.
+getStoriesViews: Returns how often the account's stories were seen and which reactions they got.
+getStoryReactionsList: Lists the reactions to a story of a channel.
+getStoryViewsList: Lists who has seen a story of the account.
+incrementStoryViews: Counts a view of stories that were opened from a profile.
+readStories: Marks the stories of a person or channel as watched, up to a number.
+reorderAlbums: Changes the order of the albums on a profile.
+report: Reports stories to Telegram. The first answers contain the reasons to choose from.
+searchPosts: Searches public stories by hashtag or place.
+sendReaction: Reacts to a story.
+sendStory: Posts a story.
+startLive: Starts a live story.
+toggleAllStoriesHidden: Hides the bar with stories, or shows it.
+togglePeerStoriesHidden: Moves the stories of a person or channel to the archive, or back.
+togglePinned: Keeps stories on the profile after they expire, or removes them from there.
+togglePinnedToTop: Pins stories on top of the profile.
+updateAlbum: Renames an album, or adds, removes and sorts its stories.
+[toncenter]
+getStreamingUrl: Returns an address where events of the TON blockchain can be followed live.
+performApiRequest: Passes a request on to TON Center, a service that reads the TON blockchain.
+[updates]
+getChannelDifference: Returns what has happened in a channel or supergroup since a point in time.
+getDifference: Returns what has happened in the account since a point in time.
+getState: Returns the current position in the updates of the account.
+[upload]
+getCdnFile: Returns a part of a popular file from one of the servers for such files.
+getCdnFileHashes: Returns the hashes with which a file from such a server is checked.
+getFile: Returns a part of a file.
+getFileHashes: Returns the hashes with which a downloaded file is checked.
+getWebFile: Returns a part of a file from the web that Telegram passes on, for example a map.
+reuploadCdnFile: Asks Telegram to bring a file to one of the servers for popular files.
+saveBigFilePart: Uploads a part of a file larger than 10 MB.
+saveFilePart: Uploads a part of a file up to 10 MB.
+[users]
+getFullUser: Returns everything about a person, for example their description and settings.
+getRequirementsToContact: Tells for several people whether the account can write to them and whether it costs something.
+getSavedMusic: Lists the songs on a person's profile.
+getSavedMusicByID: Returns single songs from a person's profile.
+getUsers: Returns the basic data of people.
+setSecureValueErrors: Tells a person what is wrong with their Telegram Passport data. Only for bots.
+suggestBirthday: Suggests to a person to add their birthday to the profile.
+[wallet]
+disableBackup! Ends the backup of the wallet at Telegram.
+enableBackup: Saves the wallet's secret words at Telegram, encrypted and in parts.
+exportSecretPhrase: Returns a token with which the parts of the wallet's secret words can be fetched.
+fetchEncryptedSecretPhrasePart: Returns one encrypted part of the wallet's secret words.
+getBackupHolderDcs: Lists the data centers that keep the parts of the backup, with their keys.
+getExistingWaltBalance: Tells whether there is still money in the older wallet, and where to find it.
+getGaslessInfo: Fetches how many transfers without a network fee are left, the answer comes as an update.
+getNfts: Lists the NFTs in the wallet.
+getProofChallenge: Returns what the wallet has to sign to prove who owns it.
+getStakingInfo: Returns how much TON is staked and what it earns.
+getState: Returns the address and the balance of the wallet.
+getTransactions: Lists the transactions of the wallet.
+getTransactionsByIDs: Returns single transactions of the wallet.
+getTransactionsByMsgHash: Finds transactions by the hash of the message that started them.
+getUserAddresses: Returns the wallet addresses of people, or tells who owns an address.
+replaceWallet! Replaces the wallet by a new one or by an imported one.
+sendTransfer! Sends TON to a person, with a signed transaction.
+setCardStickers: Changes how the card of the wallet looks.
+stake: Prepares the transaction that stakes TON.
+tonConnectClaimRequest: Takes over a request of a TON app to answer it on this device, or declines it.
+tonConnectCloseSession: Ends the connection to a TON app.
+tonConnectCreateSession: Starts a connection between the wallet and a TON app.
+tonConnectGetPending: Returns the open requests of a TON app.
+tonConnectGetSessions: Lists the TON apps that are connected to the wallet.
+tonConnectNextEventId: Returns the number for the next message to a TON app.
+tonConnectRegisterKey: Registers the key of this device for the connection to a TON app.
+tonConnectSubmitConnectResult: Tells a TON app whether the connection was allowed.
+tonConnectSubmitResponse: Sends the answer to a request of a TON app.
+unstake: Prepares the transaction that ends the staking of TON.
+[parameters]
+add_offset: how many entries to leave out, may be negative
+add_to_recent: adds the reaction to those used last
+allow_paid_floodskip: pays to send more messages per second, only for bots
+allow_paid_stars: how many Telegram Stars may be spent on it
+api_hash: from https://my.telegram.org
+api_id: from https://my.telegram.org
+attached: means the stickers for photos and videos
+background: tells Telegram that the message is sent in the background
+button_id: number of the button
+cache_time: how many seconds the answer may be kept
+charge_id: number of the payment
+clear_draft: deletes the draft of the chat
+compact: opens the Mini App over a part of the screen
+dark: with colors for a dark background
+drop_author: sends copies without the name of the sender
+drop_media_captions: sends the media without the text below
+effect: number of an animated effect from `messages.getAvailableEffects`
+entities: formatting of the text
+expire_date: Unix time at which the link ends
+file_id: number that all parts of the file share
+file_part: number of the part, beginning with 0
+file_total_parts: how many parts the file has
+filter: kind of messages
+folder_id: 0 for the chat list, 1 for the archive
+form_id: from the answer to `payments.getPaymentForm`
+from_id: only messages of this sender
+fullscreen: opens the Mini App over the whole screen
+hash: number from the last answer, then unchanged lists aren't sent again
+icon_emoji_id: number of a custom emoji
+invert_media: swaps the places of the text and the media or link preview
+lang_code: language, for example `en`
+lang_pack: app, for example `tdesktop`
+limit: how many entries at most
+max_date: only messages before this Unix time
+max_id: up to this number
+min_date: only messages after this Unix time
+min_id: only entries after this number
+msg_id: number of the message
+my_stories_from: means only the stories of the account
+no_webpage: without a link preview
+noforwards: forbids forwarding and saving
+offset: text from the last answer to go on there
+offset_date: only entries before this Unix time
+offset_id: begins with the messages before this number
+offset_peer: chat of the last entry in the last answer
+offset_rate: `next_rate` from the last answer
+parent_peer: channel whose direct messages are meant
+phone_code: the code that was sent
+phone_code_hash: from the answer of the method that sent the code
+platform: kind of app, for example `android` or `web`
+pts: position in the updates
+q: words to search for
+query_id: number of the question that is answered
+quick_reply_shortcut: saves the message as a quick reply instead of sending it
+random_id: number that stops Telegram from doing it twice
+receiver_id: person who sees the message
+reply_markup: buttons under the message
+reply_to: message or story that is answered
+request_needed: new members have to be approved
+revoke: also for the other side
+saved_peer_id: chat inside Saved Messages
+schedule_date: Unix time at which it is sent
+schedule_repeat_period: sends it again after so many seconds
+send_as: chat in whose name it is sent
+shortcut_id: number of the quick reply
+silent: without a sound
+start_param: text that the bot or Mini App gets at the start
+stickerset: name or number of the sticker set
+suggested_post: suggests the message as a post to a channel
+theme_params: colors of the app for the Mini App
+tmp_password: from the answer to `account.getTmpPassword`
+to_lang: language of the translation, for example `en`
+ton: means TON instead of Telegram Stars
+tone: writing style
+top_msg_id: topic, the number of its first message
+ttl_period: new messages delete themselves after so many seconds
+unsave: removes it instead
+update_stickersets_order: moves the used sticker set to the front
+usage_limit: how many people may use the link
+video_start_ts: second of the video that is shown as the picture
+write_allowed: allows the bot to write to the account
+get max_id: only entries before this number
+get offset:int: how many entries to leave out
+account.changeAuthorizationSettings hash: number of the device from `account.getAuthorizations`
+account.changeAuthorizationSettings confirmed: yes, that was me
+account.deleteAccount reason: why the account is deleted
+account.getTmpPassword period: how many seconds it is valid
+account.resetAuthorization hash: number of the device from `account.getAuthorizations`
+account.resetWebAuthorization hash: number of the login from `account.getWebAuthorizations`
+account.sendConfirmPhoneCode hash: from the link in the message about the deletion
+account.updateDeviceLocked period: seconds until the app locks itself, 0 if it is locked already
+bots.exportBotToken revoke: makes the old token useless
+channels.getAdminLog q: words to search for, empty for all
+channels.toggleSlowMode seconds: 0, 5, 10, 30, 60, 300, 900 or 3600
+contacts.exportNoPaidMessagesToken revoke: makes the old link useless
+invokeAfterMsg msg_id: number of the request
+messages.checkChatInvite hash: last part of the invite link
+messages.deleteHistory just_clear: empties the chat but keeps it in the chat list
+messages.getBotApp hash: from the last answer
+messages.importChatInvite hash: last part of the invite link
+messages.prolongWebView query_id: from the answer that opened the Mini App
+messages.sendInlineBotResult query_id: from the answer to `messages.getInlineBotResults`
+messages.setDefaultHistoryTTL period: seconds, 0 turns it off
+messages.setHistoryTTL period: seconds, 0 turns it off
+messages.updateDialogFilter id: number of the folder, beginning with 2
+phone.getGroupCallChainBlocks offset: number of the first step
+phone.getGroupCallStreamRtmpUrl revoke: makes the old key useless
+stories.readStories max_id: up to this story
+stories.sendStory period: seconds until it expires: 21600, 43200, 86400 or 172800
+upload.getCdnFile offset: first byte
+upload.getCdnFile limit: how many bytes
+upload.getCdnFileHashes offset: first byte
+upload.getFile offset: first byte
+upload.getFile limit: how many bytes, at most 1048576
+upload.getFileHashes offset: first byte
+upload.getWebFile offset: first byte
+upload.getWebFile limit: how many bytes
+wallet.tonConnectClaimRequest msg_id: number of the request
+wallet.tonConnectSubmitResponse msg_id: number of the request
+account.installTheme dark: as the theme for the night
+auth.checkPaidAuth form_id: from the answer that asked for the payment
+channels.getParticipants filter: kind of members
+contacts.getLocated background: tells Telegram that the app isn't open
+messages.sendScreenshotNotification reply_to: message that is on the screenshot
+messages.updateDialogFilter filter: the folder, left out to delete it
+updates.getChannelDifference filter: which messages are wanted

@@ -7,7 +7,7 @@ nav_order: 3
 
 # Any other method of Telegram
 
-Everything Telegram's own apps can do is a method of the Telegram API, and all of them can be called with `raw/` in front of the name. The pages at the end list every one with its parameters and an example. They are made from [Telegram's list](https://github.com/Surendra9123/telegram-userbot-api/blob/main/source/schema/api.tl) whenever it changes.
+Everything Telegram's own apps can do is a method of the Telegram API, and all of them can be called with `raw/` in front of the name. The pages at the end explain every one, with its parameters and an example. They are made from [Telegram's list](https://github.com/Surendra9123/telegram-userbot-api/blob/main/source/schema/api.tl) and [short descriptions](https://github.com/Surendra9123/telegram-userbot-api/blob/main/source/schema/methods.txt) whenever one of them changes.
 
 ## Call one
 
@@ -45,7 +45,7 @@ Both take the token from the variable `TOKEN`, see [Examples](examples.md).
 * A message in a list like `"id":[42]` is just its number
 * Other objects name their type in `_`: `{"_":"messageEntityBold","offset":0,"length":3}`. "Types for requests" lists them all
 * Bytes are base64; numbers may also be sent as text
-* `random_id` and `hash` are filled in, and reading methods have usual values for `limit` and `offset_…`
+* `random_id` is filled in, and reading methods have usual values for `limit`, `hash` and `offset_…`
 * If something is missing or wrong, error 400 says which parameter it is
 
 The answer is Telegram's own, with the name of every object in `_`. "Types in answers" lists them all.

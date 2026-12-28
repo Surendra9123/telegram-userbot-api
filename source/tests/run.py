@@ -930,6 +930,7 @@ async def raw():
     await me.refused("raw/messages.nothing", 400, "Bad Request: method messages.nothing is not in Telegram's list (layer 237)")
     await me.refused("raw/messages.sendMessage", 400, "Bad Request: parameter message is missing in messages.sendMessage", peer=1002)
     await me.refused("raw/messages.sendMessage", 400, "Bad Request: messages.sendMessage has no parameter text", peer="@ben_b", text="x")
+    await me.refused("raw/account.resetAuthorization", 400, "Bad Request: parameter hash is missing in account.resetAuthorization")
     await me.refused("raw/messages.sendMessage", 400, "Bad Request: parameter silent in messages.sendMessage must be true or false", peer="@ben_b", message="x", silent="perhaps")
     await me.refused("raw/messages.sendMessage", 400, "Bad Request: MESSAGE_EMPTY", peer="@ben_b", message=" ")
     got = await me("raw/messages.sendMessage", peer="@team_room", message="raw one", entities=[{"_": "messageEntityBold", "offset": 0, "length": 3}])
