@@ -4,7 +4,7 @@ use crate::methods::message::{convert, Recent};
 use crate::methods::text;
 use crate::pack::{pack, unpack};
 use crate::schema::decode::base64_of;
-use crate::schema::encode::from_base64;
+use crate::schema::encode::{from_base64, Book, Side, Trouble};
 use crate::schema::{Def, Kind, Schema};
 use crate::util;
 use serde_json::{json, Map, Value};
@@ -108,6 +108,37 @@ fn schema_check(times: usize) {
     eprintln!("{} types and {} methods, {wrong} wrong", types.len(), methods.len());
 }
 
+struct Everybody;
+
+impl Book for Everybody {
+    fn find(&self, who: &Value, side: Side) -> Result<Value, Trouble> {
+        match (who.as_str(), side) {
+            (Some("me"), Side::Peer) => Ok(json!({ "_": "inputPeerSelf" })),
+            (Some("me"), Side::User) => Ok(json!({ "_": "inputUserSelf" })),
+            (Some(name), Side::Channel) if name.starts_with('@') => Ok(json!({ "_": "inputChannel", "channel_id": 1, "access_hash": 1 })),
+            (Some(name), Side::Peer) if name.starts_with('@') => Ok(json!({ "_": "inputPeerUser", "user_id": 1, "access_hash": 1 })),
+            (Some(name), Side::User) if name.starts_with('@') => Ok(json!({ "_": "inputUser", "user_id": 1, "access_hash": 1 })),
+            _ => Err(Trouble::Wrong(format!("{who} is no {side:?}"))),
+        }
+    }
+}
+
+fn examples_check(given: &Value) {
+    let schema = Schema::load().expect("schema");
+    let all: Vec<(String, Map<String, Value>, Vec<String>)> = serde_json::from_value(given.clone()).expect("examples");
+    assert_eq!(all.len(), schema.size().0, "every method needs an example");
+    for (method, params, needed) in &all {
+        let write = |params: &Map<String, Value>| schema.write_method(method, &Value::Object(params.clone()), &Everybody);
+        write(params).unwrap_or_else(|e| panic!("the example of {method} is wrong: {e:?}"));
+        for field in needed {
+            let mut fewer = params.clone();
+            fewer.remove(field);
+            assert!(write(&fewer).is_err(), "{method} does not need {field}");
+        }
+    }
+    println!("the examples of {} raw methods are right", all.len());
+}
+
 pub fn run(what: &str) {
     let given = || {
         let mut text = String::new();
@@ -117,6 +148,7 @@ pub fn run(what: &str) {
     match what {
         "schema" => schema_check(std::env::args().nth(2).and_then(|n| n.parse().ok()).unwrap_or(3)),
         "convert" => convert_check(5000),
+        "examples" => examples_check(&given()),
         "text" => {
             let one = |case: &Value| {
                 let words = case[1].as_str().unwrap_or("");

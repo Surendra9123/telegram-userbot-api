@@ -80,6 +80,8 @@ Every method of this API is there: `getChatHistory` is `app.get_chat_history(…
 
 [advanced.py](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/python/advanced.py) and [advanced.mjs](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/javascript/advanced.mjs) use them for commands you write in any chat, such as `.translate en`, `.remind 20m drink water` or `.id @name`.
 
+[raw.py](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/python/raw.py) calls [methods of Telegram itself](raw.md).
+
 ## Bot API libraries
 
 [aiogram_bot.py](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/python/aiogram_bot.py) and [grammy_bot.mjs](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/javascript/grammy_bot.mjs), explained under [Requests](requests.md#libraries-made-for-bots).

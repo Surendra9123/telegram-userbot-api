@@ -9,7 +9,7 @@ It speaks Telegram's own protocol (MTProto) itself, with Telegram's types from [
 
 * Works with every language that can send an HTTP request, and with Bot API libraries such as aiogram and grammY
 * Reads chats and their history, searches, joins, presses the buttons of bots, schedules messages
-* Reaches every method of the Telegram API directly
+* Reaches every method of the Telegram API directly, [with an example for each](https://surendra9123.github.io/telegram-userbot-api/raw/)
 * Sends and downloads files up to 2 GB, with Telegram Premium 4 GB
 * Stores updates before it hands them out, and fetches what was missed after an outage
 * Every account has its own encrypted database and its own limits

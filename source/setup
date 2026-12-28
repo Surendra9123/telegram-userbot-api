@@ -104,6 +104,7 @@ run_tests() {
   if [ ${#names[@]} -eq 0 ]; then
     "$py" check_schema.py ./userbot_api 5 api.tl
     ./userbot_api convert
+    "$py" "$source/raw_docs.py" examples | ./userbot_api examples
     "$py" check_text.py ./userbot_api text_cases.json
     "$py" check_password.py ./userbot_api
     ./userbot_api pack < packed.json

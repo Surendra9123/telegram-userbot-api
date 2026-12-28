@@ -8,3 +8,4 @@ examples/javascript/package.json
 examples/javascript/package-lock.json
 examples/rust/target/
 __pycache__/
+docs/raw/

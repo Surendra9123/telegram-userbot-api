@@ -70,6 +70,8 @@ Every method of this API is there: `getChatHistory` is `app.get_chat_history(…
 | `.mute` | mutes the chat for an hour | ✓ | |
 | `.clean 10` | deletes your last messages in the chat, for everyone | ✓ | |
 
+`python3 python/raw.py` calls [methods of Telegram itself](../docs/raw.md): it reads the last messages in Saved Messages, sends one there, changes it and deletes it again.
+
 ### With a Bot API library
 
 Libraries made for bots work too. They only need the address of this server and the account's token.

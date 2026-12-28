@@ -33,6 +33,7 @@ source/src/web.rs     links and webhooks, http and https
 source/src/store.rs   the databases
 source/src/safe.rs    their encryption
 source/src/pack.rs    their compression
+source/raw_docs.py    makes the pages of the raw methods from `api.tl`, GitHub runs it for this site
 source/schema         `api.tl`, the list of Telegram's types, and `pack.words`, common pieces of updates for the compression.
                       Never change `pack.words`: stored updates could no longer be read
 ```

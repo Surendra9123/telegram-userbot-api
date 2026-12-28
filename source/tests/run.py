@@ -3373,6 +3373,23 @@ async def advanced_examples():
     return world, program
 
 
+@test
+async def raw_example():
+    a, b = anna(), ben()
+    world, program = await world_and_program("raw_example", a, b)
+    me = await program.login(a)
+    old = (await me("sendMessage", chat_id="me", text="old"))["message_id"]
+    if not runs_here("raw", (PYTHON, "python/raw.py")):
+        print("      not installed here: raw")
+        return world, program
+    process = await asyncio.create_subprocess_exec(PYTHON, "python/raw.py", cwd=EXAMPLES, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, env={**os.environ, "TOKEN": me.token})
+    said = (await asyncio.wait_for(process.communicate(), 40))[0].decode()
+    same(said, f"Logged in as Anna\nLast messages: [{old}]\nSent: {old + 1}\nChanged\nDeleted: 1\n")
+    same([q["message"] for _, q in world.sent][-1], "Hello from a raw method")
+    same((id(a), old + 1) in world.office.gone, True, "the message is deleted")
+    return world, program
+
+
 async def run(name):
     began = time.time()
     world = program = None
