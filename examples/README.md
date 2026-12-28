@@ -8,11 +8,11 @@ Every program of the first table does the same:
 
 ## Before you start
 
-The API must be running (`bash /root/userbot_api/start`) and an account must be logged in, see [the main README](../README.md#log-in).
+The API must be running (`bash start` in the main folder) and an account must be logged in, see [Log in](../docs/login.md).
 
 Give the programs the token this way, so it does not end up in the shell history:
 
-    cd /root/userbot_api/examples
+    cd examples
     read -rsp "Token: " TOKEN; export TOKEN
 
 They use `http://127.0.0.1:8090`. For another port: `export API=http://127.0.0.1:PORT`

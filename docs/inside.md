@@ -1,0 +1,53 @@
+---
+title: Inside
+description: Folders, databases and tests
+nav_order: 12
+---
+
+# Inside
+
+## Files
+
+```text
+start                 starts the program
+login                 logs an account in, or in again
+docs/                 the pages of this site
+examples/             programs in many languages that use the API
+.env.example          every setting with its usual value, for a new data/.env
+data/.env             settings, `start` creates it
+data/accounts/        one encrypted database per account: login, known chats, waiting updates
+data/accounts.key     the key to them (secret!)
+data/userbot_api.log  log, older ones end in .1, .2 and so on
+source/setup          builds the program, `bash source/setup test` runs all tests
+source/src/engine     connections, encryption, key exchange
+source/src/schema     Telegram's types to JSON and back
+source/src/files      file ids, uploads, downloads, other data centers
+source/src/accounts   accounts, logins, known chats
+source/src/updates    order of the updates, gaps, getUpdates, webhook
+source/src/methods    the methods, text formatting, messages
+source/src/config.rs  the settings and their usual values
+source/src/limits.rs  what an account may use
+source/src/admin.rs   the admin methods
+source/src/http.rs    the HTTP server
+source/src/web.rs     links and webhooks, http and https
+source/src/store.rs   the databases
+source/src/safe.rs    their encryption
+source/src/pack.rs    their compression
+source/schema         `api.tl`, the list of Telegram's types, and `pack.words`, common pieces of updates for the compression.
+                      Never change `pack.words`: stored updates could no longer be read
+```
+
+## Databases
+
+Every account has its own file. Damage to one does not touch the others: what is still readable is moved to a new file, the old one stays as `….db.damaged`.
+
+The files alone are useless without `data/accounts.key`. Whoever can read the whole `data` folder can use the accounts. If the key is lost, every account must log in again, so back up the key together with the folder.
+
+## Tests
+
+```bash
+bash source/setup test
+```
+
+They run in a closed network against a fake Telegram and never touch real accounts.
+The examples are tested along with it, as far as their languages are installed on the computer.
