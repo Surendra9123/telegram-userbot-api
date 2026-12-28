@@ -31,6 +31,15 @@ It shows the token of the account. **A token gives full control of the account. 
 
 The server listens on `http://127.0.0.1:8090` and can only be reached from this computer, until you [open it to others](docs/public.md).
 
+## Speed
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://surendra9123.github.io/telegram-userbot-api/speed-dark.svg">
+  <img src="https://surendra9123.github.io/telegram-userbot-api/speed-light.svg" alt="Processor time, memory and start compared with the Python libraries Kurigram and Telethon">
+</picture>
+
+GitHub measures this again whenever the program changes. [All numbers and how they are measured](https://surendra9123.github.io/telegram-userbot-api/speed/)
+
 ## Documentation
 
 The pages of the site are in [docs](docs/index.md):
@@ -47,12 +56,15 @@ The pages of the site are in [docs](docs/index.md):
 | [Settings](docs/settings.md) | every setting with its usual value |
 | [Open it to others](docs/public.md) | limits, HTTPS, admin methods |
 | [What it takes care of](docs/behaviour.md) | outages, missed updates, limits of user accounts |
+| [Speed](https://surendra9123.github.io/telegram-userbot-api/speed/) | processor time and memory compared with Python libraries |
 | [Examples](docs/examples.md) | [programs](examples/README.md) in Python, JavaScript, PHP, Ruby, Go, Java, C#, Rust and Bash |
-| [Inside](docs/inside.md) | folders, databases, tests, credits |
+| [Inside](docs/inside.md) | folders, databases, tests, licence |
 
 Telegram bans user accounts that send in bulk or write to many strangers, much sooner than bots.
 
-## Credits
+## Licence
+
+The project is under the [MIT License](LICENSE).
 
 Thanks to [grammers](https://codeberg.org/Lonami/grammers) by Lonami, the Telegram library for Rust this project builds on. From it come
 
@@ -60,4 +72,4 @@ Thanks to [grammers](https://codeberg.org/Lonami/grammers) by Lonami, the Telegr
 * `grammers-tl-types`, the messages of the MTProto protocol itself
 * `grammers-tl-parser`, which reads the list, so that every method can be called by its name
 
-grammers is licensed under MIT or Apache 2.0, at your choice. The copy of its licence is in `source/schema/LICENSE-MIT`.
+grammers itself is licensed under MIT or Apache 2.0, at your choice. The copy of its licence is in `source/schema/LICENSE-MIT`.

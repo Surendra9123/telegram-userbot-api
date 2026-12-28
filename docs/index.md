@@ -22,6 +22,7 @@ curl http://127.0.0.1:8090/user<token>/sendMessage -d chat_id=me -d text=Hello
 
 It runs on your own server and speaks Telegram's protocol (MTProto) itself, with Telegram's types from [grammers](https://codeberg.org/Lonami/grammers) by Lonami.
 
+* **Fast and small**: one program without Python, a server needs only a few megabytes. [Compared with Python libraries](https://surendra9123.github.io/telegram-userbot-api/speed/)
 * **Any language**: Everything that can send an HTTP request can use it. There are [ready programs](examples.md) in nine languages
 * **Bot API libraries**: aiogram and grammY work after changing the [server address](requests.md#libraries-made-for-bots)
 * **No server needed**: a program can also [start it and talk to it directly](pipe.md), the way TDLib is used

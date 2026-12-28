@@ -1,7 +1,7 @@
 ---
 title: Inside
-description: Folders, databases, tests and credits
-nav_order: 13
+description: Folders, databases, tests and licence
+nav_order: 14
 ---
 
 # Inside
@@ -35,7 +35,9 @@ source/src/store.rs   the databases
 source/src/safe.rs    their encryption
 source/src/pack.rs    their compression
 source/raw_docs.py    makes the pages of the raw methods from `api.tl`, GitHub runs it for this site
-source/schema         `api.tl`, the list of Telegram's types, and `pack.words`, common pieces of updates for the compression.
+source/bench          compares the speed with Python libraries, GitHub runs it for this site
+source/schema         `api.tl`, the list of Telegram's types, `methods.txt`, the descriptions of the raw methods,
+                      and `pack.words`, common pieces of updates for the compression.
                       Never change `pack.words`: stored updates could no longer be read
 ```
 
@@ -54,7 +56,17 @@ bash source/setup test
 They run in a closed network against a fake Telegram and never touch real accounts.
 The examples are tested along with it, as far as their languages are installed on the computer.
 
-## Credits
+## Speed
+
+```bash
+sudo bash source/setup speed result.json
+```
+
+It compares processor time and memory with two Python libraries, in the same closed network. The results are on the page [Speed](https://surendra9123.github.io/telegram-userbot-api/speed/).
+
+## Licence
+
+The project is under the [MIT License](https://github.com/Surendra9123/telegram-userbot-api/blob/main/LICENSE).
 
 Thanks to [grammers](https://codeberg.org/Lonami/grammers) by Lonami, the Telegram library for Rust this project builds on. From it come
 
@@ -62,4 +74,4 @@ Thanks to [grammers](https://codeberg.org/Lonami/grammers) by Lonami, the Telegr
 * `grammers-tl-types`, the messages of the MTProto protocol itself
 * `grammers-tl-parser`, which reads the list, so that every method can be called by its name
 
-grammers is licensed under MIT or Apache 2.0, at your choice. The copy of its licence is in `source/schema/LICENSE-MIT`.
+grammers itself is licensed under MIT or Apache 2.0, at your choice. The copy of its licence is in `source/schema/LICENSE-MIT`.

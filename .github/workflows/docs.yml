@@ -1,3 +1,8 @@
+# Telegram Userbot API, https://github.com/Surendra9123/telegram-userbot-api
+# Copyright (c) 2026 Surendra9123
+# Licensed under the MIT License, see the file LICENSE
+# SPDX-License-Identifier: MIT
+
 name: Documentation
 
 on:
@@ -6,21 +11,53 @@ on:
     paths:
       - docs/**
       - source/schema/**
+      - source/src/**
+      - source/bench/**
+      - source/Cargo.*
+      - source/setup
       - source/raw_docs.py
+      - source/tests/telegram.py
       - source/tests/tl.py
       - .github/workflows/docs.yml
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
 
 jobs:
+  speed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: |
+          site=https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+          curl -fsSL --retry 3 -o speed.json "$site/speed.json" && jq -e .results speed.json > /dev/null || rm -f speed.json
+          if [ -f speed.json ] && [ "$(jq -r .source speed.json)" = "$(bash source/setup measured)" ]; then
+            echo "Nothing has changed since the last measurement"
+          else
+            sudo env "PATH=$PATH" bash source/setup speed new.json && mv -f new.json speed.json
+          fi
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: speed
+          path: speed.json
+          if-no-files-found: ignore
+
   docs:
+    needs: speed
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -28,6 +65,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: python3 source/raw_docs.py docs/raw
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: speed
+      - run: python3 source/bench/page.py speed.json docs
       - uses: actions/configure-pages@v6
       - uses: actions/jekyll-build-pages@v1
         with:

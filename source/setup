@@ -1,4 +1,9 @@
 #!/bin/bash
+# Telegram Userbot API, https://github.com/Surendra9123/telegram-userbot-api
+# Copyright (c) 2026 Surendra9123
+# Licensed under the MIT License, see the file LICENSE
+# SPDX-License-Identifier: MIT
+
 set -euo pipefail
 source=$(dirname "$(readlink -f "$0")")
 place=$source/tools
@@ -6,6 +11,7 @@ rust_version=1.101.0
 installer=https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init
 test_kurigram=git+https://github.com/KurimuzonAkuma/kurigram.git@41df549ee18f14d86d438051bfcc033e39afaa4b
 test_packages=(kuricrypt==0.1.2 httpx==0.28.1)
+speed_packages=(kurigram==2.2.28 kuricrypt==0.1.2 telethon==1.46.0 cryptg==0.6.1 uvloop==0.24.0 httpx==0.28.1)
 shared=${RUST_TOOLS:-/root/ubot_rust/source/tools}
 
 say() { echo "[setup] $*"; }
@@ -63,19 +69,26 @@ build() {
   say "ready: $out (a running program keeps the old version until it is restarted)"
 }
 
+new_python() {
+  python3 -m venv "$1" 2>/dev/null || { programs none:python3-venv; python3 -m venv "$1"; }
+  py=$1/bin/python3
+}
+
 python_for_tests() {
   local check="import pyrogram, kuricrypt, httpx"
   for py in /root/venv/bin/python3 "$place/venv/bin/python3"; do
     "$py" -c "$check" 2>/dev/null && return
   done
   say "creating the Python environment for the fake Telegram server"
-  python3 -m venv "$place/venv" 2>/dev/null || { programs none:python3-venv; python3 -m venv "$place/venv"; }
-  py=$place/venv/bin/python3
+  new_python "$place/venv"
   "$py" -m pip install -q "$test_kurigram" "${test_packages[@]}"
   "$py" -c "$check"
 }
 
-test_key() {
+fake_telegram() {
+  tests=$place/tests
+  mkdir -p "$tests/out"
+  cp "$source"/tests/*.py "$source"/tests/*.json "$source/schema/api.tl" "$source/../login" "$tests/"
   [ -f "$tests/key.json" ] && return
   openssl genrsa -traditional -out "$tests/key.pem" 2048 2>/dev/null
   openssl rsa -in "$tests/key.pem" -text -noout | "$py" -c '
@@ -91,12 +104,9 @@ run_tests() {
   compiler
   programs ip:iproute2 iptables:iptables openssl:openssl unshare:util-linux
   python_for_tests
-  tests=$place/tests
-  mkdir -p "$tests/out"
-  test_key
+  fake_telegram
   say "building the test version"
   (cd "$source" && CARGO_TARGET_DIR=$place/target nice -n 10 cargo build --locked --features fake -q)
-  cp "$source"/tests/*.py "$source"/tests/*.json "$source/schema/api.tl" "$source/../login" "$tests/"
   cp "$source/../.env.example" "$tests/env.example"
   cp "$place/target/debug/userbot_api" "$tests/userbot_api.new"
   mv "$tests/userbot_api.new" "$tests/userbot_api"
@@ -120,10 +130,35 @@ run_tests() {
   [ "$good" -eq ${#names[@]} ]
 }
 
+measured() {
+  (cd "$source" && find src schema bench/run.py bench/clients.py tests/telegram.py Cargo.toml Cargo.lock setup -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+}
+
+speed() {
+  local out
+  out=$(readlink -f "$1")
+  compiler
+  programs ip:iproute2 openssl:openssl unshare:util-linux
+  if ! "$place/speed/bin/python3" -c "import pyrogram, kuricrypt, telethon, cryptg, uvloop, httpx" 2>/dev/null; then
+    say "creating the Python environment with the other libraries"
+    new_python "$place/speed"
+  fi
+  py=$place/speed/bin/python3
+  "$py" -m pip install -q "${speed_packages[@]}"
+  fake_telegram
+  say "building the version to measure"
+  (cd "$source" && CARGO_TARGET_DIR=$place/target/speed nice -n 10 cargo build --release --locked --features fake -q)
+  say "measuring in a closed network with a fake Telegram, about 5 minutes"
+  SOURCE=$(measured) FAKE=$tests WORK=$place/speed/work PROGRAM=$place/target/speed/release/userbot_api unshare -nmpf --mount-proc "$py" "$source/bench/run.py" "$out"
+  say "ready: $out"
+}
+
 case "${1:-}" in
   build) build ;;
   test) shift; run_tests "$@" ;;
+  speed) speed "${2:-speed.json}" ;;
+  measured) measured ;;
   "") if [ -z "$(find "$source/src" "$source/schema" "$source"/Cargo.* -newer "$source/bin/userbot_api" 2>&1 | head -1)" ]; then say "the program is up to date"; else build; fi ;;
   clean) folder; rm -rf "$place"; say "removed $place" ;;
-  *) echo "usage: bash $0 [build | test [names] | clean], without a word it builds the program if needed"; exit 1 ;;
+  *) echo "usage: bash $0 [build | test [names] | speed [result.json] | clean], without a word it builds the program if needed"; exit 1 ;;
 esac

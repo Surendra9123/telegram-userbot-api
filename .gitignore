@@ -10,3 +10,4 @@ examples/rust/target/
 __pycache__/
 docs/raw/
 solo_data/
+docs/speed*
