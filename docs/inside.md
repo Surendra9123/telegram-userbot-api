@@ -1,6 +1,6 @@
 ---
 title: Inside
-description: Folders, databases and tests
+description: Folders, databases, tests and credits
 nav_order: 12
 ---
 
@@ -51,3 +51,13 @@ bash source/setup test
 
 They run in a closed network against a fake Telegram and never touch real accounts.
 The examples are tested along with it, as far as their languages are installed on the computer.
+
+## Credits
+
+Thanks to [grammers](https://codeberg.org/Lonami/grammers) by Lonami, the Telegram library for Rust this project builds on. From it come
+
+* the list of all types and methods of Telegram, `source/schema/api.tl`
+* `grammers-tl-types`, the messages of the MTProto protocol itself
+* `grammers-tl-parser`, which reads the list, so that every method can be called by its name
+
+grammers is licensed under MIT or Apache 2.0, at your choice. The copy of its licence is in `source/schema/LICENSE-MIT`.

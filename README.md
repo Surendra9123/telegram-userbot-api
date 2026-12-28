@@ -1,7 +1,7 @@
 # Telegram Userbot API
 
 An HTTP server that lets programs use Telegram **user accounts** the way the Bot API lets them use bots.
-It speaks Telegram's own protocol (MTProto) itself. From grammers it only takes the list of Telegram's types (`source/schema/api.tl`).
+It speaks Telegram's own protocol (MTProto) itself, with Telegram's types from [grammers](https://codeberg.org/Lonami/grammers).
 
 **Documentation: https://surendra9123.github.io/telegram-userbot-api/**
 
@@ -46,6 +46,16 @@ The pages of the site are in [docs](docs/index.md):
 | [Open it to others](docs/public.md) | limits, HTTPS, admin methods |
 | [What it takes care of](docs/behaviour.md) | outages, missed updates, limits of user accounts |
 | [Examples](docs/examples.md) | [programs](examples/README.md) in Python, JavaScript, PHP, Ruby, Go, Java, C#, Rust and Bash |
-| [Inside](docs/inside.md) | folders, databases, tests |
+| [Inside](docs/inside.md) | folders, databases, tests, credits |
 
 Telegram bans user accounts that send in bulk or write to many strangers, much sooner than bots.
+
+## Credits
+
+Thanks to [grammers](https://codeberg.org/Lonami/grammers) by Lonami, the Telegram library for Rust this project builds on. From it come
+
+* the list of all types and methods of Telegram, `source/schema/api.tl`
+* `grammers-tl-types`, the messages of the MTProto protocol itself
+* `grammers-tl-parser`, which reads the list, so that every method can be called by its name
+
+grammers is licensed under MIT or Apache 2.0, at your choice. The copy of its licence is in `source/schema/LICENSE-MIT`.

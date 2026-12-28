@@ -20,7 +20,7 @@ curl http://127.0.0.1:8090/user<token>/sendMessage -d chat_id=me -d text=Hello
 {"ok":true,"result":{"message_id":42,"from":{…},"chat":{…},"date":1798416000,"text":"Hello"}}
 ```
 
-It runs on your own server and speaks Telegram's protocol (MTProto) itself.
+It runs on your own server and speaks Telegram's protocol (MTProto) itself, with Telegram's types from [grammers](https://codeberg.org/Lonami/grammers) by Lonami.
 
 * **Any language**: Everything that can send an HTTP request can use it. There are [ready programs](examples.md) in nine languages
 * **Bot API libraries**: aiogram and grammY work after changing the [server address](requests.md#libraries-made-for-bots)
