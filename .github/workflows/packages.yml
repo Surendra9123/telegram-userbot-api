@@ -106,8 +106,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           [ "v$(python3 packages/build.py version)" = "$GITHUB_REF_NAME" ]
-          python3 packages/build.py npm dist "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
-          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+          files=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases
+          python3 packages/build.py npm dist "$files/download/$GITHUB_REF_NAME"
+          cat > notes.md <<END
+          **Python** (3.9 or newer)
+
+              pip install telegram-userbot-api --no-index --find-links $files/expanded_assets/$GITHUB_REF_NAME
+
+          **JavaScript** (Node.js 20.19 or newer)
+
+              npm install $files/download/$GITHUB_REF_NAME/telegram-userbot-api-${GITHUB_REF_NAME#v}.tgz
+
+          **Program alone**, as a server or for other languages: \`userbot_api-…\` below, for your system.
+
+          [Documentation](https://$GITHUB_REPOSITORY_OWNER.github.io/${GITHUB_REPOSITORY#*/}/)
+          END
+          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag
 
   pypi:
     needs: release
@@ -132,6 +146,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: npm
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -143,6 +158,7 @@ jobs:
       - env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
+          python3 packages/build.py npm dist
           for package in dist/telegram-userbot-api-[!0-9]*.tgz dist/telegram-userbot-api-[0-9]*.tgz; do
             npm publish --access public --provenance "./$package"
           done
