@@ -1,3 +1,8 @@
+// Telegram Userbot API, https://github.com/Surendra9123/telegram-userbot-api
+// Copyright (c) 2026 Surendra9123
+// Licensed under the MIT License, see the file LICENSE
+// SPDX-License-Identifier: MIT
+
 use super::media;
 use super::send::{self, chat, check_reply, flags, formatted, friendly, message_of, plainly, reply_to, unchanged, unknown_number, NO_REPLY};
 use super::text;

@@ -1,4 +1,9 @@
 #!/bin/bash
+# Telegram Userbot API, https://github.com/Surendra9123/telegram-userbot-api
+# Copyright (c) 2026 Surendra9123
+# Licensed under the MIT License, see the file LICENSE
+# SPDX-License-Identifier: MIT
+
 folder=$(dirname "$(readlink -f "$0")")
 setting() { sed -n "s/^ *$1 *= *[\"']\{0,1\}\([^\"' ]*\).*/\1/p" "$folder/data/.env" 2>/dev/null | tail -n 1; }
 port=${PORT:-$(setting PORT)}

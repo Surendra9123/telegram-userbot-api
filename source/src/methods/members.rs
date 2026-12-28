@@ -1,3 +1,8 @@
+// Telegram Userbot API, https://github.com/Surendra9123/telegram-userbot-api
+// Copyright (c) 2026 Surendra9123
+// Licensed under the MIT License, see the file LICENSE
+// SPDX-License-Identifier: MIT
+
 use super::send::{plainly, unchanged};
 use super::{person, target, Params};
 use crate::accounts::peers::{channel_id, chat_id_of, Peers};

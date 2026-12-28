@@ -1,3 +1,8 @@
+# Telegram Userbot API, https://github.com/Surendra9123/telegram-userbot-api
+# Copyright (c) 2026 Surendra9123
+# Licensed under the MIT License, see the file LICENSE
+# SPDX-License-Identifier: MIT
+
 folder=$(dirname "$(readlink -f "$0")")
 [ -x "$folder/source/bin/userbot_api" ] || bash "$folder/source/setup" || exit 1
 (umask 077; mkdir -p "$folder/data") && cd "$folder/data" || exit 1

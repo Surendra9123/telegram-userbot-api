@@ -1,3 +1,8 @@
+// Telegram Userbot API, https://github.com/Surendra9123/telegram-userbot-api
+// Copyright (c) 2026 Surendra9123
+// Licensed under the MIT License, see the file LICENSE
+// SPDX-License-Identifier: MIT
+
 use crate::accounts::peers::channel_id;
 use crate::schema::decode::base64_of;
 use crate::schema::encode::from_base64;

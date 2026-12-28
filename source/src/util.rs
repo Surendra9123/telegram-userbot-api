@@ -1,3 +1,8 @@
+// Telegram Userbot API, https://github.com/Surendra9123/telegram-userbot-api
+// Copyright (c) 2026 Surendra9123
+// Licensed under the MIT License, see the file LICENSE
+// SPDX-License-Identifier: MIT
+
 use ring::hmac;
 fn clock(which: libc::clockid_t) -> i128 {
     let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };

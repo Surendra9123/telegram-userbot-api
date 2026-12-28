@@ -1,3 +1,8 @@
+// Telegram Userbot API, https://github.com/Surendra9123/telegram-userbot-api
+// Copyright (c) 2026 Surendra9123
+// Licensed under the MIT License, see the file LICENSE
+// SPDX-License-Identifier: MIT
+
 import { Bot, InputFile } from "grammy";
 
 const bot = new Bot(process.env.TOKEN, { client: { apiRoot: process.env.API ?? "http://127.0.0.1:8090" } });

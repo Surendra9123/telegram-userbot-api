@@ -1,3 +1,8 @@
+# Telegram Userbot API, https://github.com/Surendra9123/telegram-userbot-api
+# Copyright (c) 2026 Surendra9123
+# Licensed under the MIT License, see the file LICENSE
+# SPDX-License-Identifier: MIT
+
 import re
 from desk import Desk
 from telegram import BASE, Group, Person, Refusal, Room, Shown, b64, un64

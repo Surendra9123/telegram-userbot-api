@@ -1,3 +1,8 @@
+// Telegram Userbot API, https://github.com/Surendra9123/telegram-userbot-api
+// Copyright (c) 2026 Surendra9123
+// Licensed under the MIT License, see the file LICENSE
+// SPDX-License-Identifier: MIT
+
 use super::crypt::Key;
 use super::way::{self, Open};
 use super::{bytes_at, i32_at, i64_at, open_stream, pause, u32_at, within, Answer, Failure};
