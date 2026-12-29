@@ -28,7 +28,7 @@ pub fn possible() -> bool {
 
 pub fn seal(whole: &[u8; 256], plain: &mut [u8]) -> [u8; 16] {
     unsafe {
-        let msg_key = msg_keys([whole], [plain], 0)[0];
+        let msg_key = msg_key_of(whole, plain);
         let (rk, iv) = derive(whole, &msg_key, 0);
         ige_encrypt(plain, &rk, &iv);
         msg_key
@@ -38,8 +38,7 @@ pub fn seal(whole: &[u8; 256], plain: &mut [u8]) -> [u8; 16] {
 pub fn open(whole: &[u8; 256], msg_key: &[u8; 16], data: &mut [u8]) -> bool {
     unsafe {
         let (rk, iv) = derive(whole, msg_key, 8);
-        ige_decrypt(data, &rk, &iv);
-        msg_keys([whole], [data], 8)[0] == *msg_key
+        decrypt_and_hash(whole, data, &rk, &iv) == *msg_key
     }
 }
 
@@ -92,36 +91,32 @@ unsafe fn derive(whole: &[u8; 256], msg_key: &[u8; 16], side: usize) -> ([__m128
 }
 
 #[target_feature(enable = "sha,avx")]
-unsafe fn msg_keys<const N: usize>(keys: [&[u8; 256]; N], data: [&[u8]; N], side: usize) -> [[u8; 16]; N] {
-    let mut heads = [[0u8; 64]; N];
-    let mut tails = [[0u8; 64]; N];
-    let mut mid = [0usize; N];
-    for i in 0..N {
-        let d = data[i];
-        assert!(d.len() >= 32 && d.len() % 16 == 0);
-        heads[i][..32].copy_from_slice(&keys[i][88 + side..120 + side]);
-        heads[i][32..].copy_from_slice(&d[..32]);
-        mid[i] = (d.len() - 32) / 64;
-        let rest = &d[32 + mid[i] * 64..];
-        tails[i][..rest.len()].copy_from_slice(rest);
-        tails[i][rest.len()] = 0x80;
-        tails[i][56..].copy_from_slice(&((d.len() as u64 + 32) * 8).to_be_bytes());
-    }
-    let mut states = [begin(); N];
-    compress(&mut states, std::array::from_fn(|i| heads[i].as_ptr()), 1);
-    let both = mid.iter().copied().min().unwrap_or(0);
-    compress(&mut states, std::array::from_fn(|i| data[i].as_ptr().add(32)), both);
-    for i in 0..N {
-        let mut one = [states[i]];
-        compress(&mut one, [data[i].as_ptr().add(32 + both * 64)], mid[i] - both);
-        states[i] = one[0];
-    }
-    compress(&mut states, std::array::from_fn(|i| tails[i].as_ptr()), 1);
-    let mut out = [[0; 16]; N];
-    for i in 0..N {
-        out[i] = part(&finish(states[i]), 8);
-    }
-    out
+unsafe fn first_state(whole: &[u8; 256], data: &[u8], side: usize) -> [State; 1] {
+    let mut head = [0u8; 64];
+    head[..32].copy_from_slice(&whole[88 + side..120 + side]);
+    head[32..].copy_from_slice(&data[..32]);
+    let mut state = [begin()];
+    compress(&mut state, [head.as_ptr()], 1);
+    state
+}
+
+#[target_feature(enable = "sha,avx")]
+unsafe fn last_state(mut state: [State; 1], rest: &[u8], size: usize) -> [u8; 16] {
+    let mut tail = [0u8; 64];
+    tail[..rest.len()].copy_from_slice(rest);
+    tail[rest.len()] = 0x80;
+    tail[56..].copy_from_slice(&((size as u64 + 32) * 8).to_be_bytes());
+    compress(&mut state, [tail.as_ptr()], 1);
+    part(&finish(state[0]), 8)
+}
+
+#[target_feature(enable = "sha,avx")]
+unsafe fn msg_key_of(whole: &[u8; 256], data: &[u8]) -> [u8; 16] {
+    assert!(data.len() >= 32 && data.len().is_multiple_of(16));
+    let mut state = first_state(whole, data, 0);
+    let blocks = (data.len() - 32) / 64;
+    compress(&mut state, [data.as_ptr().add(32)], blocks);
+    last_state(state, &data[32 + blocks * 64..], data.len())
 }
 
 #[target_feature(enable = "sha,avx")]
@@ -141,6 +136,25 @@ unsafe fn finish(s: State) -> [u8; 32] {
 }
 
 #[target_feature(enable = "sha,avx")]
+#[inline]
+unsafe fn words(at: *const u8, flip: __m128i) -> [__m128i; 4] {
+    std::array::from_fn(|i| _mm_shuffle_epi8(_mm_loadu_si128(at.add(16 * i).cast()), flip))
+}
+
+macro_rules! four_rounds {
+    ($state:expr, $w:expr, $r:expr) => {{
+        let now = $w[$r % 4];
+        let x = _mm_add_epi32(now, _mm_load_si128(K.0.as_ptr().add(4 * $r).cast()));
+        $state[1] = _mm_sha256rnds2_epu32($state[1], $state[0], x);
+        $state[0] = _mm_sha256rnds2_epu32($state[0], $state[1], _mm_shuffle_epi32(x, 0x0e));
+        if $r < 12 {
+            let sum = _mm_add_epi32(_mm_sha256msg1_epu32(now, $w[($r + 1) % 4]), _mm_alignr_epi8($w[($r + 3) % 4], $w[($r + 2) % 4], 4));
+            $w[$r % 4] = _mm_sha256msg2_epu32(sum, $w[($r + 3) % 4]);
+        }
+    }};
+}
+
+#[target_feature(enable = "sha,avx")]
 unsafe fn compress<const N: usize>(states: &mut [State; N], mut at: [*const u8; N], blocks: usize) {
     let flip = _mm_set_epi64x(0x0c0d0e0f08090a0b, 0x0405060700010203);
     let zero = _mm_setzero_si128();
@@ -148,42 +162,13 @@ unsafe fn compress<const N: usize>(states: &mut [State; N], mut at: [*const u8; 
         let old = *states;
         let mut w = [[zero; 4]; N];
         for i in 0..N {
-            for (j, x) in w[i].iter_mut().enumerate() {
-                *x = _mm_shuffle_epi8(_mm_loadu_si128(at[i].add(16 * j).cast()), flip);
-            }
+            w[i] = words(at[i], flip);
             at[i] = at[i].add(64);
         }
-        macro_rules! four {
-            ($r:expr) => {
-                let k = _mm_load_si128(K.0.as_ptr().add(4 * $r).cast());
-                for i in 0..N {
-                    let now = w[i][$r % 4];
-                    let x = _mm_add_epi32(now, k);
-                    states[i][1] = _mm_sha256rnds2_epu32(states[i][1], states[i][0], x);
-                    states[i][0] = _mm_sha256rnds2_epu32(states[i][0], states[i][1], _mm_shuffle_epi32(x, 0x0e));
-                    if $r < 12 {
-                        let sum = _mm_add_epi32(_mm_sha256msg1_epu32(now, w[i][($r + 1) % 4]), _mm_alignr_epi8(w[i][($r + 3) % 4], w[i][($r + 2) % 4], 4));
-                        w[i][$r % 4] = _mm_sha256msg2_epu32(sum, w[i][($r + 3) % 4]);
-                    }
-                }
-            };
+        macro_rules! all {
+            ($($r:expr),*) => { $(for i in 0..N { four_rounds!(states[i], w[i], $r); })* };
         }
-        four!(0);
-        four!(1);
-        four!(2);
-        four!(3);
-        four!(4);
-        four!(5);
-        four!(6);
-        four!(7);
-        four!(8);
-        four!(9);
-        four!(10);
-        four!(11);
-        four!(12);
-        four!(13);
-        four!(14);
-        four!(15);
+        all!(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
         for i in 0..N {
             states[i][0] = _mm_add_epi32(states[i][0], old[i][0]);
             states[i][1] = _mm_add_epi32(states[i][1], old[i][1]);
@@ -241,24 +226,107 @@ unsafe fn ige_encrypt(data: &mut [u8], rk: &[__m128i; 15], iv: &[u8; 32]) {
 }
 
 #[target_feature(enable = "aes,avx")]
-unsafe fn ige_decrypt(data: &mut [u8], rk: &[__m128i; 15], iv: &[u8; 32]) {
-    assert_eq!(data.len() % 16, 0);
-    let mut dk = [_mm_setzero_si128(); 15];
-    dk[0] = rk[14];
+unsafe fn turned(rk: &[__m128i; 15]) -> [__m128i; 15] {
+    let mut dk = [rk[14]; 15];
     for i in 1..14 {
         dk[i] = _mm_aesimc_si128(rk[14 - i]);
     }
     dk[14] = rk[0];
-    let mut cipher = _mm_loadu_si128(iv.as_ptr().cast());
-    let mut plain = _mm_loadu_si128(iv.as_ptr().add(16).cast());
-    for block in data.chunks_exact_mut(16) {
-        let c = _mm_loadu_si128(block.as_ptr().cast());
-        let mut x = _mm_xor_si128(_mm_xor_si128(c, dk[0]), plain);
-        for k in &dk[1..14] {
+    dk
+}
+
+struct Chain {
+    dk: [__m128i; 15],
+    cipher: __m128i,
+    plain: __m128i,
+}
+
+impl Chain {
+    #[target_feature(enable = "aes,avx")]
+    unsafe fn new(rk: &[__m128i; 15], iv: &[u8; 32]) -> Self {
+        Chain { dk: turned(rk), cipher: _mm_loadu_si128(iv.as_ptr().cast()), plain: _mm_loadu_si128(iv.as_ptr().add(16).cast()) }
+    }
+
+    #[target_feature(enable = "aes,avx")]
+    #[inline]
+    unsafe fn begin(&self, at: *const u8) -> (__m128i, __m128i) {
+        let cipher = _mm_loadu_si128(at.cast());
+        (cipher, _mm_xor_si128(_mm_xor_si128(cipher, self.dk[0]), self.plain))
+    }
+
+    #[target_feature(enable = "aes,avx")]
+    #[inline]
+    unsafe fn rounds<const FROM: usize, const TO: usize>(&self, mut x: __m128i) -> __m128i {
+        for k in &self.dk[FROM..TO] {
             x = _mm_aesdec_si128(x, *k);
         }
-        plain = _mm_aesdeclast_si128(x, _mm_xor_si128(dk[14], cipher));
-        cipher = c;
-        _mm_storeu_si128(block.as_mut_ptr().cast(), plain);
+        x
     }
+
+    #[target_feature(enable = "aes,avx")]
+    #[inline]
+    unsafe fn end(&mut self, at: *mut u8, cipher: __m128i, x: __m128i) {
+        self.plain = _mm_aesdeclast_si128(x, _mm_xor_si128(self.dk[14], self.cipher));
+        self.cipher = cipher;
+        _mm_storeu_si128(at.cast(), self.plain);
+    }
+
+    #[target_feature(enable = "aes,avx")]
+    unsafe fn decrypt(&mut self, data: &mut [u8]) {
+        for block in data.chunks_exact_mut(16) {
+            let (cipher, x) = self.begin(block.as_ptr());
+            let x = self.rounds::<1, 14>(x);
+            self.end(block.as_mut_ptr(), cipher, x);
+        }
+    }
+}
+
+#[target_feature(enable = "aes,avx")]
+unsafe fn ige_decrypt(data: &mut [u8], rk: &[__m128i; 15], iv: &[u8; 32]) {
+    assert_eq!(data.len() % 16, 0);
+    Chain::new(rk, iv).decrypt(data);
+}
+
+#[target_feature(enable = "aes,sha,avx")]
+unsafe fn decrypt_and_hash(whole: &[u8; 256], data: &mut [u8], rk: &[__m128i; 15], iv: &[u8; 32]) -> [u8; 16] {
+    let size = data.len();
+    assert!(size >= 32 && size.is_multiple_of(16));
+    let mut chain = Chain::new(rk, iv);
+    let (head, rest) = data.split_at_mut(32);
+    chain.decrypt(head);
+    let mut state = first_state(whole, head, 8);
+    let blocks = rest.len() / 64;
+    let (middle, tail) = rest.split_at_mut(blocks * 64);
+    if blocks > 0 {
+        chain.decrypt(&mut middle[..64]);
+        let flip = _mm_set_epi64x(0x0c0d0e0f08090a0b, 0x0405060700010203);
+        for n in 1..blocks {
+            let next = middle.as_mut_ptr().add(64 * n);
+            let (mut now, mut w) = (state[0], words(next.sub(64), flip));
+            macro_rules! quarter {
+                ($q:expr) => {
+                    let at = next.add(16 * $q);
+                    let (cipher, x) = chain.begin(at);
+                    four_rounds!(now, w, 4 * $q);
+                    let x = chain.rounds::<1, 4>(x);
+                    four_rounds!(now, w, 4 * $q + 1);
+                    let x = chain.rounds::<4, 8>(x);
+                    four_rounds!(now, w, 4 * $q + 2);
+                    let x = chain.rounds::<8, 11>(x);
+                    four_rounds!(now, w, 4 * $q + 3);
+                    let x = chain.rounds::<11, 14>(x);
+                    chain.end(at, cipher, x);
+                };
+            }
+            quarter!(0);
+            quarter!(1);
+            quarter!(2);
+            quarter!(3);
+            let _ = w;
+            state[0] = [_mm_add_epi32(now[0], state[0][0]), _mm_add_epi32(now[1], state[0][1])];
+        }
+        compress(&mut state, [middle.as_ptr().add(64 * (blocks - 1))], 1);
+    }
+    chain.decrypt(tail);
+    last_state(state, tail, size)
 }
