@@ -9,7 +9,7 @@ nav_order: 1.2
 The package brings the finished program along. There is nothing to compile, no server to start and no other package to install. It works on Linux, Windows and macOS with Node.js 20.19 or newer. Types for TypeScript are included.
 
 ```bash
-npm install https://github.com/Surendra9123/telegram-userbot-api/releases/download/v0.2.0/telegram-userbot-api-0.2.0.tgz
+npm install https://github.com/Surendra9123/telegram-userbot-api/releases/download/v0.2.1/telegram-userbot-api-0.2.1.tgz
 ```
 
 ## The first program

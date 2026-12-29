@@ -29,8 +29,8 @@ There are three ways to use it, all with the same methods:
 
 | | Install | For |
 |---|---|---|
-| [Python](docs/python.md) | `pip install telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.2.0` | the easiest start, works like Pyrogram |
-| [JavaScript](docs/javascript.md) | `npm install https://github.com/Surendra9123/telegram-userbot-api/releases/download/v0.2.0/telegram-userbot-api-0.2.0.tgz` | the same for Node.js, with types |
+| [Python](docs/python.md) | `pip install telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.2.1` | the easiest start, works like Pyrogram |
+| [JavaScript](docs/javascript.md) | `npm install https://github.com/Surendra9123/telegram-userbot-api/releases/download/v0.2.1/telegram-userbot-api-0.2.1.tgz` | the same for Node.js, with types |
 | [Server](docs/start.md) | `git clone`, then `bash start` | every other language, many accounts: an HTTP server like the Bot API |
 
 The packages bring the finished program along, for Linux, Windows and macOS. Nothing has to be compiled.

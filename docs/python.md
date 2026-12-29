@@ -9,7 +9,7 @@ nav_order: 1.1
 The package brings the finished program along. There is nothing to compile, no server to start and nothing else to install. It works on Linux, Windows and macOS with Python 3.9 or newer.
 
 ```bash
-pip install telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.2.0
+pip install telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.2.1
 ```
 
 ## The first program
