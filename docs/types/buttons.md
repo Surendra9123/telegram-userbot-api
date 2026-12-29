@@ -38,7 +38,14 @@ The keyboard of a bot. A button of it sends its text.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `keyboard` | rows of [Button](#button) | Rows of buttons, from top to bottom |
+| `keyboard`? | rows of [Button](#button) | Rows of buttons, from top to bottom |
+| `remove_keyboard`? | true or false | The keyboard is taken away |
+| `force_reply`? | true or false | The app opens an answer to this message |
+| `resize_keyboard`? | true or false | It is only as high as it needs to be |
+| `one_time_keyboard`? | true or false | It is hidden after a button was pressed |
+| `is_persistent`? | true or false | It is always shown |
+| `selective`? | true or false | Only some people see it |
+| `input_field_placeholder`? | text | What is written in the empty text field |
 {: .fields }
 
 **Part of** [Message](messages.md#message)
@@ -64,6 +71,7 @@ A button. Beside `text` it has one more field that says what it does. [clickButt
 | `request_location`? | true or false | Sends where you are |
 | `style`? | text | Its colour: `primary`, `danger` or `success` |
 | `icon_custom_emoji_id`? | text | The custom emoji in front of the text |
+| `disabled`? | object | It cannot be pressed. An empty object |
 {: .fields }
 
 **Part of** [ReplyMarkup](#replymarkup), [ReplyKeyboard](#replykeyboard), [Clicked](#clicked)
@@ -77,7 +85,7 @@ The address behind a button.
 | `url` | text | The address |
 {: .fields }
 
-**Part of** [Button](#button)
+**Part of** [Button](#button), [MenuButton](bots.md#menubutton), [RichButton](rich.md#richbutton)
 
 ## ButtonText
 
@@ -88,7 +96,7 @@ The text a button copies.
 | `text` | text | The text |
 {: .fields }
 
-**Part of** [Button](#button)
+**Part of** [Button](#button), [RichButton](rich.md#richbutton)
 
 ## Clicked
 

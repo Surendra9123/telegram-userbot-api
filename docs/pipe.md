@@ -1,22 +1,69 @@
 ---
-title: Without a server
-description: Use the program alone, without HTTP, the way TDLib is used
-nav_order: 5
+title: Any language, no server
+description: Use the program itself, from the shell and from every language, the way TDLib is used
+nav_order: 1.25
 ---
 
-# Without a server
+# Any language, no server
 
 {: .note }
 For Python and JavaScript there are finished packages that do all of this for you: [Python](python.md), [JavaScript](javascript.md).
 
-Your program can start `userbot_api` itself and talk to it directly, the way TDLib is used. There is no HTTP server, no port and no token: requests go in as lines of JSON, answers and updates come out as lines of JSON.
+The program is one file. Nothing has to be installed and no server has to run: no HTTP, no port, no token.
+
+## 1. Get the program
 
 ```bash
-export API_ID=12345 API_HASH=0123456789abcdef0123456789abcdef
-source/bin/userbot_api pipe my_data
+curl -L https://github.com/Surendra9123/telegram-userbot-api/releases/latest/download/userbot_api-linux-x64.tar.gz | tar xz
+cd userbot_api
 ```
 
-`my_data` is the folder for logins, waiting updates and the log. It is created if it is not there. `API_ID` and `API_HASH` can also be in `my_data/.env`, together with any other [setting](settings.md). `bash source/setup build` makes the program, which is a single file you can copy to where you need it.
+| Computer | File |
+|---|---|
+| Linux | [userbot_api-linux-x64.tar.gz](https://github.com/Surendra9123/telegram-userbot-api/releases/latest/download/userbot_api-linux-x64.tar.gz), for ARM [userbot_api-linux-arm64.tar.gz](https://github.com/Surendra9123/telegram-userbot-api/releases/latest/download/userbot_api-linux-arm64.tar.gz) |
+| macOS | [userbot_api-darwin-arm64.tar.gz](https://github.com/Surendra9123/telegram-userbot-api/releases/latest/download/userbot_api-darwin-arm64.tar.gz), with an Intel processor [userbot_api-darwin-x64.tar.gz](https://github.com/Surendra9123/telegram-userbot-api/releases/latest/download/userbot_api-darwin-x64.tar.gz) |
+| Windows | [userbot_api-win32-x64.zip](https://github.com/Surendra9123/telegram-userbot-api/releases/latest/download/userbot_api-win32-x64.zip), there the program is `userbot_api.exe` |
+
+## 2. Log in once
+
+```bash
+./userbot_api login my_data
+```
+
+It asks for `API_ID` and `API_HASH` from [my.telegram.org](https://my.telegram.org), then for phone number, code and password. With the token of a bot it logs in the bot. `my_data` is the folder for logins, waiting updates, the log and the [settings](settings.md) in `my_data/.env`. It is created if it is not there.
+
+`login my_data test` logs in on Telegram's test servers.
+
+## 3. Use it
+
+From the shell, one request at a time:
+
+```bash
+./userbot_api call my_data sendMessage chat_id=me text="Hello from the shell"
+./userbot_api call my_data sendDocument chat_id=me document=file:photo.zip
+./userbot_api call my_data getChatHistory '{"chat_id": "@telegram", "limit": 3}'
+echo '{"chat_id": "me", "text": "Hello"}' | ./userbot_api call my_data sendMessage -
+```
+
+It prints the result as JSON. If something goes wrong, it prints the reason as an error and ends with 1. `raw/users.getUsers` and the like call [any method of Telegram](raw.md). `--account 1001` in front of the method picks an account if several are logged in.
+
+From your own program, start `userbot_api pipe my_data` and keep it running: requests go in as lines of JSON, answers and updates come out as lines of JSON. These are complete programs to copy. Each sends a text and a file to Saved Messages and answers your own `.ping` with "pong":
+
+| Language | Program |
+|---|---|
+| Bash | [solo.sh](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/bash/solo.sh) |
+| C# | [solo.cs](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/csharp/solo.cs) |
+| Go | [solo.go](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/go/solo.go) |
+| Java | [Solo.java](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/java/Solo.java) |
+| JavaScript | [solo.mjs](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/javascript/solo.mjs) |
+| PHP | [solo.php](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/php/solo.php) |
+| Python | [solo.py](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/python/solo.py) |
+| Ruby | [solo.rb](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/ruby/solo.rb) |
+| Rust | [solo.rs](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/rust/src/bin/solo.rs) |
+
+How to start them is in the [README](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/README.md#without-a-server) of the examples. Any other language can do the same: start a program, write lines, read lines.
+
+Instead of `login`, your program can also ask for the login itself with the method `login`, see [below](#requests). `API_ID` and `API_HASH` can be environment variables too.
 
 ## Requests
 
@@ -44,7 +91,7 @@ These are different from the HTTP server:
 | Method | What it does |
 |---|---|
 | `login` | the steps of [Log in](login.md#from-your-own-program). You can ignore the token |
-| `receiveUpdates` | from now on every update comes as a line of its own. `allowed_updates` as in `getUpdates`, or `handlers`, see [below](#handlers) |
+| `receiveUpdates` | from now on every update comes as a line of its own. `allowed_updates` as in `getUpdates`, or `handlers`, see [below](#handlers). With `skip_waiting` everything that came before is left out; the answer comes as soon as that point is known, and everything that is sent after the answer arrives |
 | `runHandler` | carries out the actions of a handler that needed an answer first: `handler`, `update` |
 | `downloadFile` | saves `file_id` as the file `path` |
 | `raw/…` | [any method of Telegram](raw.md), for example `raw/messages.getHistory` |
@@ -114,20 +161,26 @@ A new `receiveUpdates` replaces all handlers. If an action fails, a line without
 * Only one program can use a folder at a time, also together with the HTTP server. A second one stops with "another Userbot API uses …", because Telegram can cancel a login that is used twice.
 * The log is in the folder as `userbot_api.log`. Only JSON is written to the output.
 
-## Examples
+## Several programs at once
 
-In the shell:
+`pipe` keeps the folder for itself. For several programs on one computer, start the program once for all of them (not on Windows):
 
 ```bash
-echo '{"method":"sendMessage","params":{"chat_id":"me","text":"Hello"}}' | source/bin/userbot_api pipe my_data
+./userbot_api share my_data
 ```
 
-In Python with [solo.py](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/python/solo.py), a small client to copy into your project together with `userbot.py`:
+It listens on the socket `my_data/engine.sock`, which only your own user can open. Connect to it and exchange the same lines of JSON. `call` and `login` use it by themselves if it is there. It ends a moment after the last program has left, with `share my_data keep` it stays.
+
+The updates of an account go to one program at a time. If a second one calls `receiveUpdates` for the same account, the first one gets a line with `"ok":false`.
+
+## In Python and JavaScript
+
+[solo.py](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/python/solo.py) and [solo.mjs](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/javascript/solo.mjs) are also small clients to copy into your project, the first one together with `userbot.py`:
 
 ```python
 from solo import Solo
 
-app = Solo("my_data", program="source/bin/userbot_api")
+app = Solo("my_data", program="./userbot_api")
 if not app.call("admin/getAccounts")["accounts"]:
     app.log_in()
 
@@ -142,12 +195,10 @@ app.run()
 app.close()
 ```
 
-In JavaScript with [solo.mjs](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/javascript/solo.mjs):
-
 ```js
 import { solo } from "./solo.mjs";
 
-const app = solo("my_data", { program: "source/bin/userbot_api" });
+const app = solo("my_data", { program: "./userbot_api" });
 if (!(await app.call("admin/getAccounts")).accounts.length) await app.logIn();
 
 await app.sendMessage({ chat_id: "me", text: "Hello" });
@@ -155,5 +206,3 @@ for await (const message of app.messages()) {
   if (message.text === "hi") await app.sendMessage({ chat_id: message.chat.id, text: "Hello!" });
 }
 ```
-
-Both files are also complete programs: `python3 python/solo.py` and `node javascript/solo.mjs` in the folder `examples` log in, send a text and a file to Saved Messages and answer your own `.ping` with "pong". Any other language can do the same: start a program, write lines, read lines.

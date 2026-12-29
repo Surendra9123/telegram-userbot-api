@@ -3,10 +3,14 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
-use super::crypt::Key;
-use super::way::{self, Open};
-use super::{bytes_at, i32_at, i64_at, open_stream, pause, u32_at, within, Answer, Failure};
-use crate::{system, util};
+use super::clock::Clock;
+use super::crypto::Key;
+use super::network::framing::{next, Unwrap, Wrap, ROOM};
+use super::network::way::{self, Open};
+use super::network::{Line, Network};
+use super::pool::hello_through;
+use super::{bytes_at, i32_at, i64_at, pause, u32_at, Answer, Failure};
+use crate::utils::{self, system};
 use bytes::{Buf, BytesMut};
 use grammers_tl_types as tl;
 use std::cell::{Cell, RefCell};
@@ -40,18 +44,20 @@ const DISCONNECT_AFTER: i32 = 35;
 const RESEND_LIMIT: u32 = 3;
 const ODD_CODE: u32 = 10_000;
 const BOX_BYTES: usize = 28_000;
+const BOX_MOST: usize = 1000;
 const BOXES_KEPT: usize = 300;
+const SEEN_KEPT: usize = 1000;
 const CLOCK_SLACK: f64 = 5.0;
 const SALTS_WANTED: u32 = 64;
-const SALTS_LEFT: usize = 4;
-const SALTS_ASK_EVERY: f64 = 60.0;
-const SALT_MARGIN: f64 = 60.0;
-const START: usize = 28;
+const START: usize = ROOM + 24;
 const FIRST: usize = START + 40;
 const BIGGEST_PACKET: usize = 1 << 24;
 const ACKS_TOGETHER: usize = 100;
+const DEEPEST: u8 = 4;
+const REPEATED: u8 = 100;
 const TICK: Duration = Duration::from_millis(20);
 const CONNECT_LIMIT: f64 = 4.0;
+const PROXY_LIMIT: f64 = 10.0;
 const GRACE: f64 = 3.0;
 const PING_BUSY: f64 = 1.0;
 const PING_IDLE: f64 = 5.0;
@@ -80,63 +86,6 @@ pub enum Event {
     KeyLost([u8; 8], String),
 }
 
-pub struct Clock {
-    salt: i64,
-    salts: Vec<(f64, i64)>,
-    salts_asked: f64,
-    offset: i128,
-}
-
-impl Clock {
-    pub fn new(salt: i64) -> Self {
-        Clock { salt, salts: Vec::new(), salts_asked: f64::NEG_INFINITY, offset: util::wall_offset_ns() }
-    }
-
-    pub fn time(&self) -> f64 {
-        (util::mono_ns() + self.offset) as f64 / 1e9
-    }
-
-    fn use_salt(&mut self, salt: i64) {
-        if self.salt != salt {
-            self.salt = salt;
-            self.salts.clear();
-        }
-    }
-
-    fn learn_salts(&mut self, found: &tl::types::FutureSalts) {
-        let ahead = self.time() - found.now as f64;
-        let start = |s: &tl::types::FutureSalt| s.valid_since as f64 + ahead + SALT_MARGIN.min((s.valid_until - s.valid_since) as f64 / 4.0);
-        self.salts = found.salts.0.iter().map(|s| (start(s), s.salt)).collect();
-        self.salts.sort_by(|a, b| b.0.total_cmp(&a.0));
-        self.renew_salt();
-    }
-
-    fn renew_salt(&mut self) {
-        let now = self.time();
-        while let Some((_, salt)) = self.salts.pop_if(|s| s.0 <= now) {
-            self.salt = salt;
-        }
-    }
-
-    fn wants_salts(&mut self, now: f64) -> bool {
-        let wants = self.salts.len() <= SALTS_LEFT && now - self.salts_asked > SALTS_ASK_EVERY;
-        if wants {
-            self.salts_asked = now;
-        }
-        wants
-    }
-
-    fn message_id(&self) -> i64 {
-        let ns = util::mono_ns() + self.offset;
-        let (secs, rest) = (ns.div_euclid(1_000_000_000), ns.rem_euclid(1_000_000_000));
-        ((secs << 32 | (rest << 32) / 1_000_000_000) & !3) as i64
-    }
-
-    fn follow(&mut self, msg_id: i64) {
-        self.offset = ((msg_id as i128 * 1_000_000_000) >> 32) - util::mono_ns();
-    }
-}
-
 enum Reply {
     Give(oneshot::Sender<Answer>),
     Greeting,
@@ -163,8 +112,34 @@ impl Ask {
     }
 }
 
+#[derive(Default)]
+struct Seen(VecDeque<i64>);
+
+impl Seen {
+    fn is_new(&mut self, id: i64) -> Option<bool> {
+        let mut at = self.0.len();
+        if self.0.back().is_some_and(|last| *last >= id) {
+            match self.0.binary_search(&id) {
+                Ok(_) => return Some(false),
+                Err(place) => at = place,
+            }
+        }
+        if self.0.len() >= SEEN_KEPT {
+            if at == 0 {
+                return None;
+            }
+            self.0.pop_front();
+            at -= 1;
+        }
+        self.0.insert(at, id);
+        Some(true)
+    }
+}
+
 struct Lane {
     id: [u8; 8],
+    packets: Seen,
+    news: Seen,
     numbered: u32,
     last_id: i64,
     waiting: BTreeMap<i64, Ask>,
@@ -172,7 +147,12 @@ struct Lane {
     boxes: VecDeque<(i64, Vec<i64>)>,
     acks: Vec<i64>,
     checked: Vec<i64>,
+    question: i64,
+    questioned: f64,
     stream: Option<Rc<TcpStream>>,
+    wrap: Wrap,
+    unwrap: Unwrap,
+    hello: Rc<Vec<u8>>,
     out: BytesMut,
     inbuf: Vec<u8>,
     greeted: bool,
@@ -184,10 +164,12 @@ struct Lane {
     pinged: f64,
     resent: u32,
     moved: f64,
+    small: usize,
 }
 
 pub struct Setup {
     pub key: Rc<Key>,
+    pub net: Rc<Network>,
     pub dc: i32,
     pub hello: Rc<Vec<u8>>,
     pub greeting: Rc<Vec<u8>>,
@@ -240,7 +222,8 @@ impl Lane {
     }
 
     fn start_over(&mut self) {
-        self.id = util::random();
+        self.id = utils::random();
+        (self.packets, self.news) = Default::default();
         (self.numbered, self.last_id, self.resent) = (0, 0, 0);
         self.boxes.clear();
         self.acks.clear();
@@ -280,7 +263,9 @@ impl Lane {
 impl Session {
     pub fn start(setup: Setup, events: mpsc::UnboundedSender<Event>, ready: Rc<Notify>) -> Rc<Self> {
         let lane = Lane {
-            id: util::random(),
+            id: utils::random(),
+            packets: Seen::default(),
+            news: Seen::default(),
             numbered: 0,
             last_id: 0,
             waiting: BTreeMap::new(),
@@ -288,7 +273,12 @@ impl Session {
             boxes: VecDeque::new(),
             acks: Vec::new(),
             checked: Vec::new(),
+            question: 0,
+            questioned: 0.0,
             stream: None,
+            wrap: Wrap::usual(),
+            unwrap: Unwrap::usual(),
+            hello: setup.hello.clone(),
             out: BytesMut::new(),
             inbuf: Vec::new(),
             greeted: false,
@@ -300,6 +290,7 @@ impl Session {
             pinged: 0.0,
             resent: 0,
             moved: 0.0,
+            small: 0,
         };
         let me = Rc::new(Session {
             setup,
@@ -310,8 +301,8 @@ impl Session {
             stop: Notify::new(),
             closed: Cell::new(false),
             lost: RefCell::new(None),
-            busy_at: Cell::new(util::now()),
-            born: util::now(),
+            busy_at: Cell::new(utils::now()),
+            born: utils::now(),
         });
         tokio::task::spawn_local(me.clone().run());
         me
@@ -341,7 +332,7 @@ impl Session {
     }
 
     pub fn busy(&self) {
-        self.busy_at.set(util::now());
+        self.busy_at.set(utils::now());
     }
 
     pub fn ask(&self, body: Rc<Vec<u8>>, kind: Kind) -> oneshot::Receiver<Answer> {
@@ -354,20 +345,30 @@ impl Session {
 
     async fn run(self: Rc<Self>) {
         let (mut fails, mut lost_keys, mut floods) = (0usize, 0u32, 0i32);
-        let way = way::of(self.setup.key.id, false);
+        self.setup.net.settle(self.setup.dc).await;
+        if self.closed.get() {
+            return;
+        }
+        let way = way::of(self.setup.key.id, &self.setup.net);
         while !self.closed.get() {
-            let ways = way.addresses(self.setup.dc);
-            let address = &ways[fails % ways.len()];
-            let began = util::now();
-            let why = match within((0.5 + 0.5 * fails as f64).clamp(1.0, CONNECT_LIMIT), open_stream(address)).await {
-                Ok(stream) => match way.enter(&stream) {
+            way.rest().await;
+            let route = way.route();
+            let limit = if route.is_direct() { (2.0 + 0.5 * fails as f64).min(CONNECT_LIMIT) } else { (3.0 + fails as f64).min(PROXY_LIMIT) };
+            let began = utils::now();
+            let mut there = None;
+            let why = match route.net.connect(route.road, self.setup.dc, self.setup.bulk, limit).await {
+                Ok((line, target)) => match way.enter(&route) {
                     Ok(open) => {
-                        self.lane.borrow_mut().rtt = (util::now() - began).max(0.001);
-                        let stream = Rc::new(stream);
-                        self.begin(stream.clone(), fails);
+                        self.lane.borrow_mut().rtt = (utils::now() - began).max(0.001);
+                        let hello = hello_through(&self.setup.hello, route.net.entry(route.road));
+                        let stream = self.begin(line, hello, fails);
                         let why = self.serve(&stream, &open).await;
                         self.end();
-                        why
+                        let was_up = self.lane.borrow().greeted;
+                        let no_media = target.media && matches!(why, Failure::KeyLost(_));
+                        route.net.note(route.road, &target, was_up, no_media);
+                        there = Some(target.address);
+                        if no_media { Failure::down("this address does not know the login") } else { why }
                     }
                     Err(e) => e,
                 },
@@ -378,12 +379,13 @@ impl Session {
             if self.closed.get() {
                 break;
             }
-            crate::info!("[Telegram] connection to {}:{} ended: {why}", address.0, address.1);
+            let place = there.map_or_else(|| format!("data center {}", self.setup.dc), |(ip, port)| format!("{ip}:{port}"));
+            crate::info!("[Telegram] connection to {place} over {} ended: {why}", route.net.name(route.road));
             way.look_elsewhere(self.setup.dc);
             let rest = match &why {
                 Failure::KeyLost(text) => {
                     lost_keys += 1;
-                    if lost_keys >= if util::now() - self.born < YOUNG_KEY { YOUNG_LOST_KEYS } else { LOST_KEYS } {
+                    if lost_keys >= if utils::now() - self.born < YOUNG_KEY { YOUNG_LOST_KEYS } else { LOST_KEYS } {
                         *self.lost.borrow_mut() = Some(text.clone());
                         let _ = self.events.send(Event::KeyLost(self.setup.key.id, text.clone()));
                         break;
@@ -411,31 +413,35 @@ impl Session {
         waiting.into_iter().for_each(|a| a.answer(Err(Failure::down("the connection was closed"))));
     }
 
-    fn begin(&self, stream: Rc<TcpStream>, fails: usize) {
+    fn begin(&self, line: Line, hello: Rc<Vec<u8>>, fails: usize) -> Rc<TcpStream> {
+        let stream = Rc::new(line.stream);
         system::tune(&stream);
-        let now = util::now();
+        let now = utils::now();
         let mut lane = self.lane.borrow_mut();
-        lane.stream = Some(stream);
-        lane.out = BytesMut::from(&[0xef][..]);
+        lane.stream = Some(stream.clone());
+        (lane.wrap, lane.unwrap, lane.hello) = (line.wrap, line.unwrap, hello);
+        lane.out = BytesMut::from(&line.start[..]);
         lane.inbuf.clear();
         lane.greeted = false;
         lane.grace = GRACE * (1 + fails.min(3)) as f64;
         (lane.asked, lane.heard, lane.pinged) = (0.0, now, now);
-        lane.checked = lane.waiting.keys().copied().collect();
+        let ids: Vec<i64> = lane.waiting.keys().copied().collect();
         lane.waiting.values_mut().for_each(|a| a.old = true);
         let greeting = Ask { kind: Kind::Read, body: self.setup.greeting.clone(), reply: Reply::Greeting, sent: 0.0, old: false, tries: 0 };
         lane.queue.insert(0, greeting);
-        let ids = lane.checked.clone();
         drop(lane);
         self.send_queue();
         if !ids.is_empty() {
-            self.service(STATE_PLEASE, &ids);
+            self.question(ids);
         }
+        stream
     }
 
     fn end(&self) {
         let mut lane = self.lane.borrow_mut();
-        lane.stream = None;
+        if let Some(stream) = lane.stream.take() {
+            let _ = stream.set_zero_linger();
+        }
         lane.out.clear();
         lane.waiting.retain(|_, a| !matches!(a.reply, Reply::Greeting));
         lane.queue.retain(|a| !matches!(a.reply, Reply::Greeting));
@@ -456,7 +462,7 @@ impl Session {
                         Ok(0) => return Failure::down("closed by Telegram"),
                         Ok(n) => {
                             open.answered();
-                            if let Err(e) = self.on_data(&buf[..n]) {
+                            if let Err(e) = self.on_data(&mut buf[..n]) {
                                 return e;
                             }
                         }
@@ -494,13 +500,15 @@ impl Session {
     }
 
     fn look(&self) -> Option<Failure> {
-        let now = util::now();
+        let now = utils::now();
         let mut lane = self.lane.borrow_mut();
         let mut patience = lane.patience();
         if self.setup.bulk {
             patience = patience.max(BULK_PATIENCE);
-            if let Some(confirmed) = lane.stream.as_ref().and_then(|s| system::still_sending(s)) {
-                lane.moved = now;
+            if let Some((confirmed, left)) = lane.stream.as_ref().and_then(|s| system::still_sending(s)) {
+                if left + lane.out.len() > lane.small {
+                    lane.moved = now;
+                }
                 if lane.asked > 0.0 {
                     lane.asked = lane.asked.max(now - confirmed);
                 }
@@ -517,10 +525,15 @@ impl Session {
         let turn = |at: f64| ((at - self.setup.phase) / every).floor();
         let due = turn(now) > turn(lane.pinged) || !lane.acks.is_empty();
         let queued = !lane.queue.is_empty();
+        let quiet = now - lane.questioned > READ_AGAIN_AFTER;
+        let late: Vec<i64> = lane.waiting.iter().filter(|(_, a)| quiet && a.kind != Kind::Read && now - a.sent > READ_AGAIN_AFTER).map(|(i, _)| *i).collect();
         drop(lane);
         if queued {
             self.send_queue();
-        } else if due {
+        }
+        if !late.is_empty() {
+            self.question(late);
+        } else if due && !queued {
             self.ping();
         }
         None
@@ -532,10 +545,11 @@ impl Session {
             return;
         }
         let clock = self.setup.clock.borrow();
-        let now = util::now();
+        let now = utils::now();
         let mut msg_id = clock.message_id().max(lane.last_id + 4);
         let mut plain = vec![0; FIRST];
         let mut inside = Vec::new();
+        let hello = if lane.greeted { Rc::default() } else { lane.hello.clone() };
         for mut ask in std::mem::take(&mut lane.queue) {
             if ask.unwanted() {
                 continue;
@@ -543,16 +557,15 @@ impl Session {
             let seq = (lane.numbered + inside.len() as u32) * 2 + 1;
             plain.extend_from_slice(&msg_id.to_le_bytes());
             plain.extend_from_slice(&seq.to_le_bytes());
-            let hello: &[u8] = if lane.greeted { &[] } else { &self.setup.hello };
             plain.extend_from_slice(&((hello.len() + ask.body.len()) as u32).to_le_bytes());
-            plain.extend_from_slice(hello);
+            plain.extend_from_slice(&hello);
             plain.extend_from_slice(&ask.body);
             (ask.sent, ask.old) = (now, false);
             ask.tries += 1;
             lane.waiting.insert(msg_id, ask);
             inside.push(msg_id);
             msg_id += 4;
-            if plain.len() > BOX_BYTES {
+            if plain.len() > BOX_BYTES || inside.len() >= BOX_MOST {
                 self.seal(&mut lane, &clock, std::mem::replace(&mut plain, vec![0; FIRST]), std::mem::take(&mut inside), &[], now);
                 msg_id = lane.last_id + 4;
             }
@@ -562,17 +575,23 @@ impl Session {
         }
     }
 
-    fn service(&self, kind: u32, ids: &[i64]) {
+    fn question(&self, ids: Vec<i64>) {
+        let question = self.service(STATE_PLEASE, &ids);
+        let mut lane = self.lane.borrow_mut();
+        (lane.question, lane.questioned, lane.checked) = (question, utils::now(), ids);
+    }
+
+    fn service(&self, kind: u32, ids: &[i64]) -> i64 {
         let mut body = Vec::with_capacity(12 + ids.len() * 8);
         for n in [kind, VECTOR, ids.len() as u32] {
             body.extend_from_slice(&n.to_le_bytes());
         }
         ids.iter().for_each(|i| body.extend_from_slice(&i.to_le_bytes()));
-        self.send_service(&[body]);
+        self.send_service(&[body])
     }
 
     fn ping(&self) {
-        let now = util::now();
+        let now = utils::now();
         let greeted = self.lane.borrow().greeted;
         let mut clock = self.setup.clock.borrow_mut();
         clock.renew_salt();
@@ -581,22 +600,24 @@ impl Session {
         if salts {
             let mut body = SALTS_PLEASE.to_le_bytes().to_vec();
             body.extend_from_slice(&SALTS_WANTED.to_le_bytes());
-            return self.send_service(&[body]);
+            self.send_service(&[body]);
+            return;
         }
         self.send_service(&[]);
     }
 
-    fn send_service(&self, bodies: &[Vec<u8>]) {
+    fn send_service(&self, bodies: &[Vec<u8>]) -> i64 {
         let mut lane = self.lane.borrow_mut();
         let clock = self.setup.clock.borrow();
-        self.seal(&mut lane, &clock, vec![0; FIRST], Vec::new(), bodies, util::now());
+        self.seal(&mut lane, &clock, vec![0; FIRST], Vec::new(), bodies, utils::now())
     }
 
-    fn seal(&self, lane: &mut Lane, clock: &Clock, mut plain: Vec<u8>, inside: Vec<i64>, bodies: &[Vec<u8>], now: f64) {
-        let Some(stream) = lane.stream.clone() else { return };
+    fn seal(&self, lane: &mut Lane, clock: &Clock, mut plain: Vec<u8>, inside: Vec<i64>, bodies: &[Vec<u8>], now: f64) -> i64 {
+        let Some(stream) = lane.stream.clone() else { return 0 };
         lane.numbered += inside.len() as u32;
         let seq = lane.numbered * 2;
         let mut msg_id = inside.last().map_or_else(|| clock.message_id().max(lane.last_id + 4), |i| i + 4);
+        let first = msg_id;
         let mut count = inside.len() as u32;
         let mut ping = PING.to_le_bytes().to_vec();
         ping.extend_from_slice(&((now * 1e6) as i64).to_le_bytes());
@@ -618,7 +639,8 @@ impl Session {
             count += 1;
         }
         lane.last_id = msg_id;
-        if !inside.is_empty() {
+        let has_asks = !inside.is_empty();
+        if has_asks {
             lane.boxes.push_back((msg_id, inside));
             if lane.boxes.len() > BOXES_KEPT {
                 lane.boxes.pop_front();
@@ -634,7 +656,7 @@ impl Session {
         head[32..36].copy_from_slice(&CONTAINER.to_le_bytes());
         head[36..40].copy_from_slice(&count.to_le_bytes());
         let gap = (16 - (plain.len() - START + 12) % 16) % 16 + 12;
-        plain.extend_from_slice(&util::random::<32>()[..gap]);
+        plain.extend_from_slice(&utils::random::<32>()[..gap]);
         lane.pinged = now;
         if lane.asked == 0.0 {
             lane.asked = now;
@@ -642,52 +664,33 @@ impl Session {
         let msg_key = self.setup.key.encrypt(&mut plain[START..]);
         plain[START - 24..START - 16].copy_from_slice(&self.setup.key.id);
         plain[START - 16..START].copy_from_slice(&msg_key);
-        let words = (plain.len() - START + 24) / 4;
-        let from = if words < 127 { START - 25 } else { START - 28 };
-        if words < 127 {
-            plain[from] = words as u8;
-        } else {
-            plain[from..from + 4].copy_from_slice(&((words as u32) << 8 | 127).to_le_bytes());
-        }
-        let data = &plain[from..];
-        let done = if lane.out.is_empty() { stream.try_write(data).unwrap_or(0) } else { 0 };
+        let data = lane.wrap.wrap(&mut plain, ROOM);
+        lane.small = if has_asks { 0 } else { lane.small + data.len() };
+        let done = if lane.out.is_empty() { stream.try_write(&data).unwrap_or(0) } else { 0 };
         if done < data.len() {
             lane.out.extend_from_slice(&data[done..]);
             self.flush.notify_one();
         }
+        first
     }
 
-    fn on_data(&self, data: &[u8]) -> Result<(), Failure> {
-        let mut buf = {
+    fn on_data(&self, data: &mut [u8]) -> Result<(), Failure> {
+        let (mut buf, frame) = {
             let mut lane = self.lane.borrow_mut();
-            (lane.asked, lane.heard) = (0.0, util::now());
-            std::mem::take(&mut lane.inbuf)
+            (lane.asked, lane.heard) = (0.0, utils::now());
+            let mut buf = std::mem::take(&mut lane.inbuf);
+            lane.unwrap.take(data, &mut buf)?;
+            (buf, lane.unwrap.frame)
         };
-        buf.extend_from_slice(data);
         let mut from = 0;
-        while from < buf.len() {
-            let (mut size, mut start) = (buf[from] as usize, from + 1);
-            if size == 127 {
-                if buf.len() < from + 4 {
-                    break;
-                }
-                size = u32_at(&buf, from).unwrap_or(0) as usize >> 8;
-                start = from + 4;
-            }
-            let end = start + size * 4;
-            if end - start > BIGGEST_PACKET {
-                return Err(damaged());
-            }
-            if buf.len() < end {
-                break;
-            }
-            self.on_packet(&mut buf[start..end])?;
-            from = end;
+        while let Some((start, end, whole)) = next(frame, &buf[from..])? {
+            self.on_packet(&mut buf[from + start..from + end])?;
+            from += whole;
         }
         buf.drain(..from);
         let mut lane = self.lane.borrow_mut();
         lane.inbuf = buf;
-        let soon = lane.greeted && (util::now() - lane.pinged > TICK.as_secs_f64() || lane.acks.len() > ACKS_TOGETHER);
+        let soon = lane.greeted && (utils::now() - lane.pinged > TICK.as_secs_f64() || lane.acks.len() > ACKS_TOGETHER);
         if let Some(stream) = &lane.stream {
             system::confirm_soon(stream);
         }
@@ -711,18 +714,27 @@ impl Session {
                 _ => Failure::Down(text),
             });
         }
-        let data = self.setup.key.decrypt(packet).ok_or_else(damaged)?;
+        let size = 24 + (packet.len() - 24) / 16 * 16;
+        let data = self.setup.key.decrypt(&mut packet[..size]).ok_or_else(damaged)?;
         if data.get(8..16) != Some(&self.lane.borrow().id[..]) {
             return Err(damaged());
         }
         let (Some(msg_id), Some(seq), Some(size)) = (i64_at(data, 16), u32_at(data, 24), i32_at(data, 28)) else { return Err(damaged()) };
         let body = usize::try_from(size).ok().and_then(|n| data.get(32..32 + n)).ok_or_else(damaged)?;
-        self.on_message(msg_id, seq, body, 0)
+        if msg_id & 1 == 0 {
+            return Err(damaged());
+        }
+        let is_new = self.lane.borrow_mut().packets.is_new(msg_id);
+        if let Some(is_new) = is_new {
+            return self.on_message(msg_id, seq, body, if is_new { 0 } else { REPEATED });
+        }
+        self.lane.borrow_mut().start_over();
+        Err(Failure::down("a packet from long ago came again"))
     }
 
     fn on_message(&self, msg_id: i64, seq: u32, body: &[u8], depth: u8) -> Result<(), Failure> {
         let Some(kind) = u32_at(body, 0) else { return Ok(()) };
-        if depth > 4 {
+        if depth % REPEATED > DEEPEST {
             return Err(damaged());
         }
         if kind == GZIP {
@@ -740,6 +752,9 @@ impl Session {
         }
         if seq & 1 == 1 {
             self.lane.borrow_mut().acks.push(msg_id);
+        }
+        if depth >= REPEATED {
+            return Ok(());
         }
         let number = |at: usize| i64_at(body, at).ok_or_else(damaged);
         match kind {
@@ -769,15 +784,24 @@ impl Session {
                 self.setup.clock.borrow_mut().use_salt(number(20)?);
                 self.forgotten(first);
             }
-            STATE => self.on_state(bytes_at(body, 12).ok_or_else(damaged)?)?,
+            STATE => {
+                if number(4)? == self.lane.borrow().question {
+                    self.on_state(bytes_at(body, 12).ok_or_else(damaged)?)?;
+                }
+            }
             SALTS => {
                 if let Ok(tl::enums::FutureSalts::Salts(found)) = tl::enums::FutureSalts::from_bytes(body) {
                     self.setup.clock.borrow_mut().learn_salts(&found);
                 }
             }
-            DETAILS | NEW_DETAILS => self.service(RESEND_PLEASE, &[number(if kind == DETAILS { 12 } else { 4 })?]),
+            DETAILS | NEW_DETAILS => {
+                self.service(RESEND_PLEASE, &[number(if kind == DETAILS { 12 } else { 4 })?]);
+            }
             ACKS => {}
             _ => {
+                if self.lane.borrow_mut().news.is_new(msg_id) != Some(true) {
+                    return Ok(());
+                }
                 self.busy();
                 let _ = self.events.send(Event::Updates(self.setup.index, body.to_vec()));
             }
@@ -786,7 +810,7 @@ impl Session {
     }
 
     fn on_pong(&self, msg_id: i64, sent: i64) {
-        let took = (util::now() - sent as f64 / 1e6).max(0.0);
+        let took = (utils::now() - sent as f64 / 1e6).max(0.0);
         let mut lane = self.lane.borrow_mut();
         lane.jitter += ((took - lane.rtt).abs() - lane.jitter) * 0.2;
         lane.rtt += (took - lane.rtt) * if lane.greeted { 0.2 } else { 1.0 };
@@ -856,7 +880,7 @@ impl Session {
         };
         let mut lane = self.lane.borrow_mut();
         let Some(ask) = lane.waiting.remove(&msg_id) else { return Ok(()) };
-        (lane.resent, lane.moved) = (0, util::now());
+        (lane.resent, lane.moved) = (0, utils::now());
         let mut refusal = None;
         if u32_at(data, 0) == Some(RPC_ERROR) {
             let code = i32_at(data, 4).ok_or_else(damaged)?;

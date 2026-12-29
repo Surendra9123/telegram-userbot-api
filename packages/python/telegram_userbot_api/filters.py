@@ -12,6 +12,7 @@ from typing import Any, Awaitable, Callable, Coroutine, Iterable, List, Optional
 
 Aside = Optional[Callable[..., Awaitable[Any]]]
 Who = Union[int, str]
+WORDS = ("text", "caption", "data", "query", "invoice_payload")
 OTHER_NAMES = {"from_user": "from"}
 FLAGS = {"i": re.I, "m": re.M, "s": re.S, "x": re.X, "a": re.A}
 
@@ -44,6 +45,8 @@ def many(given: Any) -> list:
 
 
 def found_at(data: Any, path: str) -> Any:
+    if path.partition(".")[0] == "chat" and isinstance(data, dict) and not data.get("chat"):
+        data = data.get("message")
     for name in path.split("."):
         name = OTHER_NAMES.get(name, name)
         data = (data.get(name) or (data.get("user") if name == "from" else data.get(name))) if isinstance(data, dict) else None
@@ -52,7 +55,7 @@ def found_at(data: Any, path: str) -> Any:
 
 def words_of(update: Any) -> str:
     data = update.to_dict()
-    return data.get("text") or data.get("caption") or ""
+    return next((data[name] for name in WORDS if data.get(name)), "")
 
 
 class Filter:

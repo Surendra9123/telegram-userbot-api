@@ -15,6 +15,7 @@ dist/
 packages/python/telegram_userbot_api/types.py
 packages/python/telegram_userbot_api/handlers.py
 packages/python/telegram_userbot_api/methods.py
+packages/python/telegram_userbot_api/compat/tables/raw.txt
 packages/javascript/tables.js
 packages/javascript/index.d.ts
 examples/**/my_account/

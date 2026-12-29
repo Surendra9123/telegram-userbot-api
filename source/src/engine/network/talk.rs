@@ -1,0 +1,73 @@
+// Telegram Userbot API, https://github.com/Surendra9123/telegram-userbot-api
+// Copyright (c) 2026 Surendra9123
+// Licensed under the MIT License, see the file LICENSE
+// SPDX-License-Identifier: MIT
+
+use super::framing::{next, ROOM};
+use super::{Line, Network};
+use crate::engine::clock::first_id;
+use crate::engine::{i32_at, u32_at, within, Failure};
+use crate::utils;
+use std::rc::Rc;
+use grammers_tl_types as tl;
+use tl::{Deserializable, Serializable};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+const LONGEST: usize = 65_536;
+const HEAD: usize = 20;
+pub const PROBE_LIMIT: f64 = 5.0;
+
+pub struct Talk {
+    line: Line,
+    got: Vec<u8>,
+}
+
+impl Talk {
+    pub async fn open(net: &Rc<Network>, road: usize, dc: i32) -> Result<Self, Failure> {
+        let (line, _) = net.connect(road, dc, false, PROBE_LIMIT).await?;
+        Ok(Talk { line, got: Vec::new() })
+    }
+
+    async fn packet(&mut self) -> Result<Vec<u8>, Failure> {
+        let mut data = vec![0; 4096];
+        loop {
+            if let Some((start, end, whole)) = next(self.line.unwrap.frame, &self.got)? {
+                let packet = self.got[start..end].to_vec();
+                self.got.drain(..whole);
+                return Ok(packet);
+            }
+            let n = self.line.stream.read(&mut data).await.map_err(|e| Failure::down(e.to_string()))?;
+            if n == 0 || self.got.len() > LONGEST {
+                return Err(Failure::down("the connection was closed"));
+            }
+            self.line.unwrap.take(&mut data[..n], &mut self.got)?;
+        }
+    }
+
+    pub async fn ask<T: Deserializable>(&mut self, query: &impl Serializable) -> Result<T, Failure> {
+        let body = query.to_bytes();
+        let mut packet = [&[0; ROOM + 8][..], &first_id().to_le_bytes(), &(body.len() as u32).to_le_bytes(), &body].concat();
+        let mut out = std::mem::take(&mut self.line.start);
+        out.extend_from_slice(&self.line.wrap.wrap(&mut packet, ROOM));
+        self.line.stream.write_all(&out).await.map_err(|e| Failure::down(e.to_string()))?;
+        let answer = self.packet().await?;
+        if answer.len() < HEAD + 4 {
+            let code = i32_at(&answer, 0).unwrap_or(0);
+            let text = format!("Telegram refused the connection with code {code}");
+            return Err(if code == -429 { Failure::TooMany(text) } else { Failure::Down(text) });
+        }
+        let size = u32_at(&answer, 16).unwrap_or(0) as usize;
+        let body = answer.get(HEAD..HEAD + size).ok_or_else(|| Failure::down("damaged packet"))?;
+        T::from_bytes(body).map_err(|e| Failure::down(format!("unreadable login answer ({e})")))
+    }
+}
+
+pub async fn probe(net: &Rc<Network>, road: usize, dc: i32) -> Result<f64, Failure> {
+    let began = utils::now();
+    let nonce = utils::random();
+    let check = async {
+        let tl::enums::ResPq::Pq(offer) = Talk::open(net, road, dc).await?.ask(&tl::functions::ReqPqMulti { nonce }).await?;
+        if offer.nonce == nonce { Ok(utils::now() - began) } else { Err(Failure::down("the answer belongs to another login")) }
+    };
+    within(PROBE_LIMIT, check).await
+}

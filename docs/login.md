@@ -1,12 +1,12 @@
 ---
 title: Log in
-description: Log an account in with phone number, QR code or an existing session
+description: Log an account in with phone number, QR code, an existing session or the token of a bot
 nav_order: 3
 ---
 
 # Log in
 
-The easy way asks for phone number, code and password. The program must be running:
+The easy way asks for phone number, code and password, or for the token of a bot. The program must be running:
 
 ```bash
 bash login
@@ -33,8 +33,11 @@ curl -s localhost:8090/login -d login=Xy… -d code=12345
 
 ## Other ways to begin
 
+* `bot_token=…` logs in a [bot](bots.md), the answer is `ready` at once
 * `qr=true` instead of a phone number
 * `session=…` with a session string from Pyrogram, Kurigram or Telethon. The program the session came from should no longer use it.
+
+With any of them: `proxy=…` and `transport=…` for this account only, see [Proxies](proxies.md), and `test_mode=true` for Telegram's test servers.
 
 A login that is not finished expires after 10 minutes. An account that logs in again keeps its token and its waiting updates, and gets what it missed. No restart is needed.
 

@@ -117,6 +117,7 @@ run_tests() {
     "$py" "$source/raw_docs.py" examples | ./userbot_api examples
     "$py" check_text.py ./userbot_api text_cases.json
     "$py" check_password.py ./userbot_api
+    "$py" check_proxy.py ./userbot_api
     ./userbot_api pack < packed.json
     ./userbot_api crypt
     "$py" "$source/../packages/build.py" check

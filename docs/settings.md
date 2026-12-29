@@ -15,6 +15,8 @@ The third column is the usual value if `PUBLIC=yes`. 0 means no limit, except wh
 | `LISTEN` | 127.0.0.1 | 127.0.0.1 | address to listen on, `0.0.0.0` or `::` for all. Others than this server's own need `PUBLIC=yes` |
 | `PORT` | 8090 | 8090 | port to listen on |
 | `CONNECTIONS` | 2 | 1 | connections to Telegram per account, 1 to 10 |
+| `PROXY` | | | [proxies](proxies.md) to Telegram, separated by spaces |
+| `TRANSPORT` | abridged | abridged | [how packets are packed](proxies.md#transports) |
 | `PUBLIC` | no | | strangers use this server, see [Open it to others](public.md) |
 | `LOCAL_FILES` | yes | no | accounts may send files of this server with `file:///path` |
 | `LOCAL_ADDRESSES` | yes | no | webhooks and links may point to this server and its private network |

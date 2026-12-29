@@ -4,11 +4,16 @@
 // SPDX-License-Identifier: MIT
 
 use super::push;
-use crate::accounts::peers::{chat_id_of, CHANNEL_BASE};
 use crate::accounts::Account;
-use crate::methods::text::from_telegram;
-use crate::methods::{describe, edit};
-use crate::util;
+use crate::accounts::peers::{chat_id_of, CHANNEL_BASE};
+use crate::methods::bots::business;
+use crate::methods::bots::commands::text_in;
+use crate::methods::chats::{info, invites, members};
+use crate::methods::messages::manage;
+use crate::methods::money::{gifts, stars};
+use crate::shapes::{self, crypto, poll, query, story};
+use crate::text::from_telegram;
+use crate::utils;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
@@ -18,7 +23,7 @@ const REMEMBERED: usize = 5000;
 const MOST_IN_ALBUM: usize = 10;
 const ALBUM_WAIT: f64 = 0.25;
 
-const KINDS: [(&str, &str); 32] = [
+const KINDS: [(&str, &str); 77] = [
     ("updateDeleteMessages", "deleted_messages"),
     ("updateDeleteChannelMessages", "deleted_messages"),
     ("updateMessageReactions", "message_reaction_count"),
@@ -51,6 +56,51 @@ const KINDS: [(&str, &str); 32] = [
     ("updateChannelMessageForwards", "message_views"),
     ("updateNewAuthorization", "new_login"),
     ("updatePeerBlocked", "user_blocked"),
+    ("updateBotCallbackQuery", "callback_query"),
+    ("updateInlineBotCallbackQuery", "callback_query"),
+    ("updateBotInlineQuery", "inline_query"),
+    ("updateBotInlineSend", "chosen_inline_result"),
+    ("updateBotPrecheckoutQuery", "pre_checkout_query"),
+    ("updateBotShippingQuery", "shipping_query"),
+    ("updateBotPurchasedPaidMedia", "purchased_paid_media"),
+    ("updateChatParticipant", "my_chat_member"),
+    ("updateChatParticipant", "chat_member"),
+    ("updateChannelParticipant", "my_chat_member"),
+    ("updateChannelParticipant", "chat_member"),
+    ("updateBotStopped", "my_chat_member"),
+    ("updateBotChatInviteRequester", "chat_join_request"),
+    ("updateBotMessageReaction", "message_reaction"),
+    ("updateBotMessageReactions", "message_reaction_count"),
+    ("updateBotWidgetQuery", "widget_query"),
+    ("updateInlineBotWidgetQuery", "widget_query"),
+    ("updateBotWidgetCopyQuery", "shared_widget_query"),
+    ("updateUserTyping", "stopped_message_generation"),
+    ("updateBotProfileWidgetQuery", "widget_query"),
+    ("updateBotBusinessConnect", "business_connection"),
+    ("updateBotNewBusinessMessage", "business_message"),
+    ("updateBotEditBusinessMessage", "edited_business_message"),
+    ("updateBotDeleteBusinessMessage", "deleted_business_messages"),
+    ("updateBusinessBotCallbackQuery", "callback_query"),
+    ("updateEphemeralBotCallbackQuery", "callback_query"),
+    ("updateNewEphemeralMessage", "message"),
+    ("updateEditEphemeralMessage", "edited_message"),
+    ("updateDeleteEphemeralMessages", "deleted_messages"),
+    ("updateBotGuestChatQuery", "guest_message"),
+    ("updateManagedBot", "managed_bot"),
+    ("updateBotStarsSubscription", "subscription"),
+    ("updateBotChatBoost", "chat_boost"),
+    ("updateBotChatBoost", "removed_chat_boost"),
+    ("updateStarsBalance", "star_balance"),
+    ("updateStarGiftAuctionState", "gift_auction"),
+    ("updateStarGiftAuctionUserState", "gift_auction"),
+    ("updateStarGiftCraftFail", "gift_craft_failed"),
+    ("updateNewScheduledMessage", "scheduled_message"),
+    ("updateDeleteScheduledMessages", "deleted_scheduled_messages"),
+    ("updateWalletState", "wallet"),
+    ("updateSentWalletTransaction", "wallet"),
+    ("updateWalletGaslessInfo", "wallet"),
+    ("updateWalletTonConnectSession", "wallet"),
+    ("updateWalletTonConnectPendingDisconnect", "wallet"),
 ];
 
 const REASONS: [(&str, &str); 4] = [("Missed", "missed"), ("Disconnect", "disconnected"), ("Hangup", "hung_up"), ("Busy", "busy")];
@@ -66,6 +116,7 @@ pub struct Phone {
 pub struct Memory {
     reactions: HashMap<(i64, i64), Vec<(i64, i64)>>,
     asked: HashMap<i64, Vec<i64>>,
+    pub asked_by: HashMap<i64, i64>,
     pub phones: HashMap<i64, Phone>,
     pub is_up: bool,
     albums: HashMap<(i64, String), (f64, Vec<Value>)>,
@@ -87,7 +138,7 @@ fn place(update: &Value) -> i64 {
 }
 
 fn now() -> i64 {
-    util::wall() as i64
+    utils::wall() as i64
 }
 
 fn copy(out: &mut Value, name: &str, value: &Value) {
@@ -96,7 +147,153 @@ fn copy(out: &mut Value, name: &str, value: &Value) {
     }
 }
 
+fn participant(me: &Account, kind: &str, update: &Value) -> Option<Value> {
+    let peers = me.peers.borrow();
+    let user = update["user_id"].as_i64()?;
+    let chat = update["channel_id"].as_i64().map(|id| -CHANNEL_BASE - id).or(update["chat_id"].as_i64().map(|id| -id)).unwrap_or(user);
+    if (kind == "my_chat_member") != (user == me.id || chat > 0) {
+        return None;
+    }
+    let standing = |about: &Value| members::member(about, &peers, chat).unwrap_or_else(|| json!({ "user": peers.user(user), "status": "left" }));
+    let mut out = json!({ "chat": peers.chat(chat), "from": peers.user(update["actor_id"].as_i64().unwrap_or(user)), "date": update["date"] });
+    if chat > 0 {
+        let one = |stopped: bool| if stopped { json!({ "user": peers.user(me.id), "status": "kicked", "until_date": 0 }) } else { json!({ "user": peers.user(me.id), "status": "member" }) };
+        let stopped = update["stopped"] == true;
+        (out["old_chat_member"], out["new_chat_member"]) = (one(!stopped), one(stopped));
+        return Some(out);
+    }
+    (out["old_chat_member"], out["new_chat_member"]) = (standing(&update["prev_participant"]), standing(&update["new_participant"]));
+    match update["invite"]["_"].as_str() {
+        Some("chatInviteExported") => out["invite_link"] = invites::shown(&update["invite"], &peers),
+        Some(_) => out["via_join_request"] = true.into(),
+        None => {}
+    }
+    if update["via_chatlist"] == true {
+        out["via_chat_folder_invite_link"] = true.into();
+    }
+    Some(out)
+}
+
+fn of_bots(me: &Account, kind: &str, name: &str, update: &Value) -> Option<Vec<Value>> {
+    let from = || me.peers.borrow().user(update["user_id"].as_i64().unwrap_or(0));
+    let found = match kind {
+        "message" | "edited_message" => return Some(me.ephemeral(&update["message"]).into_iter().collect()),
+        "business_message" | "edited_business_message" => return Some(me.of_business(update).into_iter().collect()),
+        "scheduled_message" => return Some(me.scheduled(&update["message"]).into_iter().collect()),
+        "business_connection" => business::shown(me, &update["connection"]),
+        "deleted_business_messages" => json!({ "business_connection_id": update["connection_id"], "chat": me.peers.borrow().chat(place(update)), "message_ids": update["messages"] }),
+        "deleted_messages" if name == "updateDeleteEphemeralMessages" => json!({ "chat": me.peers.borrow().chat(place(update)), "message_ids": [], "ephemeral_message_ids": update["ids"] }),
+        "deleted_scheduled_messages" => {
+            let mut out = json!({ "chat": me.peers.borrow().chat(place(update)), "message_ids": update["messages"] });
+            copy(&mut out, "sent_message_ids", &update["sent_messages"]);
+            out
+        }
+        "guest_message" => {
+            let about = json!({ "message": update["message"], "reply_to_message": update["reference_messages"][0] });
+            let Some(mut out) = me.of_business(&about) else { return Some(Vec::new()) };
+            out["guest_query_id"] = update["query_id"].to_string().into();
+            out
+        }
+        "managed_bot" => json!({ "user": from(), "bot": me.peers.borrow().user(update["bot_id"].as_i64().unwrap_or(0)) }),
+        "subscription" => {
+            let state = if update["canceled"] == true { "canceled" } else if update["payment_failed"] == true { "failed" } else { "active" };
+            json!({ "user": from(), "invoice_payload": text_in(&update["payload"]), "state": state })
+        }
+        "chat_boost" | "removed_chat_boost" => {
+            let about = &update["boost"];
+            if (kind == "removed_chat_boost") != (about["expires"].as_i64().unwrap_or(0) == 0) {
+                return Some(Vec::new());
+            }
+            let mut boost = info::boost(me, about);
+            let mut out = json!({ "chat": me.peers.borrow().chat(place(update)) });
+            match kind {
+                "chat_boost" => out["boost"] = boost,
+                _ => (out["boost_id"], out["remove_date"], out["source"]) = (boost["boost_id"].take(), boost["add_date"].take(), boost["source"].take()),
+            }
+            out
+        }
+        "star_balance" => stars::balance(update),
+        "gift_auction" => {
+            let me = me.itself()?;
+            let mut out = json!({ "gift_id": update["gift_id"].to_string() });
+            match name {
+                "updateStarGiftAuctionState" => out["state"] = gifts::auction_state(&me, &update["state"]),
+                _ => out["my_bid"] = gifts::auction_bid(&me, &update["user_state"]),
+            }
+            out
+        }
+        "gift_craft_failed" => json!({ "date": now() }),
+        "callback_query" => {
+            let mut out = query::pressed(update, from());
+            let message = match name {
+                "updateBotCallbackQuery" => Some(me.inbox.borrow().recent.whole(place(update), update["msg_id"].as_i64().unwrap_or(0), &me.peers.borrow())),
+                "updateBusinessBotCallbackQuery" => me.of_business(update),
+                "updateEphemeralBotCallbackQuery" => me.ephemeral(&update["message"]),
+                _ => None,
+            };
+            if let Some(message) = message {
+                out["message"] = message;
+            }
+            let asked = &mut me.inbox.borrow_mut().memory.asked_by;
+            if asked.len() >= REMEMBERED {
+                asked.clear();
+            }
+            if let (Some(query), Some(user)) = (update["query_id"].as_i64(), update["user_id"].as_i64()) {
+                asked.insert(query, user);
+            }
+            out
+        }
+        "inline_query" | "chosen_inline_result" => query::asked(update, from()),
+        "pre_checkout_query" => query::checkout(update, from()),
+        "shipping_query" => query::shipping(update, from()),
+        "purchased_paid_media" => json!({ "from": from(), "paid_media_payload": update["payload"] }),
+        "my_chat_member" | "chat_member" => return Some(participant(me, kind, update).into_iter().collect()),
+        "widget_query" | "shared_widget_query" => query::widget_query(update, from(), (name == "updateBotWidgetQuery").then(|| me.peers.borrow().chat(place(update)))),
+        "wallet" => crypto::changed(name, update, &me.peers.borrow()),
+        "stopped_message_generation" if update["action"]["_"] == "sendMessageStopDraftAction" => {
+            let mut out = json!({ "chat": me.peers.borrow().chat(place(update)), "draft_id": update["action"]["random_id"] });
+            copy(&mut out, "message_thread_id", &update["top_msg_id"]);
+            out
+        }
+        "stopped_message_generation" => return Some(Vec::new()),
+        "chat_join_request" if name == "updateBotChatInviteRequester" => {
+            let peers = me.peers.borrow();
+            let mut out = json!({ "chat": peers.chat(place_in(update)), "from": from(), "user_chat_id": update["user_id"], "date": update["date"] });
+            if update["about"].as_str().is_some_and(|a| !a.is_empty()) {
+                out["bio"] = update["about"].clone();
+            }
+            if update["invite"]["_"] == "chatInviteExported" {
+                out["invite_link"] = invites::shown(&update["invite"], &peers);
+            }
+            if let Some(id) = update["query_id"].as_i64() {
+                out["query_id"] = id.to_string().into();
+            }
+            out
+        }
+        "message_reaction" if name == "updateBotMessageReaction" => {
+            let peers = me.peers.borrow();
+            let all = |name: &str| update[name].as_array().into_iter().flatten().map(shapes::reaction).collect::<Value>();
+            let mut out = json!({ "chat": peers.chat(place(update)), "message_id": update["msg_id"], "date": update["date"], "old_reaction": all("old_reactions"), "new_reaction": all("new_reactions") });
+            shapes::who(&mut out, chat_id_of(&update["actor"]).unwrap_or(0), &peers, ["user", "actor_chat"]);
+            out
+        }
+        "message_reaction_count" if name == "updateBotMessageReactions" => {
+            let reactions = shapes::reactions(&json!({ "results": update["reactions"] }));
+            json!({ "chat": me.peers.borrow().chat(place(update)), "message_id": update["msg_id"], "date": update["date"], "reactions": reactions })
+        }
+        _ => return None,
+    };
+    Some(vec![found])
+}
+
+fn place_in(update: &Value) -> i64 {
+    chat_id_of(&update["peer"]).unwrap_or(0)
+}
+
 fn shaped(me: &Account, kind: &str, name: &str, update: &Value, state: &Value) -> Vec<Value> {
+    if let Some(found) = of_bots(me, kind, name, update) {
+        return found;
+    }
     let chat = || me.peers.borrow().chat(place(update));
     let mut out = match kind {
         "deleted_messages" => {
@@ -106,15 +303,15 @@ fn shaped(me: &Account, kind: &str, name: &str, update: &Value, state: &Value) -
             }
             out
         }
-        "message_reaction_count" => json!({ "chat": chat(), "message_id": update["msg_id"], "date": now(), "reactions": describe::reactions(&update["reactions"]) }),
+        "message_reaction_count" => json!({ "chat": chat(), "message_id": update["msg_id"], "date": now(), "reactions": shapes::reactions(&update["reactions"]) }),
         "message_reaction" => return reactions(me, update),
         "poll" => {
             let whole = me.inbox.borrow_mut().recent.poll(update);
-            describe::poll(&whole, &me.peers.borrow())
+            poll::poll(&whole, &me.peers.borrow())
         }
         "user_status" => {
             let mut out = json!({ "user": me.peers.borrow().user(place(update)) });
-            describe::status(&mut out, &update["status"]);
+            shapes::status(&mut out, &update["status"]);
             out
         }
         "chat_action" => action(me, update),
@@ -130,7 +327,7 @@ fn shaped(me: &Account, kind: &str, name: &str, update: &Value, state: &Value) -
             copy(&mut out, "status", &standing(state));
             out
         }
-        "story" => describe::story(&update["story"], place(update), &me.peers.borrow(), &mut me.inbox.borrow_mut().recent),
+        "story" => story::story(&update["story"], place(update), &me.peers.borrow(), &mut me.inbox.borrow_mut().recent),
         "user_updated" => user(me, name, update),
         "pinned_messages" => json!({ "chat": chat(), "message_ids": update["messages"], "is_pinned": update["pinned"] == true }),
         "draft_message" => {
@@ -160,7 +357,7 @@ fn shaped(me: &Account, kind: &str, name: &str, update: &Value, state: &Value) -
         _ => {
             let id = chat_id_of(&update["peer_id"]).unwrap_or(0);
             let mut out = json!({ "is_blocked": update["blocked"] == true, "is_blocked_for_stories": update["blocked_my_stories_from"] == true });
-            describe::who(&mut out, id, &me.peers.borrow(), ["user", "chat"]);
+            shapes::who(&mut out, id, &me.peers.borrow(), ["user", "chat"]);
             out
         }
     };
@@ -174,8 +371,8 @@ fn action(me: &Account, update: &Value) -> Value {
     let from = chat_id_of(&update["from_id"]).or(update["user_id"].as_i64()).unwrap_or(0);
     let peers = me.peers.borrow();
     let mut out = json!({ "chat": peers.chat(place(update)) });
-    describe::who(&mut out, from, &peers, ["from", "sender_chat"]);
-    out["action"] = edit::action_name(update["action"]["_"].as_str().unwrap_or("")).into();
+    shapes::who(&mut out, from, &peers, ["from", "sender_chat"]);
+    out["action"] = manage::action_name(update["action"]["_"].as_str().unwrap_or("")).into();
     copy(&mut out, "progress", &update["action"]["progress"]);
     copy(&mut out, "message_thread_id", &update["top_msg_id"]);
     out
@@ -200,13 +397,13 @@ fn reactions(me: &Account, update: &Value) -> Vec<Value> {
         if before.contains(&(who, date)) || date < newest {
             continue;
         }
-        let reaction = describe::reaction(&one["reaction"]);
+        let reaction = shapes::reaction(&one["reaction"]);
         if let Some((_, body)) = out.iter_mut().find(|o| o.0 == who) {
             body["new_reaction"].as_array_mut().into_iter().for_each(|all| all.push(reaction.clone()));
             continue;
         }
         let mut body = json!({ "chat": peers.chat(chat), "message_id": update["msg_id"] });
-        describe::who(&mut body, who, &peers, ["user", "actor_chat"]);
+        shapes::who(&mut body, who, &peers, ["user", "actor_chat"]);
         body["date"] = date.into();
         body["old_reaction"] = json!([]);
         body["new_reaction"] = json!([reaction]);
@@ -313,7 +510,7 @@ pub fn collect(me: &Account, body: &Value) {
     let key = (body["chat"]["id"].as_i64().unwrap_or(0), group.to_string());
     let mut inbox = me.inbox.borrow_mut();
     let entry = inbox.memory.albums.entry(key).or_default();
-    entry.0 = if entry.1.len() + 1 >= MOST_IN_ALBUM { 0.0 } else { util::now() + ALBUM_WAIT };
+    entry.0 = if entry.1.len() + 1 >= MOST_IN_ALBUM { 0.0 } else { utils::now() + ALBUM_WAIT };
     entry.1.push(body.clone());
     inbox.news.notify_one();
 }

@@ -9,7 +9,7 @@ nav_order: 1.1
 The package brings the finished program along. There is nothing to compile, no server to start and nothing else to install. It works on Linux, Windows and macOS with Python 3.9 or newer.
 
 ```bash
-pip install telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.2.1
+pip install telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.3.0
 ```
 
 ## The first program
@@ -175,8 +175,11 @@ An error in a handler is printed and the program goes on. After an outage it con
 | Setting | Usual value | |
 |---|---|---|
 | `api_id`, `api_hash` | asked for at the first start | also from the environment as `API_ID` and `API_HASH` |
+| `bot_token` | | logs in a [bot](bots.md) |
 | `phone_number`, `password` | asked for | for a login without questions, only the code is still needed |
 | `session_string` | | go on with a session of Pyrogram, Kurigram or Telethon. Stop the old program first |
+| `proxy`, `transport` | those in the settings | one [proxy](proxies.md) or several |
+| `test_mode` | `False` | log in on Telegram's test servers |
 | `parse_mode` | plain text | `"HTML"` or `"MarkdownV2"` |
 | `skip_updates` | `False` | leave out what arrived while the program was not running |
 | `sleep_threshold` | `60` | the longest break in seconds that is waited for by itself |

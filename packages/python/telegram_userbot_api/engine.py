@@ -22,8 +22,8 @@ from typing import Any, Callable, Dict, List, Optional
 
 from .methods import FILES, LISTS
 from .objects import Object
+from .program import ApiError, FloodWait, program_path, quiet_start
 
-HERE = Path(__file__).resolve().parent
 PATHS = FILES | {"media"}
 USUAL_NAMES = {"photo": "photo.jpg", "video": "video.mp4", "audio": "audio.mp3", "voice": "voice.ogg", "animation": "animation.mp4", "video_note": "video.mp4", "sticker": "sticker.webp", "thumbnail": "photo.jpg", "cover": "photo.jpg"}
 LAST_WORDS = 20
@@ -31,32 +31,10 @@ LAST_UPDATES = 500
 log = logging.getLogger("telegram_userbot_api")
 
 
-class ApiError(Exception):
-    def __init__(self, description: str, code: int = 0, retry_after: Optional[int] = None):
-        super().__init__(description)
-        self.description, self.code, self.retry_after = description, code, retry_after
-
-
-class FloodWait(ApiError):
-    pass
-
-
 def error_of(answer: Dict[str, Any]) -> ApiError:
     wait = answer.get("parameters", {}).get("retry_after")
     kind = FloodWait if wait else ApiError
     return kind(answer["description"], answer.get("error_code", 0), wait)
-
-
-def program_path() -> str:
-    name = "userbot_api.exe" if os.name == "nt" else "userbot_api"
-    path = os.environ.get("USERBOT_API_PROGRAM") or HERE / "bin" / name
-    if not os.path.isfile(path):
-        raise ApiError(f"the program is missing, there should be {path}. Install the package again: pip install --force-reinstall telegram-userbot-api")
-    return str(path)
-
-
-def quiet_start() -> Dict[str, Any]:
-    return {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
 
 
 class Params:

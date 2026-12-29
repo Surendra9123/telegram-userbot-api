@@ -62,13 +62,16 @@ pub struct Found {
     pub act: Vec<Rc<Handler>>,
 }
 
+const WORDS: [&str; 5] = ["text", "caption", "data", "query", "invoice_payload"];
+
 fn path(value: &Value) -> Result<Path, ApiError> {
     let text = value.as_str().ok_or_else(|| ApiError::bad("a filter needs the name of a field"))?;
     Ok(text.split('.').map(Into::into).collect())
 }
 
 fn at<'a>(body: &'a Value, path: &[Box<str>]) -> Option<&'a Value> {
-    path.iter().try_fold(body, |at, name| match &**name {
+    let is_inside = body["chat"].is_null() && path.first().is_some_and(|name| &**name == "chat");
+    path.iter().try_fold(if is_inside { &body["message"] } else { body }, |at, name| match &**name {
         "from" | "from_user" => at.get("from").or_else(|| at.get("user")),
         name => at.get(name),
     })
@@ -83,7 +86,7 @@ fn texts(value: Option<&Value>) -> impl Iterator<Item = &str> {
 }
 
 fn words(body: &Value) -> &str {
-    ["text", "caption"].iter().find_map(|name| body[*name].as_str()).unwrap_or("")
+    WORDS.iter().find_map(|name| body[*name].as_str()).unwrap_or("")
 }
 
 fn is_space(c: char) -> bool {

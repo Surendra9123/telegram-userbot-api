@@ -3,24 +3,28 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
+pub mod limits;
+pub mod network;
 pub mod password;
 pub mod peers;
 pub mod signin;
 
+use crate::accounts::limits::{Meter, Rate};
 use crate::config::{Config, Limit};
-use crate::engine::crypt::Key;
-use crate::engine::pool::{Plan, Pool};
+use crate::engine::{beside, Failure, TEST};
+use crate::engine::crypto::Key;
+use crate::engine::network::{book, Network};
+use crate::engine::pool::{hello, Plan, Pool};
 use crate::engine::session::{Event, Kind as Way};
-use crate::engine::Failure;
-use crate::files::Files;
-use crate::limits::{Meter, Rate};
+use crate::files::{self, Files};
+use crate::methods::bots::business::{self, Link};
 use crate::schema::encode::{Book, Side, Trouble};
 use crate::schema::{Def, Kind, Schema};
-use crate::store::{Change, Saved, Store, Vault};
-use crate::methods::message::{convert, scheduled};
+use crate::shapes::message::{convert, ephemeral, of_business, scheduled};
+use crate::storage::{Change, Saved, Store, Vault};
 use crate::updates::{self, Inbox, Ticket};
-use crate::util;
-use crate::web::Trust;
+use crate::utils::web::Trust;
+use crate::utils;
 use peers::Peers;
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
@@ -42,10 +46,12 @@ pub struct App {
     pub settings: RefCell<Rc<Config>>,
     pub schema: Schema,
     pub vault: Vault,
-    pub hello: Rc<Vec<u8>>,
+    pub hellos: RefCell<HashMap<i32, Rc<Vec<u8>>>>,
     pub accounts: RefCell<HashMap<String, Rc<Account>>>,
     pub logins: RefCell<HashMap<String, Rc<signin::Login>>>,
-    pub trust: Trust,
+    pub trust: Rc<Trust>,
+    pub owner_trust: Rc<Trust>,
+    pub net: RefCell<Rc<Network>>,
     pub login_rate: RefCell<Rate>,
     pub disk_is_full: Cell<bool>,
     pub began: f64,
@@ -54,11 +60,15 @@ pub struct App {
 pub struct Account {
     pub app: Rc<App>,
     pub id: i64,
-    pub token: String,
+    pub is_bot: bool,
+    pub token: RefCell<String>,
+    pub hello: Rc<Vec<u8>>,
     pub store: Store,
     dc: Cell<i32>,
     key: RefCell<Rc<Key>>,
     pool: RefCell<Rc<Pool>>,
+    net: RefCell<Rc<Network>>,
+    own_net: RefCell<Value>,
     pub peers: RefCell<Peers>,
     pub inbox: RefCell<Inbox>,
     pub files: Files,
@@ -72,6 +82,7 @@ pub struct Account {
     reminded: Cell<f64>,
     resting: Cell<Option<[u8; 8]>>,
     dates_at: Cell<f64>,
+    pub links: RefCell<HashMap<String, Link>>,
 }
 
 #[derive(Clone, Debug)]
@@ -79,11 +90,20 @@ pub struct ApiError {
     pub code: u16,
     pub text: String,
     pub wait: u32,
+    pub raw: String,
 }
 
 impl ApiError {
     pub fn new(code: u16, text: impl Into<String>) -> Self {
-        ApiError { code, text: text.into(), wait: 0 }
+        ApiError { code, text: text.into(), wait: 0, raw: String::new() }
+    }
+
+    pub fn after(wait: u32, why: &str) -> Self {
+        ApiError { wait, ..ApiError::new(429, format!("Too Many Requests: {why}retry after {wait}")) }
+    }
+
+    pub fn like(self, other: &ApiError) -> Self {
+        ApiError { raw: other.raw.clone(), ..self }
     }
 
     pub fn bad(text: impl std::fmt::Display) -> Self {
@@ -93,9 +113,16 @@ impl ApiError {
 
 impl From<Failure> for ApiError {
     fn from(e: Failure) -> Self {
+        let raw = if let Failure::Refused(code, text) = &e { format!("{code} {text}") } else { String::new() };
+        ApiError { raw, ..ApiError::in_words(e) }
+    }
+}
+
+impl ApiError {
+    fn in_words(e: Failure) -> Self {
         let wait = e.wait();
         if wait > 0 {
-            return ApiError { code: 429, text: format!("Too Many Requests: retry after {wait}"), wait };
+            return ApiError::after(wait, "");
         }
         match &e {
             Failure::Refused(401, text) => ApiError::new(401, format!("Unauthorized: {text}")),
@@ -129,32 +156,47 @@ impl App {
     }
 
     pub fn use_settings(&self, cfg: Config) {
-        crate::log::set(cfg.log_level, cfg.log_bytes, cfg.log_backups, cfg.log_screen);
+        crate::utils::log::set(cfg.log_level, cfg.log_bytes, cfg.log_backups, cfg.log_screen);
         self.trust.inside.set(cfg.local_addresses);
         *self.settings.borrow_mut() = Rc::new(cfg);
         self.accounts.borrow().values().for_each(|a| a.use_limits());
+        self.use_network();
     }
 
-    pub fn plan(&self, dc: i32, key: Rc<Key>, salt: i64, greeting: &str, links: usize) -> Plan {
+    pub fn hello(&self, api_id: i32) -> Rc<Vec<u8>> {
+        let api_id = if api_id == 0 { self.cfg().api_id } else { api_id };
+        self.hellos.borrow_mut().entry(api_id).or_insert_with(|| Rc::new(hello(self.schema.layer, api_id))).clone()
+    }
+
+    pub fn plan(&self, net: Rc<Network>, hello: Rc<Vec<u8>>, dc: i32, key: Rc<Key>, salt: i64, greeting: &str, links: usize) -> Plan {
         let greeting = self.schema.method(greeting).map_or(Vec::new(), |d| d.id.to_le_bytes().to_vec());
-        Plan { key, dc, salt, hello: self.hello.clone(), greeting, links, bulk: false }
+        Plan { key, net, dc, salt, hello, greeting, links, bulk: false }
     }
 
     pub fn add_account(self: &Rc<Self>, saved: Saved, store: Store) -> Option<Rc<Account>> {
         let whole: [u8; 256] = saved.key.try_into().ok()?;
         let key = Rc::new(Key::new(whole));
+        let is_bot = saved.me["bot"] == true;
+        let hello = self.hello(saved.api_id);
         let (tx, rx) = mpsc::unbounded_channel();
-        let pool = Pool::start(self.plan(saved.dc, key.clone(), 0, "updates.getState", self.cfg().connections), tx.clone());
+        let own_net = saved.limits["network"].clone();
+        book::learn(saved.dc > TEST, &saved.addresses);
+        let net = self.network(&own_net);
+        let pool = Pool::start(self.plan(net.clone(), hello.clone(), saved.dc, key.clone(), 0, "updates.getState", self.cfg().connections), tx.clone());
         let account = Rc::new(Account {
             app: self.clone(),
             id: saved.id,
-            token: saved.token.clone(),
+            is_bot,
+            token: RefCell::new(saved.token.clone()),
+            hello,
             store,
             dc: Cell::new(saved.dc),
             key: RefCell::new(key),
             pool: RefCell::new(Rc::new(pool)),
-            peers: RefCell::new(Peers::load(saved.id, saved.peers)),
-            inbox: RefCell::new(Inbox::load(&saved.state, saved.channels, saved.updates)),
+            net: RefCell::new(net),
+            own_net: RefCell::new(own_net),
+            peers: RefCell::new(Peers::load(saved.id, is_bot, saved.peers)),
+            inbox: RefCell::new(Inbox::load(is_bot, &saved.state, saved.channels, saved.updates)),
             files: Files::new(saved.keys),
             gone: RefCell::new(None),
             closed: Cell::new(false),
@@ -165,7 +207,8 @@ impl App {
             refused_last: Cell::new(f64::NEG_INFINITY),
             reminded: Cell::new(f64::NEG_INFINITY),
             resting: Cell::new(None),
-            dates_at: Cell::new(util::now() + DATES_EVERY * f64::from(util::random::<1>()[0]) / 256.0),
+            links: RefCell::default(),
+            dates_at: Cell::new(utils::now() + DATES_EVERY * f64::from(utils::random::<1>()[0]) / 256.0),
         });
         account.use_limits();
         account.learn(&json!([saved.me]));
@@ -177,7 +220,7 @@ impl App {
         tokio::task::spawn_local(async move {
             if work.await.is_err() {
                 crate::error!("The updates part failed, the program ends so that it is started again");
-                crate::log::finish();
+                crate::utils::log::finish();
                 std::process::exit(1);
             }
         });
@@ -209,7 +252,7 @@ impl Account {
         if self.closed.get() || self.key.borrow().id != key || self.resting.get() == Some(key) {
             return;
         }
-        let now = util::now();
+        let now = utils::now();
         let first = self.gone.borrow().is_none();
         if first {
             self.refused_at.set(now);
@@ -239,7 +282,7 @@ impl Account {
     }
 
     fn start_pool(&self, links: usize) {
-        let plan = self.app.plan(self.dc.get(), self.key.borrow().clone(), 0, "updates.getState", links);
+        let plan = self.app.plan(self.net(), self.hello.clone(), self.dc.get(), self.key.borrow().clone(), 0, "updates.getState", links);
         *self.pool.borrow_mut() = Rc::new(Pool::start(plan, self.events.clone()));
     }
 
@@ -251,9 +294,18 @@ impl Account {
         }
     }
 
+    pub fn reconnect(&self) {
+        if self.gone.borrow().is_none() && !self.closed.get() {
+            self.pool().close();
+            self.files.close();
+            self.connect();
+            self.inbox.borrow_mut().hurry();
+        }
+    }
+
     pub fn refusal(&self) -> Option<(f64, String)> {
         let why = self.gone.borrow().clone()?;
-        Some((util::now() - self.refused_at.get(), format!("{why}, log in again with /login, the token stays the same")))
+        Some((utils::now() - self.refused_at.get(), format!("{why}, log in again with /login, the token stays the same")))
     }
 
     pub fn renew(&self, dc: i32, key: Rc<Key>) {
@@ -262,6 +314,7 @@ impl Account {
         let same = std::mem::replace(&mut *self.key.borrow_mut(), key.clone()).id == key.id;
         self.files.close();
         self.refused_last.set(f64::NEG_INFINITY);
+        *self.net.borrow_mut() = self.app.network(&self.own_net.borrow());
         self.connect();
         let body = self.app.schema.method("auth.logOut").map_or(Vec::new(), |d| d.id.to_le_bytes().to_vec());
         tokio::task::spawn_local(async move {
@@ -277,13 +330,21 @@ impl Account {
         convert(message, &self.peers.borrow(), &mut self.inbox.borrow_mut().recent)
     }
 
+    pub fn of_business(&self, update: &Value) -> Option<Value> {
+        of_business(update, &self.peers.borrow(), &mut self.inbox.borrow_mut().recent)
+    }
+
+    pub fn ephemeral(&self, message: &Value) -> Option<Value> {
+        ephemeral(message, &self.peers.borrow(), &mut self.inbox.borrow_mut().recent)
+    }
+
     pub fn scheduled(&self, message: &Value) -> Option<Value> {
         scheduled(message, &self.peers.borrow(), &mut self.inbox.borrow_mut().recent)
     }
 
     pub async fn settled(&self, limit: f64) {
-        let end = util::now() + limit;
-        while self.inbox.borrow_mut().position().0 == 0 && util::now() < end {
+        let end = utils::now() + limit;
+        while self.inbox.borrow_mut().position().0 == 0 && utils::now() < end {
             crate::engine::pause(SETTLE_LOOK).await;
         }
     }
@@ -319,7 +380,7 @@ impl Account {
     }
 
     pub fn look_at_dates(&self) {
-        let now = util::now();
+        let now = utils::now();
         if now >= self.dates_at.get() {
             self.dates_at.set(now + if self.note_dates() { DATES_EVERY } else { DATES_AGAIN });
         }
@@ -340,6 +401,10 @@ impl Account {
         self.learn(&answer["chats"]);
     }
 
+    pub fn itself(&self) -> Option<Rc<Account>> {
+        self.app.accounts.borrow().values().find(|a| std::ptr::eq(&***a, self)).cloned()
+    }
+
     pub async fn call(&self, method: &str, params: &Value) -> Result<Value, ApiError> {
         self.call_within(method, params, LIMIT).await
     }
@@ -353,11 +418,17 @@ impl Account {
         let way = self.app.schema.kind_of(&def);
         let ticket = (way != Way::Read).then(|| Ticket::new(self));
         let key = self.key.borrow().id;
-        let data = self.pool().ask(body, way, limit).await.inspect_err(|e| self.look_at(key, e))?;
+        let link = business::current(method);
+        let whole = link.iter().map(|l| (l.dc, business::wrapped(&l.id, &body))).next();
+        let elsewhere = whole.as_ref().filter(|(dc, _)| beside(self.home(), *dc) != self.home()).and_then(|_| self.itself());
+        let data = match (whole, elsewhere) {
+            (Some((dc, body)), Some(me)) => Box::pin(files::through(&me, dc, Rc::new(body))).await?,
+            (whole, _) => self.pool().ask(whole.map_or(body, |w| w.1), way, limit).await.inspect_err(|e| self.look_at(key, e))?,
+        };
         let kind = result_of(&self.app.schema, &def, params);
         let answer = self.app.schema.read(&kind, &data).map_err(|e| ApiError::new(500, format!("Internal Server Error: {e}")))?;
         self.learn_from(&answer);
-        if ticket.is_some() {
+        if ticket.is_some() && link.is_none() {
             let news = if answer["updates"].is_object() { &answer["updates"] } else { &answer };
             updates::take(self, news.clone(), false, true);
             let place = params.get("channel").or(params.get("peer")).and_then(|c| self.peers.borrow().id_of(c).ok());
@@ -385,6 +456,9 @@ impl Account {
     }
 
     pub async fn find_chat(&self, chat: &Value) -> Result<(), ApiError> {
+        if chat.is_null() {
+            return Ok(());
+        }
         self.with_names(|book| book.find(chat, Side::Peer).map(|_| ())).await
     }
 
@@ -409,7 +483,7 @@ impl Account {
     async fn look_for(&self, name: &str) -> Result<(), ApiError> {
         if name.parse::<i64>().is_err() {
             return match self.plain("contacts.resolveUsername", json!({ "username": name })).await {
-                Err(e) if e.code == 400 => Err(ApiError::bad("chat not found")),
+                Err(e) if e.code == 400 => Err(ApiError::bad("chat not found").like(&e)),
                 other => other.map(|_| ()),
             };
         }
@@ -417,8 +491,11 @@ impl Account {
     }
 
     pub async fn load_dialogs(&self) -> Result<(), ApiError> {
+        if self.is_bot {
+            return Ok(());
+        }
         let mut loaded_at = self.dialogs_at.lock().await;
-        let began = util::now();
+        let began = utils::now();
         if began - *loaded_at < DIALOGS_PAUSE {
             return Ok(());
         }

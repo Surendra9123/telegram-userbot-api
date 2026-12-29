@@ -1,0 +1,473 @@
+// Telegram Userbot API, https://github.com/Surendra9123/telegram-userbot-api
+// Copyright (c) 2026 Surendra9123
+// Licensed under the MIT License, see the file LICENSE
+// SPDX-License-Identifier: MIT
+
+use super::admin;
+use super::http::{alone, body_of, Server};
+use crate::accounts::{signin, Account, ApiError};
+use crate::engine::pause;
+use crate::files::download::{self, Found};
+use crate::files::source::Source;
+use crate::files::upload::upload;
+use crate::methods::messages::media;
+use crate::methods::params::{Files, Params};
+use crate::schema::encode::number;
+use crate::updates::rules::Handlers;
+use crate::utils::{self, system};
+use crate::{methods, updates};
+use bytes::Bytes;
+use serde_json::{json, Map, Value};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::{BufRead, BufWriter, Write};
+use std::path::PathBuf;
+use std::rc::Rc;
+#[cfg(unix)]
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt};
+use tokio::sync::mpsc::{self, unbounded_channel, UnboundedReceiver, UnboundedSender};
+use tokio::sync::{oneshot, Notify, Semaphore, SemaphorePermit};
+
+const LINES_WAITING: usize = 100;
+const AT_ONCE: u32 = 1000;
+const WRITTEN_AT_ONCE: usize = 100;
+const UPDATES_AT_ONCE: usize = 100;
+const WAIT: f64 = 50.0;
+const FREE_TURNS: f64 = 8.0;
+const TURNS_A_SECOND: f64 = 500.0;
+const LOOK_EVERY: f64 = 0.1;
+#[cfg(unix)]
+const SOCKET: &str = "engine.sock";
+#[cfg(unix)]
+const STAY: f64 = 60.0;
+
+pub type Line = (String, oneshot::Sender<()>);
+
+#[derive(Clone, Default)]
+struct Wanted {
+    kinds: Option<Vec<String>>,
+    handlers: Option<Value>,
+    patience: f64,
+}
+
+pub struct Pipe {
+    server: Rc<Server>,
+    home: PathBuf,
+    out: UnboundedSender<Line>,
+    is_shared: bool,
+    is_broken: Cell<bool>,
+    is_ending: Cell<bool>,
+    broken: Notify,
+    turns: Semaphore,
+    reading: RefCell<HashMap<i64, Wanted>>,
+}
+
+fn read(lines: mpsc::Sender<Vec<u8>>) {
+    let mut input = std::io::stdin().lock();
+    loop {
+        let mut line = Vec::new();
+        match input.read_until(b'\n', &mut line) {
+            Ok(size) if size > 0 && lines.blocking_send(line).is_ok() => {}
+            _ => return,
+        }
+    }
+}
+
+fn write(mut lines: UnboundedReceiver<Line>) {
+    let mut out = BufWriter::new(std::io::stdout().lock());
+    while let Some(first) = lines.blocking_recv() {
+        let mut written = Vec::new();
+        let mut next = Some(first);
+        while let Some((line, done)) = next {
+            if out.write_all(line.as_bytes()).is_err() {
+                return;
+            }
+            written.push(done);
+            next = if written.len() < WRITTEN_AT_ONCE { lines.try_recv().ok() } else { None };
+        }
+        if out.flush().is_err() {
+            return;
+        }
+        for done in written {
+            let _ = done.send(());
+        }
+    }
+}
+
+#[cfg(unix)]
+async fn read_from(input: impl AsyncRead + Unpin, lines: mpsc::Sender<Vec<u8>>) {
+    let mut input = tokio::io::BufReader::new(input);
+    loop {
+        let mut line = Vec::new();
+        match input.read_until(b'\n', &mut line).await {
+            Ok(size) if size > 0 && lines.send(line).await.is_ok() => {}
+            _ => return,
+        }
+    }
+}
+
+#[cfg(unix)]
+async fn write_to(mut out: impl AsyncWrite + Unpin, mut lines: UnboundedReceiver<Line>) {
+    let mut ready = Vec::new();
+    while lines.recv_many(&mut ready, WRITTEN_AT_ONCE).await > 0 {
+        let all: String = ready.iter().map(|(line, _)| line.as_str()).collect();
+        if out.write_all(all.as_bytes()).await.is_err() {
+            return;
+        }
+        for (_, done) in ready.drain(..) {
+            let _ = done.send(());
+        }
+    }
+}
+
+#[cfg(unix)]
+pub async fn share(server: Rc<Server>, home: PathBuf, keep: bool) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let bad = |e: std::io::Error| format!("the socket cannot be opened: {e}");
+    let _ = std::fs::remove_file(SOCKET);
+    let listener = tokio::net::UnixListener::bind(SOCKET).map_err(bad)?;
+    std::fs::set_permissions(SOCKET, std::fs::Permissions::from_mode(0o600)).map_err(bad)?;
+    let (open, left) = (Rc::new(Cell::new(0)), Rc::new(Notify::new()));
+    loop {
+        let socket = tokio::select! {
+            got = listener.accept() => match got {
+                Ok((socket, _)) => socket,
+                Err(e) => {
+                    crate::warning!("a program cannot be connected: {e}");
+                    pause(LOOK_EVERY).await;
+                    continue;
+                }
+            },
+            _ = left.notified() => continue,
+            _ = pause(STAY), if open.get() == 0 && !keep => break,
+        };
+        open.set(open.get() + 1);
+        let (server, home, open, left) = (server.clone(), home.clone(), open.clone(), left.clone());
+        tokio::task::spawn_local(async move {
+            let (input, output) = socket.into_split();
+            let (out, lines) = unbounded_channel();
+            let (tx, given) = mpsc::channel(LINES_WAITING);
+            let (reads, writes) = (tokio::task::spawn_local(read_from(input, tx)), tokio::task::spawn_local(write_to(output, lines)));
+            Pipe::over(server, home, out, true).answer_all(given).await;
+            reads.abort();
+            writes.abort();
+            open.set(open.get() - 1);
+            left.notify_one();
+        });
+    }
+    let _ = std::fs::remove_file(SOCKET);
+    Ok(())
+}
+
+#[cfg(not(unix))]
+pub async fn share(_: Rc<Server>, _: PathBuf, _: bool) -> Result<(), String> {
+    Err("this system cannot share one engine, use pipe instead".into())
+}
+
+pub enum Talk {
+    Inside(mpsc::Sender<Vec<u8>>, UnboundedReceiver<Line>),
+    #[cfg(unix)]
+    Socket(tokio::io::BufReader<tokio::net::UnixStream>),
+}
+
+impl Talk {
+    pub async fn reach() -> Option<Self> {
+        #[cfg(unix)]
+        return tokio::net::UnixStream::connect(SOCKET).await.ok().map(|socket| Talk::Socket(tokio::io::BufReader::new(socket)));
+        #[cfg(not(unix))]
+        None
+    }
+
+    pub fn inside(server: Rc<Server>, home: PathBuf) -> (Rc<Pipe>, Self) {
+        let ((out, lines), (tx, given)) = (unbounded_channel(), mpsc::channel(LINES_WAITING));
+        let pipe = Pipe::over(server, home, out, false);
+        let work = pipe.clone();
+        tokio::task::spawn_local(async move { work.answer_all(given).await });
+        (pipe, Talk::Inside(tx, lines))
+    }
+
+    pub async fn ask(&mut self, mut request: Value) -> Value {
+        request["id"] = 1.into();
+        let line = format!("{request}\n").into_bytes();
+        let answer = match self {
+            Talk::Inside(tx, lines) => {
+                let _ = tx.send(line).await;
+                lines.recv().await.map(|(line, done)| {
+                    let _ = done.send(());
+                    line
+                })
+            }
+            #[cfg(unix)]
+            Talk::Socket(socket) => {
+                let mut answer = String::new();
+                let sent = socket.get_mut().write_all(&line).await.is_ok();
+                (sent && socket.read_line(&mut answer).await.is_ok_and(|size| size > 0)).then_some(answer)
+            }
+        };
+        answer.and_then(|line| serde_json::from_str(&line).ok()).unwrap_or_default()
+    }
+}
+
+impl Pipe {
+    fn over(server: Rc<Server>, home: PathBuf, out: UnboundedSender<Line>, is_shared: bool) -> Rc<Self> {
+        let turns = Semaphore::new(AT_ONCE as usize);
+        Rc::new(Pipe { server, home, out, is_shared, is_broken: Cell::new(false), is_ending: Cell::new(false), broken: Notify::new(), turns, reading: RefCell::default() })
+    }
+
+    pub fn new(server: Rc<Server>, home: PathBuf) -> Rc<Self> {
+        let (out, lines) = unbounded_channel();
+        std::thread::spawn(move || write(lines));
+        Pipe::over(server, home, out, false)
+    }
+
+    pub async fn serve(self: &Rc<Self>) {
+        let (tx, lines) = mpsc::channel(LINES_WAITING);
+        std::thread::spawn(move || read(tx));
+        self.answer_all(lines).await;
+    }
+
+    async fn answer_all(self: &Rc<Self>, mut lines: mpsc::Receiver<Vec<u8>>) {
+        loop {
+            let line = tokio::select! {
+                line = lines.recv() => line,
+                _ = self.broken.notified() => break,
+            };
+            let Some(line) = line else { break };
+            if line.iter().all(u8::is_ascii_whitespace) {
+                continue;
+            }
+            tokio::select! {
+                turn = self.turns.acquire() => turn.map(SemaphorePermit::forget).unwrap_or_default(),
+                _ = self.broken.notified() => break,
+            }
+            let me = self.clone();
+            tokio::task::spawn_local(async move {
+                me.request(&line).await;
+                me.turns.add_permits(1);
+            });
+        }
+        self.idle().await;
+    }
+
+    pub async fn idle(&self) {
+        self.is_ending.set(true);
+        loop {
+            let is_read = |id: &i64| self.reading.borrow().contains_key(id);
+            self.server.app.accounts.borrow().values().filter(|a| !self.is_shared || is_read(&a.id)).for_each(|a| updates::end_reading(a));
+            let nobody_reads = self.is_broken.get() || !self.is_shared && system::nobody_reads();
+            if nobody_reads || self.turns.available_permits() == AT_ONCE as usize && (!self.is_shared || self.reading.borrow().is_empty()) {
+                return;
+            }
+            tokio::select! {
+                _ = self.turns.acquire_many(AT_ONCE), if !self.is_shared => return,
+                _ = pause(LOOK_EVERY) => {}
+            }
+        }
+    }
+
+    async fn say(&self, line: String) -> bool {
+        let (done, written) = oneshot::channel();
+        let good = self.out.send((line, done)).is_ok() && written.await.is_ok();
+        if !good {
+            self.is_broken.set(true);
+            self.broken.notify_one();
+        }
+        good
+    }
+
+    async fn request(self: &Rc<Self>, line: &[u8]) {
+        let (id, result) = match serde_json::from_slice(line) {
+            Ok(Value::Object(mut given)) => (given.remove("id").unwrap_or_default(), alone(self.server.clone(), self.clone().answer(given)).await),
+            Ok(_) => (Value::Null, Err(ApiError::bad("a request must be a JSON object"))),
+            Err(e) => (Value::Null, Err(ApiError::bad(format!("can't parse the JSON of the request: {e}")))),
+        };
+        self.say(format!("{{\"id\":{id},{}\n", &body_of(&result)[1..])).await;
+    }
+
+    async fn answer(self: Rc<Self>, mut given: Map<String, Value>) -> Result<String, ApiError> {
+        let method = given.remove("method").and_then(|m| m.as_str().map(str::to_string)).ok_or_else(|| ApiError::bad("method not specified"))?;
+        let account = given.remove("account").filter(|a| !a.is_null());
+        let all = match given.remove("params") {
+            None | Some(Value::Null) => Map::new(),
+            Some(Value::Object(all)) => all,
+            Some(_) => return Err(ApiError::bad("params must be a JSON object")),
+        };
+        if let Some(odd) = given.keys().next() {
+            return Err(ApiError::bad(format!("a request has no field {odd}, parameters of the method belong into params")));
+        }
+        let (app, params) = (&self.server.app, Params { all, files: Files::default() });
+        if method.eq_ignore_ascii_case("login") {
+            return signin::handle(app, &params).await.map(|v| v.to_string());
+        }
+        if let Some(method) = method.strip_prefix("admin/") {
+            return admin::run(app, method, params, 0).await;
+        }
+        let me = self.account(account.as_ref())?;
+        let _pass = me.enter()?;
+        if let Some(method) = method.strip_prefix("raw/") {
+            return methods::raw(&me, method, params).await;
+        }
+        match method.to_ascii_lowercase().as_str() {
+            "receiveupdates" => self.receive(me.clone(), &params).await,
+            "runhandler" => run_handler(me.clone(), &params).await,
+            "downloadfile" => self.download(&me, &params).await,
+            "uploadfile" => match media::source(&me, &params, "file").await? {
+                Some(Source::New(given)) => Ok(json!({ "input_file": upload(&me, &given).await? }).to_string()),
+                _ => Err(ApiError::bad("file must be a new file")),
+            },
+            _ => methods::run(&me, &method, params).await,
+        }
+    }
+
+    fn account(&self, wanted: Option<&Value>) -> Result<Rc<Account>, ApiError> {
+        let all = self.server.app.accounts.borrow();
+        let found = match wanted {
+            Some(id) => all.values().find(|a| Some(a.id) == number(id)),
+            None if all.len() > 1 => return Err(ApiError::bad("account not specified, several are logged in")),
+            None => all.values().next(),
+        };
+        found.cloned().ok_or_else(|| ApiError::new(401, "Unauthorized: the account is not logged in, use the method login"))
+    }
+
+    async fn receive(self: Rc<Self>, me: Rc<Account>, params: &Params) -> Result<String, ApiError> {
+        if me.inbox.borrow().hook.is_some() {
+            return Err(updates::hook_is_set());
+        }
+        let wanted = Wanted { kinds: methods::allowed(params)?, handlers: params.whole("handlers")?, patience: params.real("patience").unwrap_or(0.0) };
+        self.apply(&me, &wanted)?;
+        if params.flag("skip_waiting") {
+            updates::skip(&me);
+        }
+        if self.reading.borrow_mut().insert(me.id, wanted).is_none() {
+            tokio::task::spawn_local(self.hand_over(me.clone()));
+        }
+        updates::placed(&me).await;
+        Ok("true".into())
+    }
+
+    fn apply(&self, me: &Rc<Account>, wanted: &Wanted) -> Result<(), ApiError> {
+        if let Some(given) = &wanted.handlers {
+            let (out, id) = (self.out.clone(), me.id);
+            let failed = move |e: &ApiError| {
+                let _ = out.send((format!("{{\"account\":{id},{}\n", &body_of(&Err(e.clone()))[1..]), oneshot::channel().0));
+            };
+            let before = me.inbox.borrow().handlers.clone().map(|h| h.1);
+            let handlers = Handlers::read(given, before, wanted.patience, Box::new(failed))?;
+            me.inbox.borrow_mut().use_handlers(handlers);
+            return Ok(());
+        }
+        let mut inbox = me.inbox.borrow_mut();
+        inbox.handlers = None;
+        if let Some(kinds) = &wanted.kinds {
+            inbox.allow(kinds.clone());
+        }
+        Ok(())
+    }
+
+    fn line(&self, me: &Rc<Account>, id: i64, update: &str) -> Option<String> {
+        if me.inbox.borrow().handlers.is_none() {
+            return Some(format!("{{\"account\":{},\"update\":{update}}}\n", me.id));
+        }
+        let told = updates::told(me, id, update);
+        (!told.is_empty()).then(|| format!("{{\"account\":{},\"for\":{told:?},\"update\":{update}}}\n", me.id))
+    }
+
+    fn trouble(&self, id: i64, e: ApiError) -> String {
+        format!("{{\"account\":{id},{}\n", &body_of(&Err(e))[1..])
+    }
+
+    async fn hand_over(self: Rc<Self>, me: Rc<Account>) {
+        let id = me.id;
+        self.read_on(me).await;
+        self.reading.borrow_mut().remove(&id);
+    }
+
+    async fn read_on(self: &Rc<Self>, mut me: Rc<Account>) {
+        let (mut offset, mut turns, mut last) = (0, FREE_TURNS, utils::now());
+        loop {
+            let now = utils::now();
+            turns = (turns + (now - last) * TURNS_A_SECOND).min(FREE_TURNS) - 1.0;
+            last = now;
+            if turns < 0.0 {
+                pause(-turns / TURNS_A_SECOND).await;
+            }
+            match updates::next(&me, offset, UPDATES_AT_ONCE, WAIT, None, true).await {
+                Ok((to, found)) => {
+                    let lines: String = found.iter().filter_map(|(id, update)| self.line(&me, *id, update)).collect();
+                    if !lines.is_empty() && !self.say(lines).await {
+                        return;
+                    }
+                    offset = to + 1;
+                }
+                Err(e) if e.code == 409 => {
+                    if self.is_shared && !self.is_ending.get() {
+                        self.say(self.trouble(me.id, e)).await;
+                    }
+                    return;
+                }
+                Err(e) if e.code == 401 => match self.account(Some(&me.id.into())) {
+                    Ok(new) if !Rc::ptr_eq(&new, &me) => {
+                        let wanted = self.reading.borrow().get(&me.id).cloned().unwrap_or_default();
+                        let _ = self.apply(&new, &wanted);
+                        me = new;
+                    }
+                    _ => {
+                        if self.is_shared && !self.is_ending.get() {
+                            self.say(self.trouble(me.id, e)).await;
+                        }
+                        return;
+                    }
+                },
+                Err(e) => {
+                    let rest = if e.code == 503 { 0.0 } else { WAIT };
+                    if !self.say(self.trouble(me.id, e)).await {
+                        return;
+                    }
+                    pause(rest).await;
+                }
+            }
+        }
+    }
+
+    async fn download(&self, me: &Rc<Account>, params: &Params) -> Result<String, ApiError> {
+        let file = media::file_id(me, &params.text("file_id").ok_or_else(|| ApiError::bad("file_id not specified"))?)?;
+        media::small_enough(me, &file)?;
+        let path = self.home.join(params.text("path").ok_or_else(|| ApiError::bad("path not specified"))?);
+        let size = file.size as u64;
+        let found = if size == 0 { Found::Whole(download::small(me, file).await?) } else { download::read(me, file, 0..size).await? };
+        let mut part = path.clone().into_os_string();
+        part.push(".part");
+        let size = save(&part, found).await.and_then(|size| std::fs::rename(&part, &path).map(|_| size)).map_err(|e| {
+            let _ = std::fs::remove_file(&part);
+            ApiError::bad(format!("{} cannot be written: {e}", path.display()))
+        })?;
+        Ok(json!({ "path": path.to_string_lossy(), "file_size": size }).to_string())
+    }
+}
+
+async fn run_handler(me: Rc<Account>, params: &Params) -> Result<String, ApiError> {
+    let handlers = me.inbox.borrow().handlers.clone().map(|h| h.1);
+    let found = handlers.and_then(|all| all.one(params.int("handler").unwrap_or(0)).map(|one| (all, one)));
+    let (all, one) = found.ok_or_else(|| ApiError::bad("handler not found"))?;
+    updates::carry_out(&me, &all, &one, params.whole("update")?.unwrap_or_default()).await;
+    Ok("true".into())
+}
+
+async fn save(path: &std::ffi::OsStr, found: Found) -> std::io::Result<u64> {
+    let mut file = File::create(path)?;
+    let mut size = 0;
+    let mut add = |data: Bytes| {
+        size += data.len() as u64;
+        file.write_all(&data)
+    };
+    match found {
+        Found::Whole(data) => add(data)?,
+        Found::Flow(mut flow) => {
+            while let Some(data) = flow.recv().await {
+                add(data?)?;
+            }
+        }
+    }
+    Ok(size)
+}

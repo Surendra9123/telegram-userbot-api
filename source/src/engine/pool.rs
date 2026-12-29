@@ -3,10 +3,13 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
-use super::crypt::Key;
-use super::session::{Clock, Event, Kind, Session, Setup};
+use super::clock::Clock;
+use super::crypto::Key;
+use super::network::proxy::Entry;
+use super::network::Network;
+use super::session::{Event, Kind, Session, Setup};
 use super::{put_bytes, Answer, Failure};
-use crate::util;
+use crate::utils;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -14,6 +17,8 @@ use tokio::sync::{mpsc, Notify};
 
 const INVOKE_WITH_LAYER: u32 = 0xda9b0d0d;
 const INIT_CONNECTION: u32 = 0xc1cd5ea9;
+const CLIENT_PROXY: u32 = 0x75588b3f;
+const FLAGS_AT: usize = 12;
 const ASK_NEXT_AFTER: f64 = 1.5;
 const SILENT_AFTER: f64 = 1.5;
 const LOOK_AGAIN: f64 = 0.05;
@@ -36,8 +41,19 @@ pub fn hello(layer: i32, api_id: i32) -> Vec<u8> {
     b
 }
 
+pub fn hello_through(hello: &Rc<Vec<u8>>, entry: &Entry) -> Rc<Vec<u8>> {
+    let Some(proxy) = entry.as_ref().filter(|p| p.is_whole_road()) else { return hello.clone() };
+    let mut out = hello.to_vec();
+    out[FLAGS_AT] |= 1;
+    out.extend_from_slice(&CLIENT_PROXY.to_le_bytes());
+    put_bytes(&mut out, proxy.host.as_bytes());
+    out.extend_from_slice(&(proxy.port as u32).to_le_bytes());
+    Rc::new(out)
+}
+
 pub struct Plan {
     pub key: Rc<Key>,
+    pub net: Rc<Network>,
     pub dc: i32,
     pub salt: i64,
     pub hello: Rc<Vec<u8>>,
@@ -55,6 +71,7 @@ impl Pool {
             .map(|i| {
                 let setup = Setup {
                     key: plan.key.clone(),
+                    net: plan.net.clone(),
                     dc: plan.dc,
                     hello: plan.hello.clone(),
                     greeting: greeting.clone(),
@@ -78,7 +95,7 @@ impl Pool {
     }
 
     fn best(&self, but: Option<&Rc<Session>>) -> Option<Rc<Session>> {
-        let now = util::now();
+        let now = utils::now();
         let others = || self.sessions.iter().filter(|s| but.is_none_or(|b| !Rc::ptr_eq(b, s)));
         let good = others().filter_map(|s| s.up().map(|(rtt, heard)| (now - heard > SILENT_AFTER, rtt, s)));
         good.min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))).map(|x| x.2).or_else(|| others().find(|s| s.connecting())).cloned()
@@ -100,7 +117,7 @@ impl Pool {
             if self.sessions.iter().all(|s| s.is_closed()) {
                 return Err(Failure::down("the connection was closed"));
             }
-            if util::now() > end {
+            if utils::now() > end {
                 return Err(Failure::down("no connection to Telegram"));
             }
             let _ = tokio::time::timeout(Duration::from_secs_f64(LOOK_AGAIN), self.ready.notified()).await;
@@ -108,14 +125,14 @@ impl Pool {
     }
 
     pub async fn ask(&self, body: Vec<u8>, kind: Kind, limit: f64) -> Answer {
-        let end = util::now() + limit;
+        let end = utils::now() + limit;
         let body = Rc::new(body);
         loop {
             let session = self.connected(end, || self.best(None)).await?;
             let left = |now: f64| Duration::from_secs_f64((end - now).max(0.0));
             let mut first = session.ask(body.clone(), kind);
             if kind != Kind::Read {
-                return match tokio::time::timeout(left(util::now()), first).await {
+                return match tokio::time::timeout(left(utils::now()), first).await {
                     Ok(Ok(answer)) => answer,
                     _ => Err(Failure::Unsure),
                 };
@@ -123,7 +140,7 @@ impl Pool {
             let answer = match tokio::time::timeout(Duration::from_secs_f64(ASK_NEXT_AFTER.min(limit)), &mut first).await {
                 Ok(answer) => answer,
                 Err(_) => match self.best(Some(&session)) {
-                    None => tokio::time::timeout(left(util::now()), first).await.unwrap_or(Ok(Err(Failure::Timeout))),
+                    None => tokio::time::timeout(left(utils::now()), first).await.unwrap_or(Ok(Err(Failure::Timeout))),
                     Some(other) => {
                         let second = other.ask(body.clone(), kind);
                         let either = async {
@@ -132,29 +149,29 @@ impl Pool {
                                 a = second => a,
                             }
                         };
-                        tokio::time::timeout(left(util::now()), either).await.unwrap_or(Ok(Err(Failure::Timeout)))
+                        tokio::time::timeout(left(utils::now()), either).await.unwrap_or(Ok(Err(Failure::Timeout)))
                     }
                 },
             };
             match answer {
                 Ok(Ok(data)) => return Ok(data),
                 Ok(Err(e @ (Failure::Refused(..) | Failure::Timeout | Failure::KeyLost(_)))) => return Err(e),
-                _ if util::now() > end => return Err(Failure::Timeout),
+                _ if utils::now() > end => return Err(Failure::Timeout),
                 _ => super::pause(LOOK_AGAIN).await,
             }
         }
     }
 
     pub async fn carry(&self, body: Rc<Vec<u8>>, limit: f64) -> Answer {
-        let end = util::now() + limit;
+        let end = utils::now() + limit;
         loop {
             let session = self.connected(end, || self.idlest()).await?;
-            let left = Duration::from_secs_f64((end - util::now()).max(0.0));
+            let left = Duration::from_secs_f64((end - utils::now()).max(0.0));
             match tokio::time::timeout(left, session.ask(body.clone(), Kind::Read)).await {
                 Ok(Ok(Ok(data))) => return Ok(data),
                 Ok(Ok(Err(e @ (Failure::Refused(..) | Failure::KeyLost(_))))) => return Err(e),
                 Err(_) => return Err(Failure::Timeout),
-                _ if util::now() > end => return Err(Failure::Timeout),
+                _ if utils::now() > end => return Err(Failure::Timeout),
                 _ => super::pause(LOOK_AGAIN).await,
             }
         }

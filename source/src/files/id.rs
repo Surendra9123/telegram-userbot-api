@@ -6,8 +6,8 @@
 use crate::accounts::peers::channel_id;
 use crate::schema::decode::base64_of;
 use crate::schema::encode::from_base64;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::{json, Value};
 
 const VERSION: u8 = 1;
@@ -128,7 +128,7 @@ impl FileId {
         let data = URL_SAFE_NO_PAD.decode(text.trim()).ok()?;
         let mut from = Reader(&data);
         let head = from.take(4)?;
-        if head[0] != VERSION || head[1] as usize >= KINDS.len() || head[3] > FROM_EMOJI {
+        if head[0] != VERSION || head[1] as usize >= KINDS.len() || head[3] > FROM_STORY {
             return None;
         }
         let out = FileId {

@@ -3,18 +3,33 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
-use super::account::rules;
-use super::send::plainly;
-use super::{describe, edit, media, set, target, Params};
+use super::account::privacy::rules;
+use super::errors::plainly;
+use super::messages::{forward, media, reactions};
+use super::params::{target, Params};
+use super::set;
+use super::table::{self, done, messages, picked, Row};
 use crate::accounts::peers::chat_id_of;
 use crate::accounts::{Account, ApiError};
-use crate::util;
+use crate::shapes::{self, story};
+use crate::utils;
 use serde_json::{json, Value};
 use std::rc::Rc;
 
+pub const ROWS: &[Row] = &[
+    Row("getdirectmessagestopichistory", "messages.getSavedHistory", "chat_id>parent_peer:chat topic_id>peer:chat ?offset_id:int=0 ?offset_date:int=0 ?add_offset:int=0 ?limit:int=100 ?max_id:int=0 ?min_id:int=0 hash==0", messages),
+    Row("deletedirectmessagestopichistory", "messages.deleteSavedHistory", "chat_id>parent_peer:chat topic_id>peer:chat ?max_id:int=0 ?min_date:int ?max_date:int", done),
+    Row("getstorylimit", "stories.canSendStory", "?chat_id>peer:chat=\"me\"", |_, a| json!({ "remaining_count": a["count_remains"] })),
+    Row("hidechatstories", "stories.togglePeerStoriesHidden", "chat_id>peer:chat hidden==true", done),
+    Row("showchatstories", "stories.togglePeerStoriesHidden", "chat_id>peer:chat hidden==false", done),
+    Row("viewstories", "stories.incrementStoryViews", "chat_id>peer:chat story_ids>id:ints", done),
+    Row("setstorystealthmode", "stories.activateStealthMode", "?past:flag ?future:flag", stealth),
+];
+
 const MOST: i64 = 100;
-const LIMIT: f64 = 120.0;
+const MOST_AREAS: usize = 50;
 const DAY: i64 = 86400;
+const LIMIT: f64 = 120.0;
 
 async fn whose(me: &Rc<Account>, params: &Params) -> Result<i64, ApiError> {
     if params.get("chat_id").is_none() { Ok(me.id) } else { target(me, params, "chat_id").await }
@@ -32,7 +47,7 @@ fn ids(params: &Params) -> Result<Vec<i64>, ApiError> {
 fn shown(me: &Account, chat: i64, all: &Value) -> Vec<Value> {
     let peers = me.peers.borrow();
     let mut inbox = me.inbox.borrow_mut();
-    all.as_array().into_iter().flatten().map(|item| describe::story(item, chat, &peers, &mut inbox.recent)).collect()
+    all.as_array().into_iter().flatten().map(|item| story::story(item, chat, &peers, &mut inbox.recent)).collect()
 }
 
 fn of_chat(me: &Account, found: &Value) -> Value {
@@ -93,6 +108,120 @@ fn caption(me: &Account, params: &Params) -> Result<Value, ApiError> {
     Ok(out)
 }
 
+fn places(params: &Params) -> Result<Option<Value>, ApiError> {
+    let Some(given) = params.whole("areas")? else { return Ok(None) };
+    let given = given.as_array().ok_or_else(|| ApiError::bad("areas must be a list"))?;
+    if given.len() > MOST_AREAS {
+        return Err(ApiError::bad(format!("a story can have at most {MOST_AREAS} areas")));
+    }
+    let one = |area: &Value| {
+        let (at, about) = (&area["position"], &area["type"]);
+        let share = |name: &str| at[name].as_f64().unwrap_or(0.0);
+        let mut out = json!({ "coordinates": {
+            "_": "mediaAreaCoordinates", "x": share("x_percentage"), "y": share("y_percentage"), "w": share("width_percentage"), "h": share("height_percentage"),
+            "rotation": share("rotation_angle"), "radius": share("corner_radius_percentage"),
+        } });
+        let kind = match about["type"].as_str() {
+            Some("location") => {
+                out["geo"] = json!({ "_": "geoPoint", "lat": about["latitude"], "long": about["longitude"], "access_hash": 0 });
+                let address = &about["address"];
+                if address.is_object() {
+                    let mut there = json!({ "_": "geoPointAddress", "country_iso2": address["country_code"] });
+                    ["state", "city", "street"].iter().filter(|n| address[**n].is_string()).for_each(|n| there[*n] = address[*n].clone());
+                    out["address"] = there;
+                }
+                "mediaAreaGeoPoint"
+            }
+            Some("suggested_reaction") => {
+                out["reaction"] = reactions::reactions_in(&json!([about["reaction_type"]]))?.into_iter().next().unwrap_or(Value::Null);
+                out["dark"] = (about["is_dark"] == true).into();
+                out["flipped"] = (about["is_flipped"] == true).into();
+                "mediaAreaSuggestedReaction"
+            }
+            Some("link") => {
+                out["url"] = about["url"].clone();
+                "mediaAreaUrl"
+            }
+            Some("weather") => {
+                out["emoji"] = about["emoji"].clone();
+                out["temperature_c"] = about["temperature"].clone();
+                out["color"] = about["background_color"].clone();
+                "mediaAreaWeather"
+            }
+            Some("unique_gift") => {
+                out["slug"] = about["name"].clone();
+                "mediaAreaStarGift"
+            }
+            Some("message") => {
+                out["channel"] = about["chat_id"].clone();
+                out["msg_id"] = about["message_id"].clone();
+                "inputMediaAreaChannelPost"
+            }
+            _ => return Err(ApiError::bad("type of a story area must be location, suggested_reaction, link, weather, unique_gift or message")),
+        };
+        out["_"] = kind.into();
+        Ok(out)
+    };
+    given.iter().map(one).collect::<Result<Vec<_>, _>>().map(|all| Some(all.into()))
+}
+
+fn with_content(params: &Params) -> Result<Params, ApiError> {
+    let mut all = params.all.clone();
+    if let Some(content) = params.whole("content")? {
+        let name = if content["type"] == "video" { "video" } else { "photo" };
+        for (from, to) in [(name, name), ("duration", "duration"), ("cover_frame_timestamp", "start_timestamp"), ("is_animation", "is_animation")] {
+            if !content[from].is_null() {
+                all.insert(to.into(), content[from].clone());
+            }
+        }
+    }
+    Ok(Params { all, files: params.files.clone() })
+}
+
+pub async fn post(me: &Rc<Account>, params: &Params, user: i64) -> Result<Value, ApiError> {
+    let mut params = with_content(params)?;
+    params.all.insert("chat_id".into(), user.into());
+    send(me, &params).await
+}
+
+async fn told(me: &Rc<Account>, params: &Params, chat: i64) -> Result<Value, ApiError> {
+    let mut ask = json!({ "peer": chat, "random_id": utils::random_id(), "period": params.int("active_period").unwrap_or(DAY), "privacy_rules": rules(me, params).await? });
+    for (name, there) in [("post_to_chat_page", "pinned"), ("protect_content", "noforwards")] {
+        ask[there] = params.flag(name).into();
+    }
+    if let Some(areas) = places(params)? {
+        ask["media_areas"] = areas;
+    }
+    if params.get("album_ids").is_some() {
+        ask["albums"] = params.ids("album_ids")?.into();
+    }
+    Ok(ask)
+}
+
+pub async fn repost(me: &Rc<Account>, params: &Params, user: i64) -> Result<Value, ApiError> {
+    let from = target(me, params, "from_chat_id").await?;
+    let id = params.int("from_story_id").ok_or_else(|| ApiError::bad("from_story_id is empty"))?;
+    let found = me.call("stories.getStoriesByID", &json!({ "peer": from, "id": [id] })).await.map_err(|e| plainly(e, ""))?;
+    let story = found["stories"].as_array().and_then(|s| s.first()).filter(|s| s["_"] == "storyItem").ok_or_else(|| ApiError::bad("story not found"))?;
+    let media = forward::same_media(&story["media"]).ok_or_else(|| ApiError::bad("this story cannot be reposted"))?;
+    let mut ask = told(me, params, user).await?;
+    ask["media"] = media;
+    ask["fwd_from_id"] = from.into();
+    ask["fwd_from_story"] = id.into();
+    let changed = params.all.contains_key("caption");
+    let words = if changed { caption(me, params)? } else { json!({ "caption": story["caption"], "entities": story["entities"] }) };
+    ask["fwd_modified"] = changed.into();
+    ["caption", "entities"].iter().filter(|n| !words[**n].is_null()).for_each(|n| ask[*n] = words[*n].clone());
+    let answer = me.call_within("stories.sendStory", &ask, LIMIT).await.map_err(|e| plainly(e, ""))?;
+    made(me, user, &answer, None).await
+}
+
+pub async fn forward(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
+    let id = params.int("story_id").ok_or_else(|| ApiError::bad("story_id is empty"))?;
+    let story = json!({ "_": "inputMediaStory", "peer": target(me, params, "from_chat_id").await?, "id": id });
+    media::sent(me, params, json!({ "media": story }), "story").await
+}
+
 fn kind_in(params: &Params) -> Option<&'static str> {
     ["photo", "video"].into_iter().find(|name| params.get(name).is_some() || params.files.contains_key(*name))
 }
@@ -111,14 +240,9 @@ async fn made(me: &Rc<Account>, chat: i64, answer: &Value, id: Option<i64>) -> R
 pub async fn send(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let kind = kind_in(params).ok_or_else(|| ApiError::bad("photo or video is needed"))?;
     let chat = whose(me, params).await?;
-    let mut ask = caption(me, params)?;
-    ask["peer"] = chat.into();
-    ask["random_id"] = util::random_id().into();
-    ask["period"] = params.int("active_period").unwrap_or(DAY).into();
-    ask["privacy_rules"] = rules(me, params).await?.into();
-    for (name, there) in [("post_to_chat_page", "pinned"), ("protect_content", "noforwards")] {
-        ask[there] = params.flag(name).into();
-    }
+    let mut ask = told(me, params, chat).await?;
+    let mut words = caption(me, params)?;
+    ["caption", "entities"].iter().for_each(|n| ask[*n] = words[*n].take());
     let ask = &ask;
     let send = |media: Value| async move {
         let mut ask = ask.clone();
@@ -130,6 +254,7 @@ pub async fn send(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> 
 }
 
 pub async fn change(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
+    let params = &with_content(params)?;
     let (chat, id) = (whose(me, params).await?, story_id(params)?);
     let mut ask = json!({});
     if params.all.get("caption").is_some_and(|c| !c.is_null()) {
@@ -137,6 +262,9 @@ pub async fn change(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError
     }
     ask["peer"] = chat.into();
     ask["id"] = id.into();
+    if let Some(areas) = places(params)? {
+        ask["media_areas"] = areas;
+    }
     if params.get("privacy").is_some() {
         ask["privacy_rules"] = rules(me, params).await?.into();
     }
@@ -178,12 +306,15 @@ pub async fn read(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> 
 }
 
 pub async fn react(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
-    let reaction = edit::wanted_reactions(params)?.into_iter().next().unwrap_or_else(|| json!({ "_": "reactionEmpty" }));
+    let reaction = reactions::wanted_reactions(params)?.into_iter().next().unwrap_or_else(|| json!({ "_": "reactionEmpty" }));
     set(me, "stories.sendReaction", json!({ "peer": target(me, params, "chat_id").await?, "story_id": story_id(params)?, "reaction": reaction })).await
 }
 
 pub async fn viewers(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let mut ask = json!({ "peer": whose(me, params).await?, "id": story_id(params)?, "offset": params.text("offset").unwrap_or_default(), "limit": params.limit(MOST) });
+    for (name, there) in [("contacts_only", "just_contacts"), ("reactions_first", "reactions_first"), ("forwards_first", "forwards_first")] {
+        ask[there] = params.flag(name).into();
+    }
     if let Some(query) = params.text("query") {
         ask["q"] = query.into();
     }
@@ -194,7 +325,7 @@ pub async fn viewers(me: &Rc<Account>, params: &Params) -> Result<Value, ApiErro
         match view["_"].as_str() {
             Some("storyView") => out["user"] = peers.user(view["user_id"].as_i64().unwrap_or(0)),
             Some("storyViewPublicRepost") => {
-                describe::who(&mut out, chat_id_of(&view["peer_id"]).unwrap_or(0), &peers, ["user", "chat"]);
+                shapes::who(&mut out, chat_id_of(&view["peer_id"]).unwrap_or(0), &peers, ["user", "chat"]);
                 out["repost_story_id"] = view["story"]["id"].clone();
                 out["date"] = view["story"]["date"].clone();
             }
@@ -205,7 +336,7 @@ pub async fn viewers(me: &Rc<Account>, params: &Params) -> Result<Value, ApiErro
             }
         }
         if view["reaction"].is_object() {
-            out["reaction"] = describe::reaction(&view["reaction"]);
+            out["reaction"] = shapes::reaction(&view["reaction"]);
         }
         out
     };
@@ -215,4 +346,27 @@ pub async fn viewers(me: &Rc<Account>, params: &Params) -> Result<Value, ApiErro
         out["next_offset"] = next.into();
     }
     Ok(out)
+}
+
+fn stealth(_: &Rc<Account>, answer: &Value) -> Value {
+    let found = answer["updates"].as_array().into_iter().flatten().find(|u| u["_"] == "updateStoriesStealthMode");
+    picked(&found.map_or(Value::Null, |u| u["stealth_mode"].clone()), &[("active_until_date", "active_until_date"), ("cooldown_until_date", "cooldown_until_date")])
+}
+
+pub async fn run(me: &Rc<Account>, method: &str, p: &Params) -> Result<Option<Value>, ApiError> {
+    Ok(Some(match method {
+        "sendstory" => send(me, p).await?,
+        "editstory" => change(me, p).await?,
+        "deletestory" | "deletestories" => delete(me, p).await?,
+        "getstories" => some(me, p).await?,
+        "getchatstories" => list(me, p).await?,
+        "getactivestories" => active(me, p).await?,
+        "pinstories" => pin(me, p, true).await?,
+        "unpinstories" => pin(me, p, false).await?,
+        "readstories" => read(me, p).await?,
+        "setstoryreaction" => react(me, p).await?,
+        "getstoryviewers" => viewers(me, p).await?,
+        "forwardstory" => forward(me, p).await?,
+        _ => return table::run(me, ROWS, method, p).await,
+    }))
 }

@@ -13,12 +13,13 @@ pub use inbox::Inbox;
 
 use crate::accounts::peers::{chat_id_of, CHANNEL_BASE};
 use crate::accounts::{Account, ApiError, App};
-use crate::engine::pause;
-use crate::methods::{self, Files, Params};
+use crate::engine::network::book;
 use crate::engine::session::Event;
-use crate::store::Change;
-use crate::util;
-use inbox::{Held, Mark, Step, Wanted, COMMON};
+use crate::engine::{pause, TEST};
+use crate::methods::params::{Files, Params};
+use crate::storage::Change;
+use crate::{methods, utils};
+use inbox::{BOT, COMMON, Held, Mark, QUERY, Step, Wanted};
 use rules::{Handler, Handlers};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -27,10 +28,13 @@ use tokio::sync::mpsc;
 
 const LONGEST_REST: f64 = 1.0;
 const LONGEST_WAIT: f64 = 50.0;
+const PLACE_LIMIT: f64 = 15.0;
 const CHANNEL_LIMIT: i32 = 100;
 const RETRY_MAX: f64 = 5.0;
 const SHOW_REFUSED_AFTER: f64 = 5.0;
 const STATE: &str = " state";
+const COMPLETED_WITHIN: f64 = 5.0;
+const WITH_REPLY: [&str; 4] = ["message", "edited_message", "channel_post", "edited_channel_post"];
 
 pub async fn run(me: Rc<Account>, mut events: mpsc::UnboundedReceiver<Event>) {
     while !me.closed.get() {
@@ -55,7 +59,7 @@ fn on_event(me: &Rc<Account>, event: Event) {
         }
         Event::KeyLost(key, why) => me.key_lost(key, why),
         Event::Updates(session, data) => {
-            me.inbox.borrow_mut().heard = util::now();
+            me.inbox.borrow_mut().heard = utils::now();
             match me.app.schema.read_object(&data) {
                 Ok(value) => take(me, value, me.pool().first_up() == Some(session), false),
                 Err(e) => {
@@ -70,13 +74,14 @@ fn on_event(me: &Rc<Account>, event: Event) {
 fn look(me: &Rc<Account>) -> f64 {
     act(me);
     kinds::connection(me);
-    let album = kinds::albums(me, util::now());
-    let (due, loose, rest) = me.inbox.borrow_mut().due(util::now());
+    let album = kinds::albums(me, utils::now());
+    let (due, loose, rest) = me.inbox.borrow_mut().due(utils::now());
     for (place, steps) in loose {
         apply(me, place, steps);
     }
     expire(me);
     me.forget_old();
+    me.learn_addresses();
     save(me);
     for place in due {
         tokio::task::spawn_local(catch_up(me.clone(), place));
@@ -155,6 +160,7 @@ fn note_chats(value: &mut Value) {
 pub fn affected(me: &Account, channel: Option<i64>, answer: &Value) {
     if answer["pts"].is_i64() && answer["pts_count"].is_i64() {
         let place = channel.unwrap_or(COMMON);
+        me.inbox.borrow_mut().mark(Mark::Pts(place, answer["pts"].as_i64().unwrap_or(0)));
         let ready = me.inbox.borrow_mut().feed(place, Step::new(answer, true));
         apply(me, place, ready);
         save(me);
@@ -173,6 +179,11 @@ fn mark(me: &Account, update: &Value) {
 }
 
 fn one(me: &Account, update: Value, first: bool, own: bool) {
+    match update["_"].as_str() {
+        Some("updateDcOptions") => book::learn_more(me.home() > TEST, &update["dc_options"]),
+        Some("updateConfig") => book::ask_again(me.home() > TEST),
+        _ => {}
+    }
     if update["_"] == "updateChannelTooLong" {
         let mut inbox = me.inbox.borrow_mut();
         let line = inbox.line(place_of(&update));
@@ -180,6 +191,19 @@ fn one(me: &Account, update: Value, first: bool, own: bool) {
             line.pts = update["pts"].as_i64().map_or(0, |pts| (pts - 1).max(1));
         }
         line.wanted = line.pts > 0;
+        return;
+    }
+    if me.is_bot && update["qts"].is_i64() {
+        let ready = me.inbox.borrow_mut().feed(BOT, Step::of_bot(update, own));
+        return apply(me, BOT, ready);
+    }
+    if let Some(id) = update["query_id"].as_i64().filter(|_| me.is_bot) {
+        let query = Mark::Message(QUERY, id);
+        let is_new = !me.inbox.borrow().is_own(&query);
+        if is_new {
+            me.inbox.borrow_mut().mark(query);
+            report(me, COMMON, None, update);
+        }
         return;
     }
     if update["pts"].is_i64() && update["pts_count"].is_i64() {
@@ -212,7 +236,7 @@ fn tell(me: &Account, place: i64, pts: Option<i64>, mut update: Value, held: boo
     let message = &update["message"];
     let id = message["id"].as_i64().filter(|_| name.starts_with("updateNew"));
     let marks: Vec<Mark> = pts.map(|p| Mark::Pts(place, p)).into_iter().chain(id.map(|i| Mark::Message(place, i))).collect();
-    if message["out"] == true {
+    if message["out"] == true || pts.is_some() && name.starts_with("updateDelete") {
         let mut inbox = me.inbox.borrow_mut();
         if marks.iter().any(|m| inbox.is_own(m)) {
             return;
@@ -250,6 +274,78 @@ fn tell(me: &Account, place: i64, pts: Option<i64>, mut update: Value, held: boo
 }
 
 fn push(me: &Account, kind: &str, body: &Value) {
+    let chat = body["chat"]["id"].as_i64().or(body["message"]["chat"]["id"].as_i64());
+    if let Some(chat) = chat.filter(|_| me.is_bot) {
+        let mut inbox = me.inbox.borrow_mut();
+        if let Some(line) = inbox.unfinished.get_mut(&chat) {
+            return line.push_back((kind.to_string(), body.clone()));
+        }
+        if missing_in(kind, body).is_some() {
+            inbox.unfinished.insert(chat, [(kind.to_string(), body.clone())].into());
+            inbox.begun.push(chat);
+            return inbox.news.notify_one();
+        }
+    }
+    queue(me, kind, body);
+}
+
+fn missing_in(kind: &str, body: &Value) -> Option<&'static str> {
+    let is_stub = |message: &Value| message["date"] == 0;
+    let is_apart = |message: &Value| message["business_connection_id"].is_string() || message["ephemeral_message_id"].is_i64();
+    match kind {
+        _ if is_apart(body) || is_apart(&body["message"]) => None,
+        "callback_query" if is_stub(&body["message"]) || is_stub(&body["message"]["reply_to_message"]) => Some("message"),
+        kind if WITH_REPLY.contains(&kind) => ["reply_to_message", "pinned_message"].into_iter().find(|name| is_stub(&body[*name])),
+        _ => None,
+    }
+}
+
+async fn complete(me: &Rc<Account>, chat: i64, kind: &str, name: &str, body: &mut Value) -> Result<(), ApiError> {
+    let of_a_button = kind == "callback_query";
+    let id = if of_a_button { &body["message"]["message_id"] } else { &body["message_id"] }.clone();
+    let mut wanted = vec![json!({ "_": "inputMessageReplyTo", "id": id })];
+    if of_a_button {
+        wanted.push(json!({ "_": "inputMessageCallbackQuery", "id": id, "query_id": body["id"] }));
+    }
+    let answer = match chat < -CHANNEL_BASE {
+        true => me.call_within("channels.getMessages", &json!({ "channel": chat, "id": wanted }), COMPLETED_WITHIN).await?,
+        false => me.call_within("messages.getMessages", &json!({ "id": wanted }), COMPLETED_WITHIN).await?,
+    };
+    let found = |id: &Value| answer["messages"].as_array().into_iter().flatten().find(|m| m["id"] == *id && m["_"] != "messageEmpty");
+    let replied = found(&body[name]["message_id"]).filter(|_| !of_a_button);
+    if let Some(mut message) = replied.and_then(|m| me.message(m)) {
+        message.as_object_mut().map(|m| m.remove("reply_to_message"));
+        body[name] = message;
+    }
+    if of_a_button {
+        answer["messages"].as_array().into_iter().flatten().filter(|m| m["id"] != id).for_each(|m| drop(me.message(m)));
+        if let Some(message) = found(&id).and_then(|m| me.message(m)) {
+            body["message"] = message;
+        }
+    }
+    Ok(())
+}
+
+async fn finish_line(me: Rc<Account>, chat: i64) {
+    loop {
+        let next = me.inbox.borrow_mut().unfinished.get_mut(&chat).and_then(|line| line.pop_front());
+        let Some((kind, mut body)) = next else { break };
+        if let Some(name) = missing_in(&kind, &body) {
+            if let Err(e) = complete(&me, chat, &kind, name, &mut body).await {
+                crate::notice!("[{}] the message behind an update cannot be fetched: {}", me.id, e.text);
+            }
+        }
+        queue(&me, &kind, &body);
+    }
+    let mut inbox = me.inbox.borrow_mut();
+    inbox.unfinished.remove(&chat);
+    inbox.acting -= 1;
+    drop(inbox);
+    save(&me);
+    me.inbox.borrow().news.notify_one();
+}
+
+fn queue(me: &Account, kind: &str, body: &Value) {
     if me.meter.blocked.get() || me.app.disk_is_full.get() {
         return;
     }
@@ -281,6 +377,11 @@ fn plan(me: &Account, handlers: Vec<Rc<Handler>>, body: &Value) {
 }
 
 fn act(me: &Rc<Account>) {
+    let begun = std::mem::take(&mut me.inbox.borrow_mut().begun);
+    for chat in begun {
+        me.inbox.borrow_mut().acting += 1;
+        tokio::task::spawn_local(finish_line(me.clone(), chat));
+    }
     let all = std::mem::take(&mut me.inbox.borrow_mut().acts);
     let Some((_, handlers)) = me.inbox.borrow().handlers.clone().filter(|_| !all.is_empty()) else { return };
     for (handler, body) in all {
@@ -379,10 +480,11 @@ impl Drop for Ticket<'_> {
 }
 
 async fn catch_up(me: Rc<Account>, place: i64) {
-    let began = util::now();
+    let began = utils::now();
     let result = if place == COMMON { common(&me).await } else { channel(&me, place).await };
     let failed = result.as_ref().err().map(|e| (e.wait as f64, e.wait > 0 || e.text.contains("Telegram answered")));
     let (ready, fails) = me.inbox.borrow_mut().caught_up(place, began, failed, RETRY_MAX);
+    let of_bot = if place == COMMON { me.inbox.borrow_mut().caught_up(BOT, began, failed, RETRY_MAX).0 } else { Vec::new() };
     if let Err(e) = result {
         let place = if place == COMMON { "chats".to_string() } else { format!("channel {}", -CHANNEL_BASE - place) };
         if fails > 1 && fails.is_power_of_two() && !me.closed.get() && me.gone.borrow().is_none() {
@@ -390,6 +492,7 @@ async fn catch_up(me: Rc<Account>, place: i64) {
         }
     }
     apply(&me, place, ready);
+    apply(&me, BOT, of_bot);
     save(&me);
     me.inbox.borrow().news.notify_one();
 }
@@ -404,6 +507,7 @@ async fn common(me: &Rc<Account>) -> Result<(), ApiError> {
         if pts == 0 {
             let state = me.call("updates.getState", &json!({})).await?;
             me.inbox.borrow_mut().set_position(&state, true);
+            me.inbox.borrow_mut().skipped();
             me.load_dialogs().await?;
             save(me);
             return Ok(());
@@ -434,12 +538,16 @@ async fn common(me: &Rc<Account>) -> Result<(), ApiError> {
         }
         save(me);
         if kind != "updates.differenceSlice" && kind != "updates.differenceTooLong" {
+            me.inbox.borrow_mut().skipped();
             return Ok(());
         }
     }
 }
 
 fn missed(me: &Rc<Account>, place: i64, answer: &mut Value) {
+    if me.inbox.borrow().is_skipping() {
+        return;
+    }
     if let Value::Array(messages) = answer["new_messages"].take() {
         for message in messages {
             let channel = chat_id_of(&message["peer_id"]).is_some_and(|id| id < -CHANNEL_BASE);
@@ -450,7 +558,7 @@ fn missed(me: &Rc<Account>, place: i64, answer: &mut Value) {
     if let Value::Array(updates) = answer["other_updates"].take() {
         for update in updates {
             let there = place_of(&update);
-            if update["_"] == "updateChannelTooLong" || there != place && update["pts_count"].is_i64() {
+            if update["_"] == "updateChannelTooLong" || there != place && update["pts_count"].is_i64() || me.is_bot && update["query_id"].is_i64() && !update["qts"].is_i64() {
                 one(me, update, true, false);
             } else {
                 let pts = update["pts"].as_i64().filter(|_| update["pts_count"].is_i64());
@@ -475,7 +583,7 @@ async fn channel(me: &Rc<Account>, place: i64) -> Result<(), ApiError> {
             }
             other => other?,
         };
-        if me.closed.get() {
+        if me.closed.get() || me.inbox.borrow_mut().line(place).fetched_to() == 0 {
             return Ok(());
         }
         let next = if answer["_"] == "updates.channelDifferenceTooLong" {
@@ -529,6 +637,30 @@ pub fn hook_is_set() -> ApiError {
     ApiError::new(409, "Conflict: can't use getUpdates method while webhook is active; use deleteWebhook to delete the webhook first")
 }
 
+pub fn skip(me: &Account) {
+    let mut inbox = me.inbox.borrow_mut();
+    let next = inbox.skip();
+    inbox.pending.push(Change::Confirmed(next));
+}
+
+pub async fn placed(me: &Account) {
+    let end = utils::now() + PLACE_LIMIT;
+    let wake = me.inbox.borrow().wake.clone();
+    loop {
+        let woken = wake.notified();
+        tokio::pin!(woken);
+        woken.as_mut().enable();
+        let left = end - utils::now();
+        if me.inbox.borrow_mut().is_placed() || me.closed.get() || me.gone.borrow().is_some() || left <= 0.0 {
+            return;
+        }
+        tokio::select! {
+            _ = woken => {}
+            _ = pause(left.min(1.0)) => {}
+        }
+    }
+}
+
 pub fn end_reading(me: &Account) {
     let mut inbox = me.inbox.borrow_mut();
     inbox.reader += 1;
@@ -536,7 +668,7 @@ pub fn end_reading(me: &Account) {
 }
 
 pub async fn next(me: &Account, offset: i64, limit: usize, timeout: f64, allowed: Option<Vec<String>>, at_once: bool) -> Result<(i64, Vec<(i64, String)>), ApiError> {
-    let end = util::now() + timeout.clamp(0.0, LONGEST_WAIT);
+    let end = utils::now() + timeout.clamp(0.0, LONGEST_WAIT);
     let hooked = me.inbox.borrow().hook.is_some();
     let (wake, reader) = {
         let mut inbox = me.inbox.borrow_mut();
@@ -563,7 +695,7 @@ pub async fn next(me: &Account, offset: i64, limit: usize, timeout: f64, allowed
         }
         let found = me.inbox.borrow().first(limit);
         let count = found.len();
-        let left = end - util::now();
+        let left = end - utils::now();
         let refused = me.refusal().filter(|(time, _)| count == 0 && left <= 0.0 && *time > SHOW_REFUSED_AFTER);
         if let Some((_, why)) = refused {
             return Err(ApiError::new(503, format!("Service Unavailable: Telegram refuses the login of this account: {why}")));

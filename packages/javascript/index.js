@@ -53,10 +53,10 @@ export class Client {
   #ended;
   #end = () => {};
 
-  constructor(name = "my_account", { apiId, apiHash, phoneNumber, password, sessionString, parseMode, skipUpdates = false, sleepThreshold = 60, workdir = ".", plugins } = {}) {
-    Object.assign(this, { name, apiId, apiHash, phoneNumber, sessionString, parseMode, skipUpdates, sleepThreshold, plugins });
+  constructor(name = "my_account", { apiId, apiHash, botToken, phoneNumber, password, sessionString, proxy, transport, testMode = false, parseMode, skipUpdates = false, sleepThreshold = 60, workdir = ".", plugins } = {}) {
+    Object.assign(this, { name, apiId, apiHash, phoneNumber, transport, testMode, parseMode, skipUpdates, sleepThreshold, plugins });
     this.#desk.changed = () => this.#engine && this.#listen();
-    Object.defineProperty(this, "password", { value: password });
+    for (const [secret, value] of Object.entries({ botToken, password, sessionString, proxy })) Object.defineProperty(this, secret, { value });
     this.folder = resolve(workdir, name);
     this.me = undefined;
   }
@@ -239,6 +239,7 @@ export class Client {
     const { accounts } = await engine.ask("admin/getAccounts");
     this.#account = accounts[0]?.id;
     if (accounts.length) {
+      if (this.proxy || this.transport) await engine.ask("setProxy", this.#way(), this.#account);
       try {
         this.me = wrap(await engine.ask("getMe", {}, this.#account), "User", this);
         return;
@@ -254,19 +255,28 @@ export class Client {
     console.log("Logged in as", this.me.fullName);
   }
 
+  #way() {
+    return { proxy: this.proxy, transport: this.transport };
+  }
+
   async #logIn(engine, terminal) {
     const showWay = (state) => state.state === "code" && console.log(`Telegram has sent you a code ${WAYS[state.sent_by] ?? ""}`.trimEnd());
     let state;
     while (!state) {
       try {
-        const phone = this.sessionString ? undefined : (this.phoneNumber ?? (await terminal.ask("Phone number with country code, for example +15551234567: ", /^[+\d ()-]+$/)));
-        state = await engine.ask("login", this.sessionString ? { session: this.sessionString } : { phone_number: phone });
+        let who = { bot_token: this.botToken };
+        if (!this.botToken && this.sessionString) who = { session: this.sessionString };
+        else if (!this.botToken) {
+          const given = this.phoneNumber ?? (await terminal.ask("Phone number with country code, for example +15551234567, or the token of a bot: ", /^([+\d ()-]+|\d+:[\w-]+)$/));
+          who = { [given.includes(":") ? "bot_token" : "phone_number"]: given };
+        }
+        state = await engine.ask("login", { ...who, ...this.#way(), test_mode: this.testMode || undefined });
         showWay(state);
       } catch (problem) {
         if (problem.message.includes("API_ID")) {
           throw new ApiError(`apiId and apiHash do not belong together, look at ${WHERE}. If you typed them here, delete ${join(this.folder, ".env")} and start again`);
         }
-        if (this.sessionString || this.phoneNumber || !problem.message.includes("phone number is wrong")) throw problem;
+        if (this.botToken || this.sessionString || this.phoneNumber || !/phone number is wrong|bot token/.test(problem.message)) throw problem;
         console.log(problem.message);
       }
     }

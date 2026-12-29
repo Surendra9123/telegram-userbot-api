@@ -3,12 +3,11 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
-use super::{Def, Kind, Schema, FLAG_FIELDS, NO, VECTOR, YES};
-use crate::engine::put_bytes;
-use crate::engine::session;
-use crate::util;
-use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD, URL_SAFE};
+use super::{Def, FLAG_FIELDS, Kind, NO, Schema, VECTOR, YES};
+use crate::engine::{put_bytes, session};
+use crate::utils;
 use base64::engine::DecodePaddingMode;
+use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STANDARD, URL_SAFE};
 use base64::{alphabet, Engine};
 use serde_json::{Map, Value};
 use std::rc::Rc;
@@ -223,10 +222,10 @@ impl Writer<'_> {
 
     fn usual(&self, name: &str, kind: &Kind, given: &Map<String, Value>, depth: usize) -> Option<Value> {
         match (name, kind) {
-            ("random_id", Kind::Long) => return Some(Value::from(util::random_id())),
+            ("random_id", Kind::Long) => return Some(Value::from(utils::random_id())),
             ("random_id", Kind::List(_)) => {
                 let count = given.get("id")?.as_array()?.len();
-                return Some((0..count).map(|_| util::random_id()).collect());
+                return Some((0..count).map(|_| utils::random_id()).collect());
             }
             ("hash", Kind::Long | Kind::Int) if self.relaxed || depth > 0 => return Some(Value::from(0)),
             _ => {}

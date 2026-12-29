@@ -58,6 +58,18 @@ A message in a chat. Also one Telegram writes itself, such as "Anna has joined t
 | `paid_star_count`? | number | How many Telegram Stars the sender paid to write it |
 | `is_mentioned`? | true or false | It mentions this account or answers it |
 | `is_scheduled`? | true or false | It is not sent yet, see [Later](../user-methods.md#later) |
+| `is_from_offline`? | true or false | It was sent by itself, for example as the greeting of a business |
+| `sender_tag`? | text | What is written next to the name of the sender |
+| `sender_business_bot`? | [User](chats.md#user) | The bot that wrote it in the name of a business |
+| `business_connection_id`? | text | The business connection it came through, see [BusinessConnection](business.md#businessconnection) |
+| `guest_query_id`? | text | Give this to `answerGuestQuery`. Only in the update `guest_message` |
+| `guest_bot_caller_user`? | [User](chats.md#user) | Who has called a bot that is not in the chat |
+| `guest_bot_caller_chat`? | [Chat](chats.md#chat) | The same, if it was a channel or group |
+| `ephemeral_message_id`? | number | Number of a message only one person sees. `message_id` is 0 then |
+| `receiver_user`? | [User](chats.md#user) | Who sees such a message |
+| `direct_messages_topic`? | [DirectMessagesTopic](members.md#directmessagestopic) | With whom the channel is writing in its direct messages |
+| `suggested_post_info`? | [SuggestedPostInfo](service.md#suggestedpostinfo) | It is a suggested post, and this is its price and date |
+| `is_paid_post`? | true or false | Somebody has paid for this post |
 {: .fields }
 
 **Text and media**
@@ -69,9 +81,10 @@ A message in a chat. Also one Telegram writes itself, such as "Anna has joined t
 | `caption`? | text | The text under the media |
 | `caption_entities`? | list of [MessageEntity](#messageentity) | The same for `caption` |
 | `show_caption_above_media`? | true or false | The caption stands above the media |
-| `media_type`? | text | Which kind of media it has: `photo`, `video`, `animation`, `audio`, `voice`, `video_note`, `document`, `sticker`, `location`, `venue`, `contact`, `dice`, `poll`, `checklist`, `paid_media`, `story`, `game`, `invoice`, `giveaway`, `giveaway_winners` or `unsupported` |
+| `media_type`? | text | Which kind of media it has: `photo`, `live_photo`, `video`, `animation`, `audio`, `voice`, `video_note`, `document`, `sticker`, `location`, `venue`, `contact`, `dice`, `poll`, `checklist`, `paid_media`, `story`, `game`, `invoice`, `giveaway`, `giveaway_winners`, `widget` or `unsupported` |
 | `media_group_id`? | text | All parts of an album have the same one |
 | `photo`? | list of [PhotoSize](media.md#photosize) | The photo in all its sizes, the largest is the last |
+| `live_photo`? | [LivePhoto](media.md#livephoto) | A photo that moves. `photo` is filled in too |
 | `video`? | [Video](media.md#video) | A video |
 | `animation`? | [Animation](media.md#animation) | A GIF or a video without sound. `document` is filled in too |
 | `document`? | [Document](media.md#document) | A file |
@@ -89,6 +102,14 @@ A message in a chat. Also one Telegram writes itself, such as "Anna has joined t
 | `has_media_spoiler`? | true or false | The media is hidden until it is touched |
 | `link_preview_options`? | [LinkPreviewOptions](#linkpreviewoptions) | How the preview of a link is shown, if that is not the usual way |
 | `effect_id`? | text | The animation that was sent with the message |
+| `web_page`? | [WebPage](service.md#webpage) | What the preview of a link shows |
+| `rich_message`? | [RichMessage](rich.md#richmessage) | A message with headings, tables, lists and more, instead of `text` |
+| `story`? | [StoryLink](#storylink) | A forwarded story |
+| `game`? | [Game](service.md#game) | A game |
+| `invoice`? | [Invoice](service.md#invoice) | A bill that can be paid |
+| `giveaway`? | [Giveaway](service.md#giveaway) | Prizes are given away |
+| `giveaway_winners`? | [GiveawayWinners](service.md#giveawaywinners) | The winners of a giveaway |
+| `widget`? | [Widget](service.md#widget) | A small web page inside the message |
 {: .fields }
 
 **Answers and forwards**
@@ -99,6 +120,8 @@ A message in a chat. Also one Telegram writes itself, such as "Anna has joined t
 | `external_reply`? | [ExternalReply](#externalreply) | The message it answers, if that is in another chat |
 | `quote`? | [Quote](#quote) | The part of the other message that is quoted |
 | `reply_to_story`? | [StoryLink](#storylink) | The story it answers |
+| `reply_to_checklist_task_id`? | number | The task of a checklist it answers |
+| `reply_to_poll_option_id`? | text | The answer of a poll it answers |
 | `forward_origin`? | [Origin](#origin) | Where it was forwarded from |
 | `is_automatic_forward`? | true or false | A post of the channel that Telegram copied to its discussion group |
 | `message_thread_id`? | number | The topic or the thread of comments it belongs to |
@@ -145,13 +168,80 @@ A message in a chat. Also one Telegram writes itself, such as "Anna has joined t
 | `video_chat_started`? | object | A video chat has started. An empty object |
 | `video_chat_ended`? | [VideoChatEnded](#videochatended) | A video chat is over |
 | `boost_added`? | [BoostAdded](#boostadded) | Somebody has boosted the group |
+| `video_chat_participants_invited`? | [InvitedUsers](service.md#invitedusers) | People were invited to the video chat |
+| `phone_call`? | [PhoneCall](service.md#phonecall) | There was a phone call |
+| `chat_background_set`? | [ChatBackground](service.md#chatbackground) | The background of the chat was changed |
+| `chat_theme_set`? | [ChatTheme](service.md#chattheme) | The colours of the chat were changed |
+| `chat_owner_left`? | [NewOwner](service.md#newowner) | The owner has left, somebody else will become the owner |
+| `chat_owner_changed`? | [NewOwner](service.md#newowner) | The chat has a new owner |
+| `community_chat_added`? | [CommunityLink](service.md#communitylink) | The chat now belongs to a community |
+| `community_chat_removed`? | object | It no longer does. An empty object |
+| `community_chat_joined`? | [CommunityLink](service.md#communitylink) | Somebody has joined through the community |
+| `proximity_alert_triggered`? | [ProximityAlert](service.md#proximityalert) | Somebody with a moving place has come near |
+| `checklist_tasks_done`? | [ChecklistTasksDone](service.md#checklisttasksdone) | Tasks of a checklist were ticked off or opened again |
+| `checklist_tasks_added`? | [ChecklistTasksAdded](service.md#checklisttasksadded) | Tasks were added to a checklist |
+| `poll_option_added`? | [PollOptionChange](service.md#polloptionchange) | An answer was added to a poll |
+| `poll_option_deleted`? | [PollOptionChange](service.md#polloptionchange) | An answer was removed from a poll |
+| `game_score`? | [GameScore](service.md#gamescore) | Somebody has scored in a game |
+| `protected_content_changed`? | [ProtectedContentChange](service.md#protectedcontentchange) | Forwarding was allowed or forbidden in a private chat |
+| `protected_content_requested`? | [ProtectedContentChange](service.md#protectedcontentchange) | Somebody asks to allow forwarding. `answerChatProtectedContentRequest` answers |
+| `suggested_profile_photo`? | list of [PhotoSize](media.md#photosize) | Somebody suggests this profile photo |
+| `suggested_birthday`? | [Birthdate](chats.md#birthdate) | Somebody suggests to enter this birthday |
+| `screenshot_taken`? | object | Somebody has taken a picture of the screen. An empty object, as the next two |
+| `contact_registered`? | object | A contact has joined Telegram |
+| `history_cleared`? | object | Older messages were deleted |
+| `custom_action`? | text | A text Telegram shows as it is |
 {: .fields }
 
-**Answer of** [`sendMessage`](../bot-methods.md#sending-files-and-updates), [`sendPhoto`](../bot-methods.md#sending-files-and-updates), [`sendVideo`](../bot-methods.md#sending-files-and-updates), [`sendAnimation`](../bot-methods.md#sending-files-and-updates), [`sendDocument`](../bot-methods.md#sending-files-and-updates), [`sendAudio`](../bot-methods.md#sending-files-and-updates), [`sendVoice`](../bot-methods.md#sending-files-and-updates), [`sendVideoNote`](../bot-methods.md#sending-files-and-updates), [`sendSticker`](../bot-methods.md#sending-files-and-updates) and [23 more methods](../types.md#what-every-method-answers)
+**Only in messages of Telegram itself, about bots**
 
-**Update** `message`, `channel_post`, `edited_message`, `edited_channel_post`
+| Field | Type | Meaning |
+|---|---|---|
+| `connected_website`? | text | The login on this website was allowed |
+| `write_access_allowed`? | [WriteAccessAllowed](bots.md#writeaccessallowed) | A bot may write now |
+| `web_app_data`? | [WebAppData](bots.md#webappdata) | What a web app has sent to the bot |
+| `users_shared`? | [UsersShared](bots.md#usersshared) | People were chosen with a button |
+| `chat_shared`? | [ChatShared](bots.md#chatshared) | A chat was chosen with a button |
+| `managed_bot_created`? | [ManagedBotCreated](bots.md#managedbotcreated) | A bot was made that this bot manages |
+| `passport_data`? | [PassportData](bots.md#passportdata) | Papers from Telegram Passport, encrypted |
+{: .fields }
 
-**Part of** [Messages](#messages), [Clicked](buttons.md#clicked), [Chat](chats.md#chat), [ChatInfo](chats.md#chatinfo), [ChatEvent](members.md#chatevent), [Album](updates.md#album)
+**Only in messages of Telegram itself, about money**
+
+| Field | Type | Meaning |
+|---|---|---|
+| `successful_payment`? | [SuccessfulPayment](bots.md#successfulpayment) | A bill was paid |
+| `refunded_payment`? | [SuccessfulPayment](bots.md#successfulpayment) | The money was given back |
+| `gift`? | [ReceivedGift](money.md#receivedgift) | A gift, see [Gifts](money.md#receivedgift) |
+| `unique_gift`? | [ReceivedUniqueGift](money.md#receiveduniquegift) | A gift that exists only once |
+| `gift_upgrade_sent`? | [ReceivedGift](money.md#receivedgift) | Somebody has paid for the upgrade of a gift |
+| `gift_purchase_offer`? | [GiftPurchaseOffer](money.md#giftpurchaseoffer) | Somebody wants to buy a gift. `answerGiftPurchaseOffer` answers |
+| `gift_purchase_offer_rejected`? | [GiftPurchaseOffer](money.md#giftpurchaseoffer) | Such an offer was refused or has ended |
+| `gifted_premium`? | [GiftedPremium](service.md#giftedpremium) | Telegram Premium as a gift |
+| `gift_code`? | [GiftedPremium](service.md#giftedpremium) | A code for Telegram Premium |
+| `gifted_stars`? | [GiftedAmount](service.md#giftedamount) | Telegram Stars as a gift |
+| `gifted_ton`? | [GiftedAmount](service.md#giftedamount) | TON as a gift |
+| `giveaway_created`? | object | A giveaway has begun. `prize_star_count` if the prize is Telegram Stars |
+| `giveaway_completed`? | [GiveawayCompleted](service.md#giveawaycompleted) | A giveaway has ended |
+| `giveaway_prize_stars`? | [GiveawayPrizeStars](service.md#giveawayprizestars) | Stars won in a giveaway |
+| `paid_message_price_changed`? | [PaidMessagePrice](service.md#paidmessageprice) | Messages now cost this many stars |
+| `direct_message_price_changed`? | [DirectMessagePrice](service.md#directmessageprice) | The same for messages to a channel |
+| `paid_messages_refunded`? | [PaidMessagesRefunded](service.md#paidmessagesrefunded) | Stars for messages were given back |
+| `paid_messages_waived`? | object | Messages of somebody no longer cost anything. An empty object |
+| `suggested_post_approved`? | [SuggestedPostChange](service.md#suggestedpostchange) | A suggested post was accepted |
+| `suggested_post_approval_failed`? | [SuggestedPostChange](service.md#suggestedpostchange) | It could not be paid |
+| `suggested_post_declined`? | [SuggestedPostChange](service.md#suggestedpostchange) | It was refused |
+| `suggested_post_paid`? | [SuggestedPostChange](service.md#suggestedpostchange) | The money for it has arrived |
+| `suggested_post_refunded`? | [SuggestedPostChange](service.md#suggestedpostchange) | The money for it was given back |
+| `ton_wallet_transfer`? | [WalletTransfer](wallet.md#wallettransfer) | TON were sent from one [wallet](wallet.md) to another |
+| `ton_connect_request`? | [TonConnectRequest](wallet.md#tonconnectrequest) | A program asks the wallet for something |
+{: .fields }
+
+**Answer of** [`sendMessage`](../bot-methods.md#sending-files-and-updates), [`sendPhoto`](../bot-methods.md#sending-files-and-updates), [`sendVideo`](../bot-methods.md#sending-files-and-updates), [`sendAnimation`](../bot-methods.md#sending-files-and-updates), [`sendDocument`](../bot-methods.md#sending-files-and-updates), [`sendAudio`](../bot-methods.md#sending-files-and-updates), [`sendVoice`](../bot-methods.md#sending-files-and-updates), [`sendVideoNote`](../bot-methods.md#sending-files-and-updates), [`sendSticker`](../bot-methods.md#sending-files-and-updates) and [35 more methods](../types.md#what-every-method-answers)
+
+**Update** `message`, `channel_post`, `edited_message`, `edited_channel_post`, `business_message`, `edited_business_message`, `guest_message`, `scheduled_message`
+
+**Part of** [Messages](#messages), [Clicked](buttons.md#clicked), [Chat](chats.md#chat), [ChatInfo](chats.md#chatinfo), [DirectMessagesTopic](members.md#directmessagestopic), [ChatEvent](members.md#chatevent), [ChecklistTasksDone](service.md#checklisttasksdone), [ChecklistTasksAdded](service.md#checklisttasksadded), [PollOptionChange](service.md#polloptionchange), [GameScore](service.md#gamescore), [SuggestedPostChange](service.md#suggestedpostchange), [GiveawayCompleted](service.md#giveawaycompleted), [CallbackQuery](bots.md#callbackquery), [PaidInvoice](money.md#paidinvoice), [SentWalletTransfer](wallet.md#sentwallettransfer), [Newsfeed](feed.md#newsfeed), [FeedItem](feed.md#feeditem), [Album](updates.md#album)
 
 ```json
 {
@@ -180,7 +270,7 @@ A part of a text that is more than plain text.
 | `date_time_format`? | text | How a `date_time` is written |
 {: .fields }
 
-**Part of** [Message](#message), [Quote](#quote), [Translation](#translation), [Poll](media.md#poll), [PollOption](media.md#polloption), [Checklist](media.md#checklist), [ChecklistTask](media.md#checklisttask), [Story](stories.md#story), [Album](updates.md#album), [DraftMessage](updates.md#draftmessage)
+**Part of** [Message](#message), [Quote](#quote), [Translation](#translation), [Poll](media.md#poll), [PollOption](media.md#polloption), [Checklist](media.md#checklist), [ChecklistTask](media.md#checklisttask), [Chat](chats.md#chat), [Story](stories.md#story), [PollOptionChange](service.md#polloptionchange), [GiftedPremium](service.md#giftedpremium), [BusinessChatLink](business.md#businesschatlink), [GiftDetails](money.md#giftdetails), [ReceivedGift](money.md#receivedgift), [ReceivedUniqueGift](money.md#receiveduniquegift), [OwnedGift](money.md#ownedgift), [AcquiredGift](money.md#acquiredgift), [FormattedText](rich.md#formattedtext), [SponsoredMessage](feed.md#sponsoredmessage), [Album](updates.md#album), [DraftMessage](updates.md#draftmessage)
 
 ## MessageId
 
@@ -210,7 +300,7 @@ A page of messages, the newest first.
 | `next_offset`? | text | Give this as `offset` to get the next page. Only when all chats are searched |
 {: .fields }
 
-**Answer of** [`getChatHistory`](../user-methods.md#chats-history-and-members), [`searchMessages`](../user-methods.md#chats-history-and-members)
+**Answer of** [`getChatHistory`](../user-methods.md#chats-history-and-members), [`searchMessages`](../user-methods.md#chats-history-and-members), [`searchPosts`](../user-methods.md#chats-history-and-members), [`getDirectMessagesTopicHistory`](../user-methods.md#direct-messages-of-a-channel)
 
 ```json
 {
@@ -231,6 +321,7 @@ The part of a message that somebody quotes in an answer.
 | `position` | number | Where they begin in the other message, counted in UTF-16 units |
 | `is_manual`? | true or false | The writer chose these words, Telegram did not |
 | `entities`? | list of [MessageEntity](#messageentity) | Bold words, links and so on in them |
+| `rich_texts`? | list of any value | The same, if they come from a [RichMessage](rich.md#richmessage) |
 {: .fields }
 
 **Part of** [Message](#message)
@@ -247,6 +338,7 @@ The message somebody answers from another chat.
 | `media_type`? | text | Its kind of media, as in [Message](#message). The media itself is in a field of this name |
 | `photo`? | list of [PhotoSize](media.md#photosize) | The photo in all its sizes |
 | `video`? | [Video](media.md#video) | A video |
+| `live_photo`? | [LivePhoto](media.md#livephoto) | A photo that moves |
 | `animation`? | [Animation](media.md#animation) | A GIF |
 | `document`? | [Document](media.md#document) | A file |
 | `audio`? | [Audio](media.md#audio) | A piece of music |
@@ -260,6 +352,12 @@ The message somebody answers from another chat.
 | `poll`? | [Poll](media.md#poll) | A poll |
 | `checklist`? | [Checklist](media.md#checklist) | A list of tasks |
 | `paid_media`? | [PaidMediaInfo](media.md#paidmediainfo) | Media that costs Telegram Stars |
+| `story`? | [StoryLink](#storylink) | A story |
+| `game`? | [Game](service.md#game) | A game |
+| `invoice`? | [Invoice](service.md#invoice) | A bill |
+| `giveaway`? | [Giveaway](service.md#giveaway) | A giveaway |
+| `giveaway_winners`? | [GiveawayWinners](service.md#giveawaywinners) | The winners of a giveaway |
+| `widget`? | [Widget](service.md#widget) | A small web page |
 | `has_media_spoiler`? | true or false | The media is hidden until it is touched |
 {: .fields }
 
@@ -278,7 +376,7 @@ Where a forwarded or quoted message comes from.
 | `sender_chat`? | [Chat](chats.md#chat) | The group, for `chat` |
 | `chat`? | [Chat](chats.md#chat) | The channel, for `channel` |
 | `message_id`? | number | Number of the post in the channel |
-| `author_signature`? | text | Name of the author under the post |
+| `author_signature`? | text | Name of the author, for `chat` and `channel` |
 {: .fields }
 
 **Part of** [Message](#message), [ExternalReply](#externalreply), [Album](updates.md#album)
@@ -307,7 +405,7 @@ A story, only by its number.
 | `chat`? | [Chat](chats.md#chat) | Whose story it is |
 {: .fields }
 
-**Part of** [Message](#message)
+**Part of** [Message](#message), [ExternalReply](#externalreply)
 
 ## ReactionType
 

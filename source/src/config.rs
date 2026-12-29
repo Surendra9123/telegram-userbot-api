@@ -3,7 +3,9 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
-use crate::log;
+use crate::engine::network::framing::Shape;
+use crate::engine::network::proxy::{read, Entry};
+use crate::utils::log;
 use std::collections::HashMap;
 use std::net::IpAddr;
 
@@ -58,12 +60,14 @@ const PER_ACCOUNT: [Rule; LIMITS] = [
     number("KNOWN_PEOPLE_DAYS", "90", "90", (0, 36500), "days a person or chat is remembered after it was last seen"),
 ];
 
-const PROGRAM: [Rule; 9] = [
+const PROGRAM: [Rule; 11] = [
     word("API_ID", "", "", "from my.telegram.org"),
     word("API_HASH", "", "", "from my.telegram.org"),
     word("LISTEN", "127.0.0.1", "127.0.0.1", "address to listen on; any other than 127.0.0.1 or ::1 needs PUBLIC=yes"),
     number("PORT", "8090", "8090", (1, 65535), "port to listen on"),
     number("CONNECTIONS", "2", "1", (1, 10), "connections to Telegram per account"),
+    word("PROXY", "", "", "proxies to Telegram, separated by spaces; of several the quickest that works is used, another one when it fails: socks5://user:password@host:port, socks4://, http://, https://, mtproxy://secret@host:port, web://secret@host, tg:// and t.me links, direct"),
+    word("TRANSPORT", "abridged", "abridged", "how packets are packed on the way to Telegram: abridged, intermediate, padded, full, obfuscated_abridged, obfuscated_intermediate or obfuscated_padded"),
     word("PUBLIC", "no", "no", "yes: strangers use this server; sets the careful values given in brackets below"),
     word("LOCAL_FILES", "yes", "no", "accounts may send files of this server with file:///path"),
     word("LOCAL_ADDRESSES", "yes", "no", "webhooks and links may point to this server and its private network"),
@@ -102,6 +106,8 @@ pub struct Config {
     pub listen: IpAddr,
     pub port: u16,
     pub connections: usize,
+    pub entries: Vec<Entry>,
+    pub shape: Shape,
     pub public: bool,
     pub local_files: bool,
     pub local_addresses: bool,
@@ -165,7 +171,7 @@ pub fn load(path: &str, piped: bool) -> Result<Config, String> {
         found.insert(name.trim().to_string(), value.trim().trim_matches(['"', '\'']).to_string());
     }
     if piped {
-        found.extend(["API_ID", "API_HASH"].into_iter().filter_map(|name| Some((name.to_string(), std::env::var(name).ok()?))));
+        found.extend(["API_ID", "API_HASH"].into_iter().filter_map(|name| Some((name.to_string(), std::env::var(name).ok().filter(|v| !v.is_empty())?))));
     }
     let mut given = Given { path, found, public: false };
     let public = given.yes("PUBLIC")?;
@@ -187,6 +193,8 @@ pub fn load(path: &str, piped: bool) -> Result<Config, String> {
         listen,
         port: given.number("PORT")? as u16,
         connections: given.number("CONNECTIONS")? as usize,
+        entries: read(&given.text("PROXY").0.into()).map_err(|e| format!("{path}: PROXY: {e}"))?,
+        shape: Shape::named(&given.text("TRANSPORT").0).map_err(|e| format!("{path}: {e}"))?,
         public,
         local_files: given.yes("LOCAL_FILES")?,
         local_addresses: given.yes("LOCAL_ADDRESSES")?,

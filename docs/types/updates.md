@@ -1,8 +1,8 @@
 ---
 title: Updates
-description: "What a program is told without asking. Which kinds there are and how to get them: [Updates](../updates.md) and [Handlers](../handlers.md): Update, DeletedMessages, Album, MessageReaction, MessageReactionCount, MessageViews, …"
+description: "What a program is told without asking. Which kinds there are and how to get them: [Updates](../updates.md) and [Handlers](../handlers.md): Update, DeletedMessages, DeletedScheduledMessages, Album, MessageReaction, MessageReactionCount, …"
 parent: Types
-nav_order: 8
+nav_order: 15
 generated: true
 ---
 
@@ -12,6 +12,7 @@ What a program is told without asking. Which kinds there are and how to get them
 
 * [Update](#update)
 * [DeletedMessages](#deletedmessages)
+* [DeletedScheduledMessages](#deletedscheduledmessages)
 * [Album](#album)
 * [MessageReaction](#messagereaction)
 * [MessageReactionCount](#messagereactioncount)
@@ -29,6 +30,9 @@ What a program is told without asking. Which kinds there are and how to get them
 * [VideoChat](#videochat)
 * [NewLogin](#newlogin)
 * [Connection](#connection)
+* [ChatMemberUpdated](#chatmemberupdated)
+* [ChatBoostUpdated](#chatboostupdated)
+* [ChatBoostRemoved](#chatboostremoved)
 * [WebhookInfo](#webhookinfo)
 {: .names }
 
@@ -59,10 +63,48 @@ One update. Beside `update_id` it has exactly one more field, and the name of th
 | `user_status`? | [UserStatus](#userstatus) | Somebody came online or went offline |
 | `user_updated`? | [UserUpdated](#userupdated) | Somebody has changed the profile |
 | `user_blocked`? | [UserBlocked](#userblocked) | This account has blocked or unblocked somebody |
+| `scheduled_message`? | [Message](messages.md#message) | A message was planned, see [Later](../user-methods.md#later) |
+| `deleted_scheduled_messages`? | [DeletedScheduledMessages](#deletedscheduledmessages) | Planned messages were deleted or sent |
+| `star_balance`? | [StarAmount](account.md#staramount) | The balance of Telegram Stars has changed |
+| `wallet`? | [WalletUpdate](wallet.md#walletupdate) | Something has happened in the [wallet](wallet.md) |
+| `gift_auction`? | [GiftAuctionUpdate](money.md#giftauctionupdate) | Something has happened in an auction |
+| `gift_craft_failed`? | [GiftCraftFailed](money.md#giftcraftfailed) | A gift could not be made out of others |
 | `call`? | [Call](#call) | A phone call |
 | `video_chat`? | [VideoChat](#videochat) | A video chat has started, changed or ended |
 | `new_login`? | [NewLogin](#newlogin) | Somebody has logged in to this account |
 | `connection`? | [Connection](#connection) | The connection to Telegram was lost or is there again |
+{: .fields }
+
+**Only for bots**
+
+| Field | Type | Meaning |
+|---|---|---|
+| `callback_query`? | [CallbackQuery](bots.md#callbackquery) | A button was pressed |
+| `inline_query`? | [InlineQuery](bots.md#inlinequery) | Somebody asks in inline mode |
+| `chosen_inline_result`? | [ChosenInlineResult](bots.md#choseninlineresult) | Somebody has sent a result of the inline mode |
+| `my_chat_member`? | [ChatMemberUpdated](#chatmemberupdated) | The bot was added, removed, promoted or blocked |
+| `chat_member`? | [ChatMemberUpdated](#chatmemberupdated) | The same for another member. The bot has to be an administrator |
+| `pre_checkout_query`? | [PreCheckoutQuery](bots.md#precheckoutquery) | Somebody wants to pay. Answer within 10 seconds |
+| `shipping_query`? | [ShippingQuery](bots.md#shippingquery) | Somebody has entered an address |
+| `purchased_paid_media`? | [PurchasedPaidMedia](bots.md#purchasedpaidmedia) | Somebody has bought photos or videos |
+| `subscription`? | [BotSubscription](bots.md#botsubscription) | A subscription has changed |
+| `chat_boost`? | [ChatBoostUpdated](#chatboostupdated) | A chat was boosted |
+| `removed_chat_boost`? | [ChatBoostRemoved](#chatboostremoved) | A boost has ended |
+| `business_connection`? | [BusinessConnection](business.md#businessconnection) | A business account has connected the bot or ended that |
+| `business_message`? | [Message](messages.md#message) | A new message in a chat of a business account |
+| `edited_business_message`? | [Message](messages.md#message) | A changed one |
+| `deleted_business_messages`? | [DeletedBusinessMessages](business.md#deletedbusinessmessages) | Messages of such a chat were deleted |
+| `guest_message`? | [Message](messages.md#message) | The bot was called in a chat it is not in. `answerGuestQuery` answers |
+| `managed_bot`? | [ManagedBotUpdated](bots.md#managedbotupdated) | A bot this bot manages was made or changed |
+| `widget_query`? | [WidgetQuery](bots.md#widgetquery) | A widget asks for data |
+| `shared_widget_query`? | [WidgetQuery](bots.md#widgetquery) | A shared widget is put into a chat |
+| `stopped_message_generation`? | [StoppedGeneration](bots.md#stoppedgeneration) | Somebody does not want to see the rest of a message that is being written |
+{: .fields }
+
+**For everybody**
+
+| Field | Type | Meaning |
+|---|---|---|
 | `raw`? | object | What Telegram has sent, unchanged |
 {: .fields }
 
@@ -89,6 +131,7 @@ Messages were deleted.
 |---|---|---|
 | `message_ids` | list of numbers | Their numbers |
 | `chat`? | [Chat](chats.md#chat) | Where they were. Telegram only says that for channels and supergroups |
+| `ephemeral_message_ids`? | list of numbers | Numbers of messages only one person has seen |
 {: .fields }
 
 **Update** `deleted_messages`
@@ -97,6 +140,26 @@ Messages were deleted.
 {
   "message_ids": [42],
   "chat": {"id": -1001234567890, "type": "supergroup", "title": "Team"}
+}
+```
+
+## DeletedScheduledMessages
+
+Planned messages were deleted or sent.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `chat` | [Chat](chats.md#chat) | Where |
+| `message_ids` | list of numbers | Their numbers among the planned messages |
+| `sent_message_ids`? | list of numbers | Their new numbers, if they were sent |
+{: .fields }
+
+**Update** `deleted_scheduled_messages`
+
+```json
+{
+  "chat": {"id": -1001234567890, "type": "supergroup", "title": "Team"},
+  "message_ids": [42]
 }
 ```
 
@@ -151,7 +214,7 @@ Somebody has reacted to a message of this account.
 | `date` | number | When |
 | `user`? | [User](chats.md#user) | Who, if it was a person |
 | `actor_chat`? | [Chat](chats.md#chat) | Who, if it was a channel |
-| `old_reaction` | list of [ReactionType](messages.md#reactiontype) | Always empty, Telegram does not say what was there before |
+| `old_reaction` | list of [ReactionType](messages.md#reactiontype) | The reactions before. Always empty for a person, Telegram only says it to bots |
 | `new_reaction` | list of [ReactionType](messages.md#reactiontype) | The reactions |
 {: .fields }
 
@@ -291,7 +354,10 @@ Somebody wants to join a chat.
 | `from` | [User](chats.md#user) | Who |
 | `user_chat_id` | number | Write to them with this `chat_id` |
 | `date` | number | When |
-| `pending_count` | number | How many requests are open |
+| `pending_count`? | number | How many requests are open. Not for bots |
+| `bio`? | text | What they write about themselves. Only for bots |
+| `invite_link`? | [ChatInviteLink](members.md#chatinvitelink) | The link they have used. Only for bots |
+| `query_id`? | text | Give this to `answerChatJoinRequestQuery`. Only for bots |
 {: .fields }
 
 **Update** `chat_join_request`
@@ -301,8 +367,7 @@ Somebody wants to join a chat.
   "chat": {"id": -1001234567890, "type": "supergroup", "title": "Team"},
   "from": {"id": 1234567, "is_bot": false, "first_name": "Anna"},
   "user_chat_id": 1234567,
-  "date": 1798416000,
-  "pending_count": 1
+  "date": 1798416000
 }
 ```
 
@@ -513,6 +578,85 @@ The connection to Telegram was lost or is there again.
 | `is_connected` | true or false | It is there |
 | `date` | number | When |
 {: .fields }
+
+**Update** `connection`
+
+```json
+{
+  "is_connected": true,
+  "date": 1798416000
+}
+```
+
+## ChatMemberUpdated
+
+Somebody has joined, left, was promoted or restricted.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `chat` | [Chat](chats.md#chat) | Where |
+| `from` | [User](chats.md#user) | Who has done it |
+| `date` | number | When |
+| `old_chat_member` | [ChatMember](members.md#chatmember) | What they were before |
+| `new_chat_member` | [ChatMember](members.md#chatmember) | What they are now |
+| `invite_link`? | [ChatInviteLink](members.md#chatinvitelink) | The link they have used |
+| `via_join_request`? | true or false | An administrator has let them in |
+| `via_chat_folder_invite_link`? | true or false | They came with a link to a folder |
+{: .fields }
+
+**Update** `chat_member`, `my_chat_member`
+
+```json
+{
+  "chat": {"id": -1001234567890, "type": "supergroup", "title": "Team"},
+  "from": {"id": 1234567, "is_bot": false, "first_name": "Anna"},
+  "date": 1798416000,
+  "old_chat_member": {"status": "administrator", "user": {"id": 1234567, "is_bot": false, "first_name": "Anna"}},
+  "new_chat_member": {"status": "administrator", "user": {"id": 1234567, "is_bot": false, "first_name": "Anna"}}
+}
+```
+
+## ChatBoostUpdated
+
+A chat was boosted.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `chat` | [Chat](chats.md#chat) | Which chat |
+| `boost` | [ChatBoost](members.md#chatboost) | The boost |
+{: .fields }
+
+**Update** `chat_boost`
+
+```json
+{
+  "chat": {"id": -1001234567890, "type": "supergroup", "title": "Team"},
+  "boost": {"boost_id": "5e1f…", "add_date": 1798416000, "expiration_date": 1801008000, "source": {"source": "premium"}}
+}
+```
+
+## ChatBoostRemoved
+
+A boost has ended.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `chat` | [Chat](chats.md#chat) | Which chat |
+| `boost_id` | text | Its number |
+| `remove_date` | number | When |
+| `source` | [ChatBoostSource](members.md#chatboostsource) | Where it came from |
+{: .fields }
+
+**Update** `removed_chat_boost`
+
+```json
+{
+  "chat": {"id": -1001234567890, "type": "supergroup", "title": "Team"},
+  "boost_id": "5e1f…",
+  "remove_date": 1798502400,
+  "source": {"source": "premium"}
+}
+```
 
 ## WebhookInfo
 

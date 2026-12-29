@@ -3,18 +3,20 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
-use super::kinds::{Memory, CONNECTION};
+use super::kinds::{CONNECTION, Memory};
 use super::rules::{Handler, Handlers};
 use super::webhook::Hook;
-use crate::methods::message::Recent;
-use crate::store::{Change, Waiting};
-use crate::util;
+use crate::shapes::recent::Recent;
+use crate::storage::{Change, Waiting};
+use crate::utils;
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use tokio::sync::Notify;
 
 pub const COMMON: i64 = 0;
+pub const BOT: i64 = -1;
+pub const QUERY: i64 = -2;
 
 const GAP_WAIT: f64 = 0.3;
 const SILENCE: f64 = 900.0;
@@ -26,6 +28,29 @@ const USUAL_LENGTH: usize = 1024;
 const COMPLAIN_EVERY: f64 = 3600.0;
 const MARKS: usize = 5000;
 const USUAL: [&str; 4] = ["message", "edited_message", "channel_post", "edited_channel_post"];
+const USUAL_FOR_BOTS: [&str; 21] = [
+    "callback_query",
+    "inline_query",
+    "chosen_inline_result",
+    "pre_checkout_query",
+    "shipping_query",
+    "purchased_paid_media",
+    "my_chat_member",
+    "chat_join_request",
+    "poll",
+    "business_connection",
+    "business_message",
+    "edited_business_message",
+    "deleted_business_messages",
+    "guest_message",
+    "widget_query",
+    "shared_widget_query",
+    "stopped_message_generation",
+    "managed_bot",
+    "subscription",
+    "chat_boost",
+    "removed_chat_boost",
+];
 
 pub struct Step {
     pub pts: i64,
@@ -39,7 +64,11 @@ pub struct Step {
 impl Step {
     pub fn new(numbers: &Value, own: bool) -> Self {
         let number = |name: &str| numbers[name].as_i64().unwrap_or(0);
-        Step { pts: number("pts"), count: number("pts_count"), at: util::now(), own, strange: false, update: None }
+        Step { pts: number("pts"), count: number("pts_count"), at: utils::now(), own, strange: false, update: None }
+    }
+
+    pub fn of_bot(update: Value, own: bool) -> Self {
+        Step { pts: update["qts"].as_i64().unwrap_or(0) + 1, count: 1, at: utils::now(), own, strange: false, update: Some(update) }
     }
 }
 
@@ -82,9 +111,10 @@ struct Entry {
 pub type Wanted = (i64, Option<String>);
 
 pub struct Inbox {
+    is_bot: bool,
+    skipping: bool,
     lines: HashMap<i64, Line>,
     moved: HashSet<i64>,
-    qts: i64,
     date: i64,
     changed: bool,
     queue: VecDeque<Entry>,
@@ -108,6 +138,8 @@ pub struct Inbox {
     pub handlers: Option<(u64, Rc<Handlers>)>,
     pub acts: Vec<(Rc<Handler>, Value)>,
     pub acting: usize,
+    pub unfinished: HashMap<i64, VecDeque<(String, Value)>>,
+    pub begun: Vec<i64>,
     pub hook: Option<Rc<Hook>>,
     pub pending: Vec<Change>,
     stored: i64,
@@ -147,7 +179,7 @@ impl Line {
         }
         self.waiting = left;
         self.wanted |= self.waiting.iter().any(|s| s.strange);
-        self.gap_since = if self.waiting.is_empty() { None } else { self.gap_since.or(Some(util::now())) };
+        self.gap_since = if self.waiting.is_empty() { None } else { self.gap_since.or(Some(utils::now())) };
         ready
     }
 
@@ -171,15 +203,17 @@ impl Line {
 }
 
 impl Inbox {
-    pub fn load(state: &Value, channels: HashMap<i64, i32>, updates: Vec<Waiting>) -> Self {
+    pub fn load(is_bot: bool, state: &Value, channels: HashMap<i64, i32>, updates: Vec<Waiting>) -> Self {
         let number = |name: &str| state[name].as_i64().unwrap_or(0);
         let mut lines: HashMap<i64, Line> = channels.into_iter().map(|(id, pts)| (id, Line { pts: pts as i64, ..Line::default() })).collect();
         lines.insert(COMMON, Line { pts: number("pts"), wanted: true, ..Line::default() });
+        lines.insert(BOT, Line { pts: number("qts") + 1, ..Line::default() });
         let last = updates.last().map_or(0, |u| u.id);
         Inbox {
+            is_bot,
+            skipping: false,
             lines,
             moved: HashSet::new(),
-            qts: number("qts"),
             date: number("date"),
             changed: false,
             bytes: updates.iter().map(|u| u.size).sum(),
@@ -196,13 +230,15 @@ impl Inbox {
             news: Rc::new(Notify::new()),
             reader: 0,
             at_once: false,
-            heard: util::now(),
+            heard: utils::now(),
             held: Vec::new(),
             recent: Recent::default(),
             memory: Memory::default(),
             handlers: None,
             acts: Vec::new(),
             acting: 0,
+            unfinished: HashMap::new(),
+            begun: Vec::new(),
             hook: Hook::saved(&state["webhook"]),
             pending: Vec::new(),
             stored: last,
@@ -221,7 +257,7 @@ impl Inbox {
 
     pub fn feed(&mut self, place: i64, step: Step) -> Vec<Step> {
         let line = self.lines.entry(place).or_default();
-        if line.pts == 0 && place != COMMON {
+        if line.pts == 0 && place > COMMON {
             line.pts = (step.pts - step.count).max(1);
         }
         line.waiting.push(step);
@@ -234,7 +270,7 @@ impl Inbox {
     }
 
     fn advanced(&mut self, place: i64, really: bool) {
-        if really && place == COMMON {
+        if really && place <= COMMON {
             self.changed = true;
         } else if really {
             self.moved.insert(place);
@@ -286,9 +322,19 @@ impl Inbox {
             self.heard = now;
             self.line(COMMON).wanted = true;
         }
+        let mut next = f64::INFINITY;
+        let line = self.line(BOT);
+        match line.due_at() {
+            Some(at) if at <= now => {
+                (line.wanted, line.gap_since) = (false, None);
+                self.line(COMMON).wanted = true;
+            }
+            Some(at) => next = at - now,
+            None => {}
+        }
         let mut free = CHANNELS_AT_ONCE.saturating_sub(self.lines.values().filter(|l| l.busy).count());
-        let (mut due, mut loose, mut next) = (Vec::new(), Vec::new(), f64::INFINITY);
-        for (place, line) in &mut self.lines {
+        let (mut due, mut loose) = (Vec::new(), Vec::new());
+        for (place, line) in self.lines.iter_mut().filter(|(place, _)| **place != BOT) {
             let Some(at) = line.due_at() else { continue };
             if at > now {
                 next = next.min(at - now);
@@ -301,6 +347,9 @@ impl Inbox {
                 due.push(*place);
             }
         }
+        if due.contains(&COMMON) {
+            self.line(BOT).busy = true;
+        }
         for (place, steps) in &loose {
             if !steps.is_empty() {
                 self.moved.insert(*place);
@@ -310,15 +359,15 @@ impl Inbox {
     }
 
     pub fn caught_up(&mut self, place: i64, began: f64, failed: Option<(f64, bool)>, most: f64) -> (Vec<Step>, u32) {
-        if let Some((wait, _)) = failed.filter(|(wait, _)| place != COMMON && *wait > PATIENCE) {
-            self.rest_until = self.rest_until.max(util::now() + wait);
+        if let Some((wait, _)) = failed.filter(|(wait, _)| place > COMMON && *wait > PATIENCE) {
+            self.rest_until = self.rest_until.max(utils::now() + wait);
         }
         let line = self.line(place);
         line.busy = false;
         if let Some((wait, refused)) = failed {
             line.fails += 1;
             line.wanted = true;
-            line.try_at = util::now() + wait.max((0.25 * 2f64.powi(line.fails.min(10) as i32)).min(most));
+            line.try_at = utils::now() + wait.max((0.25 * 2f64.powi(line.fails.min(10) as i32)).min(most));
             let fails = line.fails;
             if line.pts == 0 || line.behind == 0 && !(refused && (wait > PATIENCE || fails >= TRIES)) {
                 return (Vec::new(), fails);
@@ -328,7 +377,7 @@ impl Inbox {
             return (ready, fails);
         }
         (line.fails, line.try_at) = (0, 0.0);
-        if let (true, 0, Some(first)) = (place != COMMON, line.pts, line.waiting.iter().map(|s| s.pts - s.count).min()) {
+        if let (true, 0, Some(first)) = (place > COMMON, line.pts, line.waiting.iter().map(|s| s.pts - s.count).min()) {
             line.pts = first.max(1);
         }
         let ready = line.drain(Some(began));
@@ -337,13 +386,13 @@ impl Inbox {
     }
 
     pub fn position(&mut self) -> (i64, i64, i64) {
-        (self.line(COMMON).fetched_to(), self.qts, self.date)
+        (self.line(COMMON).fetched_to(), self.line(BOT).fetched_to() - 1, self.date)
     }
 
     pub fn set_position(&mut self, state: &Value, last: bool) {
         let number = |name: &str| state[name].as_i64().unwrap_or(0);
         self.fetched(COMMON, number("pts").max(1), last);
-        self.qts = number("qts");
+        self.fetched(BOT, number("qts") + 1, last);
         self.date = number("date");
     }
 
@@ -356,13 +405,13 @@ impl Inbox {
         if !std::mem::take(&mut self.changed) {
             return None;
         }
-        let pts = self.line(COMMON).fetched_to();
+        let (pts, qts, _) = self.position();
         let hook = self.hook.as_ref().map(|h| h.settings());
-        Some(json!({ "pts": pts, "qts": self.qts, "date": self.date, "next": self.next, "allowed": self.allowed, "webhook": hook }).to_string())
+        Some(json!({ "pts": pts, "qts": qts, "date": self.date, "next": self.next, "allowed": self.allowed, "webhook": hook }).to_string())
     }
 
     pub fn wants(&self, kind: &str) -> bool {
-        if self.allowed.is_empty() { USUAL.contains(&kind) } else { self.allowed.iter().any(|k| k == kind) }
+        if self.allowed.is_empty() { USUAL.contains(&kind) || self.is_bot && USUAL_FOR_BOTS.contains(&kind) } else { self.allowed.iter().any(|k| k == kind) }
     }
 
     pub fn allow(&mut self, kinds: Vec<String>) {
@@ -385,7 +434,7 @@ impl Inbox {
     }
 
     pub fn push(&mut self, kind: &str, body: &Value, told: Option<(u64, Box<[i64]>)>) -> Option<(i64, i64, String)> {
-        let (id, date) = (self.next, util::wall() as i64);
+        let (id, date) = (self.next, utils::wall() as i64);
         let text = format!("{{\"update_id\":{id},\"{kind}\":{body}}}");
         if self.queue.len() >= self.most || self.bytes + text.len() > self.most_bytes {
             self.dropped += 1;
@@ -401,6 +450,37 @@ impl Inbox {
             self.wake.notify_waiters();
         }
         Some((id, date, text))
+    }
+
+    pub fn skip(&mut self) -> i64 {
+        self.skipping = true;
+        self.held.clear();
+        self.unfinished.clear();
+        for (place, line) in &mut self.lines {
+            (line.pts, line.behind, line.wanted, line.gap_since) = (0, 0, *place == COMMON, None);
+            line.waiting.clear();
+            line.still.clear();
+            if *place > COMMON {
+                self.moved.insert(*place);
+            }
+        }
+        self.remove_first(self.queue.len());
+        (self.changed, self.date) = (true, 0);
+        self.news.notify_one();
+        self.next
+    }
+
+    pub fn is_skipping(&self) -> bool {
+        self.skipping
+    }
+
+    pub fn skipped(&mut self) {
+        self.skipping = false;
+        self.wake.notify_waiters();
+    }
+
+    pub fn is_placed(&mut self) -> bool {
+        !self.skipping && self.position().0 > 0
     }
 
     pub fn room(&mut self, most: u64, bytes: u64, seconds: u64) {
@@ -454,7 +534,7 @@ impl Inbox {
     }
 
     pub fn expire(&mut self) -> bool {
-        let first = (util::wall() as i64).saturating_sub(self.seconds);
+        let first = (utils::wall() as i64).saturating_sub(self.seconds);
         let count = self.queue.iter().take_while(|e| e.date < first).count();
         self.remove_first(count)
     }
@@ -473,7 +553,7 @@ impl Inbox {
     }
 
     pub fn complain(&mut self) -> bool {
-        let now = util::now();
+        let now = utils::now();
         let again = now - self.complained > COMPLAIN_EVERY;
         if again {
             self.complained = now;

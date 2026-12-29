@@ -33,7 +33,7 @@ These work as in the Bot API, with the same parameters:
 |---|---|---|
 | other messages | `sendLocation` (also live), `sendVenue`, `sendContact`, `sendDice`, `sendPoll`, `sendChecklist`, `sendPaidMedia` | [Message](types/messages.md#message) |
 | "is typing" | `sendChatAction` | `true` |
-| changing messages | `editMessageText`, `editMessageCaption`, `editMessageMedia`, `editMessageLiveLocation`, `stopMessageLiveLocation`, `editMessageChecklist` | [Message](types/messages.md#message), as it is now |
+| changing messages | `editMessageText`, `editMessageCaption`, `editMessageMedia`, `editMessageLiveLocation`, `stopMessageLiveLocation`, `editMessageChecklist`, `editMessageReplyMarkup` | [Message](types/messages.md#message), as it is now |
 | closing a poll | `stopPoll` | [Poll](types/media.md#poll) with the result |
 | deleting | `deleteMessage`, `deleteMessages` | `true` |
 | passing on | `forwardMessage` | [Message](types/messages.md#message) |
@@ -69,6 +69,8 @@ A few of them can do more here:
 * `deleteMessage`, `deleteMessages`: `revoke=false` deletes only for this account
 * `pinChatMessage`: `only_for_me=true` in private chats
 * `setMessageReaction`: `reaction` may simply be an emoji
+* `forwardMessages`, `copyMessages`, `copyMediaGroup`: `return_messages=true` answers with the whole messages
+* `editChatInviteLink`: `keep_unchanged=true` leaves everything alone that you do not name
 * every method that sends, forwards or copies: `schedule_date` (Unix time), see [Later](user-methods.md#later)
 
 And a few work differently, because Telegram treats users differently:
@@ -77,5 +79,4 @@ And a few work differently, because Telegram treats users differently:
 * `getChatAdministrators` leaves out bots, unless `return_bots=true`
 * checklists, and reactions in Saved Messages, need Telegram Premium
 
-Methods that only make sense for bots (buttons, inline mode, payments, games, …) answer 400 "only bots can use this method, not user accounts".
-Not built in are gifts, live photos, rich messages, profile music and making sticker sets. The [raw methods](raw.md) reach them.
+Methods that only make sense for bots (buttons, inline mode, payments, games, …) answer 400 "only bots can use this method, not user accounts". For a [bot](bots.md) they are there. Gifts and Telegram Stars: [Stars, gifts and wallet](money.md). Messages with tables and headings: [Rich messages](rich.md).

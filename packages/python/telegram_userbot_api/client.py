@@ -176,9 +176,13 @@ class Client(Methods, Handlers):
         api_id: Optional[Union[int, str]] = None,
         api_hash: Optional[str] = None,
         *,
+        bot_token: Optional[str] = None,
         phone_number: Optional[str] = None,
         password: Optional[str] = None,
         session_string: Optional[str] = None,
+        proxy: Union[None, str, Dict[str, Any], Sequence[Any]] = None,
+        transport: Optional[str] = None,
+        test_mode: bool = False,
         parse_mode: Optional[str] = None,
         skip_updates: bool = False,
         sleep_threshold: float = 60,
@@ -188,7 +192,8 @@ class Client(Methods, Handlers):
     ):
         self.name, self.folder = name, Path(workdir, name).absolute()
         self.api_id, self.api_hash = api_id, api_hash
-        self.phone_number, self.password, self.session_string = phone_number, password, session_string
+        self.bot_token, self.phone_number, self.password, self.session_string = bot_token, phone_number, password, session_string
+        self.proxy, self.transport, self.test_mode = proxy, transport, test_mode
         self.parse_mode, self.skip_updates, self.sleep_threshold, self.workers = parse_mode, skip_updates, sleep_threshold, workers
         self.plugins = plugins
         self._engine: Optional[Engine] = None
@@ -491,6 +496,8 @@ class Client(Methods, Handlers):
         accounts = ask("admin/getAccounts")["accounts"]
         if accounts:
             self._account = accounts[0]["id"]
+            if self._way():
+                ask("setProxy", **self._way())
             try:
                 self.me = shaped(ask("getMe"), "User", self)
                 return
@@ -504,11 +511,17 @@ class Client(Methods, Handlers):
         self._account = self.me.id
         print(f"Logged in as {self.me.full_name}")
 
+    def _way(self) -> Dict[str, Any]:
+        return {name: value for name, value in (("proxy", self.proxy), ("transport", self.transport)) if value}
+
     def _log_in(self, ask: Callable[..., Any]) -> Dict[str, Any]:
-        if self.session_string:
-            state = ask("login", session=self.session_string)
+        about = {**self._way(), **({"test_mode": True} if self.test_mode else {})}
+        if self.bot_token:
+            state = ask("login", bot_token=self.bot_token, **about)
+        elif self.session_string:
+            state = ask("login", session=self.session_string, **about)
         else:
-            state = self._begin(ask)
+            state = self._begin(ask, about)
         tried = False
         while state["state"] != "ready":
             step = state["state"]
@@ -528,17 +541,17 @@ class Client(Methods, Handlers):
                 print(problem)
         return state["user"]
 
-    def _begin(self, ask: Callable[..., Any]) -> Dict[str, Any]:
-        phone = self.phone_number
+    def _begin(self, ask: Callable[..., Any], about: Dict[str, Any]) -> Dict[str, Any]:
         while True:
+            who = self.phone_number or asked("Phone number with country code, for example +15551234567, or the token of a bot: ", r"[+\d ()-]+|\d+:[\w-]+")
             try:
-                state = ask("login", phone_number=phone or asked("Phone number with country code, for example +15551234567: ", r"[+\d ()-]+"))
+                state = ask("login", **{"bot_token" if ":" in who else "phone_number": who}, **about)
                 show_way(state)
                 return state
             except ApiError as problem:
                 if "API_ID" in str(problem):
                     raise ApiError(f"api_id and api_hash do not belong together, look at {WHERE}. If you typed them here, delete {self.folder / '.env'} and start again") from None
-                if self.phone_number or "phone number is wrong" not in str(problem):
+                if self.phone_number or not re.search("phone number is wrong|bot token", str(problem)):
                     raise
                 print(problem)
 

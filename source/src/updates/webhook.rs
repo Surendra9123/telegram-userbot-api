@@ -7,11 +7,12 @@ use super::{forget, save, texts};
 use crate::accounts::{Account, ApiError};
 use crate::config::Limit;
 use crate::files::source::Room;
-use crate::http::read_params;
-use crate::methods::{self, allowed, Params};
-use crate::store::Change;
-use crate::web::{trust_only, Address, Line, Trusted, INSIDE};
-use crate::{engine, util};
+use crate::methods::params::Params;
+use crate::methods::{self, allowed};
+use crate::server::http::read_params;
+use crate::storage::Change;
+use crate::utils::web::{trust_only, Address, INSIDE, Line, Trusted};
+use crate::{engine, utils};
 use bytes::Bytes;
 use http_body_util::Full;
 use hyper::header::{CONTENT_TYPE, RETRY_AFTER};
@@ -204,7 +205,7 @@ async fn run(me: Rc<Account>, hook: Rc<Hook>) {
                 ready.push_back(chat);
             }
         }
-        let now = util::now();
+        let now = utils::now();
         later.retain(|(at, chat)| {
             if *at <= now {
                 ready.push_back(*chat);
@@ -237,7 +238,7 @@ async fn run(me: Rc<Account>, hook: Rc<Hook>) {
             _ = engine::pause((next - now).min(LONGEST_PAUSE)) => None,
         };
         let Some(Ok((chat, id, result))) = done else { continue };
-        let now = util::now();
+        let now = utils::now();
         match result {
             Ok(()) => {
                 (away, away_until) = (0, 0.0);
@@ -279,11 +280,11 @@ fn finished(chats: &mut HashMap<i64, Chat>, ready: &mut VecDeque<i64>, chat: i64
 }
 
 fn complain(me: &Account, hook: &Hook, why: String, times: i32) {
-    if times > 1 && (times as u32).is_power_of_two() && util::now() - hook.warned.get() > WARN_EVERY {
-        hook.warned.set(util::now());
+    if times > 1 && (times as u32).is_power_of_two() && utils::now() - hook.warned.get() > WARN_EVERY {
+        hook.warned.set(utils::now());
         crate::warning!("[{}] the webhook does not take an update ({why}), trying again", me.id);
     }
-    *hook.error.borrow_mut() = Some((util::wall() as i64, why));
+    *hook.error.borrow_mut() = Some((utils::wall() as i64, why));
     me.inbox.borrow_mut().touch();
     save(me);
 }
@@ -340,9 +341,9 @@ fn obey(me: &Rc<Account>, mut params: Params) {
     }
     params.all.remove("method");
     let failed = |me: &Account, method: &str, e: ApiError| {
-        let level = if me.app.cfg().public { crate::log::INFO } else { crate::log::WARNING };
+        let level = if me.app.cfg().public { crate::utils::log::INFO } else { crate::utils::log::WARNING };
         let method: String = method.chars().take(50).collect();
-        crate::log::write(level, format!("[{}] {method} from a webhook's answer failed: {}", me.id, e.text));
+        crate::utils::log::write(level, format!("[{}] {method} from a webhook's answer failed: {}", me.id, e.text));
     };
     let pass = match me.enter() {
         Ok(pass) => pass,

@@ -7,7 +7,7 @@ import os
 import subprocess
 import sys
 
-from .engine import program_path
+from .program import program_path
 
 
 def main() -> None:

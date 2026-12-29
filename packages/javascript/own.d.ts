@@ -44,9 +44,13 @@ export interface OwnMessage {
 export interface Options {
   apiId?: number | string;
   apiHash?: string;
+  botToken?: string;
   phoneNumber?: string;
   password?: string;
   sessionString?: string;
+  proxy?: string | Record<string, any> | (string | Record<string, any>)[];
+  transport?: "abridged" | "intermediate" | "padded" | "full" | "obfuscated_abridged" | "obfuscated_intermediate" | "obfuscated_padded" | "default";
+  testMode?: boolean;
   parseMode?: "HTML" | "MarkdownV2" | "Markdown";
   skipUpdates?: boolean;
   sleepThreshold?: number;

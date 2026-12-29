@@ -3,14 +3,16 @@
 # Licensed under the MIT License, see the file LICENSE
 # SPDX-License-Identifier: MIT
 
-import asyncio, collections, json, os, shutil, signal, sqlite3, struct, subprocess, sys, time
+import asyncio, collections, contextlib, json, os, re, shutil, signal, sqlite3, struct, subprocess, sys, time
 import base64
 import httpx
-import shapes
+import proxies, shapes
 import telegram
+from counter import Counter
 from telegram import Group, Person, Room, World, BASE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+RUNS = os.path.join(HERE, os.environ.get("RUNS", "runs"))
 API = "http://127.0.0.1:8090"
 tests = {}
 
@@ -59,7 +61,7 @@ def strict(method, answer):
 
 class Program:
     def __init__(self, name, world, **settings):
-        self.world, self.folder = world, os.path.join(HERE, "runs", name)
+        self.world, self.folder = world, os.path.join(RUNS, name)
         shutil.rmtree(self.folder, ignore_errors=True)
         os.makedirs(self.folder)
         self.write(**settings)
@@ -518,7 +520,8 @@ async def lively(name, spoil, seconds=12, **more):
     while len(got) < len(texts) and time.time() < end:
         if world.lost_at_the_end:
             world.say(b, a, "end")
-            texts.append(("private", "end"))
+            world.post(room, b, "end")
+            texts += [("private", "end"), ("room", "end")]
             world.lost_at_the_end = False
         await asyncio.sleep(0.1)
     await asyncio.sleep(0.5)
@@ -577,6 +580,131 @@ def blocked(on, network="4", ports="443,80,5222", how="DROP"):
     subprocess.run(f"{'iptables' if network == '4' else 'ip6tables'} -w -{'I' if on else 'D'} INPUT -p tcp -m multiport --dports {ports} -j {how}".split(), check=True)
 
 
+def places_of(world, me):
+    return {c.here() for c in world.conns if c.session and c.session.key.person is me.person}
+
+
+async def until(check, what, limit=10.0):
+    end = time.monotonic() + limit
+    while not check():
+        if time.monotonic() > end:
+            raise Wrong(f"it never happened: {what}")
+        await asyncio.sleep(0.05)
+
+
+@test
+async def repeated_packets():
+    a, b = anna(), ben()
+    world, program = await world_and_program("repeated_packets", a, b)
+    me = await program.login(a)
+    await me("getUpdates", allowed_updates=["raw", "message"], timeout=0)
+    world.twice = 0.8
+    seen = []
+    for n in range(1, 61):
+        world.push(a, {"_": "updateShort", "update": {"_": "updateUserStatus", "user_id": 1002, "status": {"_": "userStatusOnline", "expires": n}}, "date": 1})
+        if n % 20 == 0:
+            m = await me("sendMessage", chat_id="@ben_b", text=f"number {n}")
+            same(m["text"], f"number {n}")
+            world.drop_all()
+            await until(lambda: len(world.conns) >= 2 and all(c.session for c in world.conns), "connected again")
+        await asyncio.sleep(0.02)
+    await asyncio.sleep(0.5)
+    for u in await me.updates(200, limit=2.0):
+        if u.get("raw", {}).get("_") == "updateUserStatus":
+            seen.append(u["raw"]["status"]["expires"])
+    assert world.calls["twice"] > 40, world.calls["twice"]
+    same(len(seen), len(set(seen)), "nothing twice")
+    assert len(seen) >= 57, seen
+    same([text for _, text in ((x[0], x[1]["message"]) for x in world.sent)], ["number 20", "number 40", "number 60"])
+    return world, program
+
+
+@test
+async def address_book():
+    a, b = anna(), ben()
+    world = World()
+    world.add(a), world.add(b)
+    usual = [telegram.HOMES[2], telegram.SIX[2]]
+    world.places = [
+        {"dc": 2, "ip": "149.154.167.41", "fixed": True},
+        {"dc": 2, "ip": "149.154.167.151", "media": True},
+        {"dc": 2, "ip": "149.154.167.222", "port": 80, "hidden": True, "secret": bytes(range(16))},
+        {"dc": 2, "ip": "149.154.167.99", "cdn": True},
+        {"dc": 2, "ip": "2001:67c:4e8:f002::b"},
+    ]
+    await world.start()
+    program = await Program("address_book", world, LOG_LEVEL="info").start()
+    me = await program.login(a)
+    await until(lambda: world.calls["help.getConfig"] == 1, "Telegram's addresses are asked for")
+    await asyncio.sleep(0.3)
+    data = os.urandom(700_000)
+    m = await upload(me, "sendDocument", {"document": ("a.bin", data)}, chat_id="@ben_b")
+    same(await whole(me, m["document"]["file_id"]) == data, True)
+    assert world.calls["media"] > 3, world.calls["media"]
+    same(places_of(world, me), {usual[0], "149.154.167.151"})
+    world.media_knows = False
+    world.shut("149.154.167.151")
+    await world.open_place(world.places[1])
+    m = await upload(me, "sendDocument", {"document": ("a.bin", data[::-1])}, chat_id="@ben_b")
+    same(await whole(me, m["document"]["file_id"]) == data[::-1], True)
+    same((await me("getMe"))["id"], a.id)
+    world.media_knows = True
+    began = time.monotonic()
+    world.shut(*usual)
+    same((await me("getMe"))["id"], a.id)
+    await until(lambda: "149.154.167.41" in places_of(world, me), "the learned address is used")
+    print(f"      at another address after {time.monotonic() - began:.1f}s")
+    assert time.monotonic() - began < 3
+    world.shut("149.154.167.41")
+    await until(lambda: "149.154.167.222" in places_of(world, me), "the hidden address is used")
+    same(world.calls["transport obfuscated_abridged"] > 0, True)
+    await world.open_place(world.places[0])
+    await program.stop()
+    await program.start()
+    same((await me("getMe"))["id"], a.id)
+    assert places_of(world, me) <= {"149.154.167.41", "149.154.167.222"}, places_of(world, me)
+    same(world.calls["help.getConfig"], 1, "the addresses were kept")
+    new = {"dc": 2, "ip": "149.154.167.77", "port": 5222}
+    world.places.insert(0, new)
+    await world.open_place(new)
+    options = world.options()[:1]
+    await asyncio.sleep(0.5)
+    world.push(a, {"_": "updateShort", "update": {"_": "updateDcOptions", "dc_options": options}, "date": 1})
+    await until(lambda: world.calls["help.getConfig"] >= 2, "a new list is asked for after news about addresses")
+    world.shut("149.154.167.41", "149.154.167.222")
+    await until(lambda: "149.154.167.77" in places_of(world, me), "the address out of the update is used")
+    same(world.log, [])
+    return world, program
+
+
+@test
+async def side_by_side():
+    a, b = anna(), ben()
+    world = World()
+    world.add(a), world.add(b)
+    await world.start()
+    program = await Program("side_by_side", world, LOG_LEVEL="info").start()
+    me = await program.login(a)
+    there = "149.154.167.41"
+    run_all = lambda *commands: [subprocess.run(c.split(), check=True) for c in commands]
+    run_all("ip link add d0 type dummy", "ip link set d0 up", f"ip route add {there}/32 dev d0", "ip route add 95.161.76.100/32 dev d0")
+    dead = {"dc": 2, "ip": there}
+    world.places = [dead]
+    await asyncio.sleep(0.5)
+    world.push(a, {"_": "updateShort", "update": {"_": "updateDcOptions", "dc_options": world.options()}, "date": 1})
+    await until(lambda: world.calls["help.getConfig"] >= 2, "a new list is asked for after news about addresses")
+    await asyncio.sleep(0.2)
+    world.drop_all()
+    began = time.monotonic()
+    same((await me("getMe"))["id"], a.id)
+    took = time.monotonic() - began
+    print(f"      a dead address passed in {took:.1f}s")
+    assert took < 1.5
+    same(places_of(world, me), {telegram.HOMES[2]})
+    same(world.log, [])
+    return world, program
+
+
 @test
 async def one_network():
     async def spoil(world, program):
@@ -610,6 +738,262 @@ async def network_change():
         await asyncio.sleep(3)
         blocked(False)
     return await lively("network_change", spoil, seconds=62)
+
+
+async def exercise(world, me, b, size=900_000):
+    m = await me("sendMessage", chat_id="@ben_b", text="hello")
+    same(world.sent[-1][1]["message"], "hello")
+    world.say(b, me.person, "a push")
+    same([u["message"]["text"] for u in await me.updates(1)], ["a push"])
+    for data in (os.urandom(size), os.urandom(3)):
+        m = await upload(me, "sendDocument", {"document": ("a.bin", data)}, chat_id=1002)
+        same(await whole(me, m["document"]["file_id"]) == data, True, "the file")
+    data = os.urandom(size)
+    world.say(b, me.person, "", media=telegram.Shown(world.keep("document", data, 4, "", [])))
+    same(await whole(me, (await me.updates(1))[0]["message"]["document"]["file_id"]) == data, True, "a file of another data center")
+
+
+@test
+async def transports():
+    a, b = anna(), ben()
+    world, program = await world_and_program("transports", a, b)
+    me = await program.login(a)
+    for name in ("abridged", "full", "intermediate", "padded", "obfuscated_abridged", "obfuscated_intermediate", "obfuscated_padded"):
+        if name != "abridged":
+            await program.change(TRANSPORT=name)
+        has(await me("getProxy"), {"transport": name, "is_own": False})
+        before = {k: v for k, v in world.calls.items() if k.startswith("transport ")}
+        await exercise(world, me, b)
+        used = {k for k, v in world.calls.items() if k.startswith("transport ") and v > before.get(k, 0)}
+        same(used, {"transport " + name} if name != "abridged" else used, name)
+        assert world.calls["transport " + name] > 2, (name, world.calls)
+    answer = await me("setProxy", transport="full")
+    same(answer, True)
+    has(await me("getProxy"), {"transport": "full", "is_own": True})
+    await me.refused("setProxy", 400, "Bad Request: transport must be one of: abridged, intermediate, padded, full, obfuscated_abridged, obfuscated_intermediate, obfuscated_padded", transport="pigeon")
+    await program.stop()
+    before = world.calls["transport full"]
+    await program.start()
+    await exercise(world, me, b)
+    assert world.calls["transport full"] > before
+    return world, program
+
+
+def own_hosts(folder):
+    with open(folder + "/hosts", "w") as file:
+        file.write("127.0.0.1 localhost relay.test safe.test\n")
+    subprocess.run(["mount", "--bind", folder + "/hosts", "/etc/hosts"], check=True)
+
+
+KEY = bytes(range(16))
+LOGIN = ("me@home", "a:b c%")
+FROM = "me%40home:a%3Ab%20c%25@"
+
+
+def every_proxy(world, cert):
+    make = lambda *given, **more: proxies.Proxy(world, *given, cert=cert, **more)
+    dd, ee = b"\xdd" + KEY, b"\xee" + KEY
+    domain = "www.example.org"
+    return {
+        "socks4": (make("socks4", 4001, "127.0.1.1"), "socks4://127.0.0.1:4001"),
+        "socks4 with a name": (make("socks4", 4002, "127.0.1.2", login=("me", "")), "socks4a://me@localhost:4002"),
+        "socks5": (make("socks5", 4003, "127.0.1.3"), "socks5://127.0.0.1:4003"),
+        "socks5 with a login": (make("socks5", 4004, "127.0.2.2", login=LOGIN), f"socks5://{FROM}127.0.0.1:4004"),
+        "http": (make("http", 4005, "127.0.1.5"), "http://127.0.0.1:4005"),
+        "http with a login": (make("http", 4006, "127.0.1.6", login=LOGIN), f"http://{FROM}127.0.0.1:4006"),
+        "https": (make("https", 4007, "127.0.1.7", login=LOGIN), f"https://{FROM}safe.test:4007"),
+        "mtproxy": (make("mtproxy", 4008, "127.0.1.8", secret=KEY), f"tg://proxy?server=127.0.0.1&port=4008&secret={KEY.hex()}"),
+        "mtproxy padded": (make("mtproxy", 4009, "127.0.1.9", secret=dd), f"https://t.me/proxy?server=localhost&port=4009&secret={base64.urlsafe_b64encode(dd).decode().rstrip('=')}"),
+        "mtproxy disguised": (make("mtproxy", 4010, "127.0.1.10", secret=ee, domain=domain), f"mtproxy://{(ee + domain.encode()).hex()}@127.0.0.1:4010"),
+        "web": (make("web", 443, "127.0.1.11", secret=KEY), f"tg://webproxy?server=relay.test&secret={KEY.hex()}"),
+        "web with a path": (make("web", 4013, "127.0.1.13", secret=KEY, path="hid-den/w_y"), f"web://{KEY.hex()}@relay.test:4013/hid-den/w_y"),
+        "web padded": (make("web", 4012, "127.0.1.12", secret=dd), f"web://{dd.hex()}@relay.test:4012"),
+    }
+
+
+async def with_proxies(name, people, **settings):
+    world = World()
+    for person in people:
+        world.add(person)
+    await world.start()
+    program = Program(name, world, **settings)
+    own_hosts(program.folder)
+    cert = certificate(program.folder, "relay", "-addext", "subjectAltName=DNS:relay.test,DNS:safe.test", "-addext", "basicConstraints=critical,CA:FALSE")
+    os.environ["SSL_CERT_FILE"] = cert[0]
+    return world, program, every_proxy(world, cert), cert
+
+
+@test
+async def nothing_late():
+    a, b = anna(), ben()
+    world, program, found, _ = await with_proxies("nothing_late", (a, b))
+    proxy, link = found["socks5"]
+    await proxy.start()
+    await program.start()
+    me = await program.login(a)
+    await me("getMe")
+    old = [c for c in world.conns if c.session and c.session.key.person is a]
+    assert old and proxy.exit not in {c.exit() for c in old}
+    for conn in old:
+        conn.session.key.cancelled = True
+    rule = f"DROP ! -s {proxy.exit}"
+    blocked(True, how=rule)
+    asked = [asyncio.create_task(me("sendMessage", chat_id="me", text=f"number {n}")) for n in range(20)]
+    await asyncio.sleep(0.1)
+    left = time.monotonic()
+    same(await me("setProxy", proxy=link), True)
+    await asyncio.sleep(0.2)
+    blocked(False, how=rule)
+    await asyncio.gather(*asked, return_exceptions=True)
+    await me("sendMessage", chat_id="me", text="a last one")
+    await asyncio.sleep(3)
+    same(sum(c.used_at > left for c in old), 0, "packets of the login over the old way")
+    same({c.exit() for c in world.conns if c.session and c.session.key.person is a}, {proxy.exit})
+    return world, program
+
+
+@test
+async def every_kind_of_proxy():
+    a, b = anna(), ben()
+    world, program, all_of_them, cert = await with_proxies("every_kind_of_proxy", (a, b), LOG_LEVEL="info")
+    exits = lambda: {c.exit() for c in world.conns}
+    me, shown = None, None
+    for name, (proxy, link) in all_of_them.items():
+        await proxy.start()
+        if me is None:
+            program.write(PROXY=link, LOG_LEVEL="info")
+            await program.start()
+            me = await program.login(a)
+        else:
+            await program.change(PROXY=link, LOG_LEVEL="info")
+        began = time.time()
+        world.told_proxies.clear()
+        await exercise(world, me, b, 700_000)
+        same(exits(), {proxy.exit}, name)
+        shown = await me("getProxy")
+        has(shown, {"is_own": False, "is_connected": True, "transport": "abridged"})
+        has(shown["proxies"][0], {"scheme": proxy.kind, "port": proxy.port})
+        whole_road = proxy.kind in ("mtproxy", "web")
+        same(world.told_proxies, {(shown["proxies"][0]["hostname"], proxy.port)} if whole_road else {(None, None)}, name)
+        same(shown["current"], f"{proxy.kind}://{shown['proxies'][0]['hostname']}:{proxy.port}" + ("/" + proxy.path if proxy.path else ""))
+        assert KEY.hex() not in json.dumps(shown) and "a:b" not in json.dumps(shown), shown
+        checked = await me("checkProxy")
+        has(checked[0], {"is_working": True, "proxy": shown["proxies"][0]})
+        assert 0 < checked[0]["seconds"] < 2, checked
+        print(f"      {name}: {time.time() - began:.1f}s, {dict(proxy.seen)}")
+        if proxy.hellos:
+            assert all(proxies.real_site_accepts(hello, cert) for hello in proxy.hellos), "a real site refuses the greeting"
+            assert len({len(hello) for hello in proxy.hellos}) > 1, "all greetings have the same length"
+        for transport in ("intermediate", "padded", "full") if name in ("mtproxy", "mtproxy padded", "web") else ():
+            await program.change(PROXY=link, TRANSPORT=transport, LOG_LEVEL="info")
+            await exercise(world, me, b, 100_000)
+            same(exits(), {proxy.exit}, name)
+    log = program.log()
+    assert KEY.hex() not in log and "a:b" not in log and "a%3Ab" not in log, "a secret is in the log"
+    await program.change(PROXY="direct", LOG_LEVEL="info")
+    await exercise(world, me, b, 1000)
+    same(exits() <= set(telegram.HOMES.values()), True)
+    for proxy, _ in all_of_them.values():
+        await proxy.stop()
+    return world, program
+
+
+@test
+async def proxy_choice():
+    a, b = anna(), ben()
+    world, program, found, cert = await with_proxies("proxy_choice", (a, b), LOG_LEVEL="info")
+    slow, quick, third = found["socks5"], found["mtproxy disguised"], found["http"]
+    slow[0].delay, third[0].delay = 0.4, 0.8
+    for proxy, _ in (slow, quick, third):
+        await proxy.start()
+    links = f"socks5://127.0.0.1:4999 {slow[1]} {quick[1]} {third[1]}"
+    program.write(PROXY=links, LOG_LEVEL="info")
+    await program.start()
+    me = await program.login(a)
+    exits = lambda: {c.exit() for c in world.conns if c.session}
+    await exercise(world, me, b, 100_000)
+    same(exits(), {quick[0].exit}, "the quickest is used")
+    await quick[0].stop()
+    began = time.time()
+    world.say(b, a, "while the proxy is dead")
+    while exits() != {slow[0].exit}:
+        await asyncio.sleep(0.1)
+        if time.time() - began > 60:
+            raise Wrong(f"no other proxy is used: {exits()}")
+    print(f"      another proxy after {time.time() - began:.0f}s")
+    same([u["message"]["text"] for u in await me.updates(1)], ["while the proxy is dead"])
+    await exercise(world, me, b, 100_000)
+    same(exits(), {slow[0].exit}, "the next quickest is used")
+    checked = await me("checkProxy")
+    same([c["is_working"] for c in checked], [False, True, False, True])
+    assert all(c.get("error") for c in checked if not c["is_working"]), checked
+    await slow[0].stop()
+    await third[0].stop()
+    await asyncio.sleep(3)
+    same(exits(), set(), "the program never goes around the proxies")
+    began = time.time()
+    await program.change(PROXY=f"socks5://127.0.0.1:4999 direct", LOG_LEVEL="info")
+    await exercise(world, me, b, 1000)
+    print(f"      direct {time.time() - began:.1f}s after the setting was changed")
+    return world, program
+
+
+@test
+async def own_proxy():
+    a, b = anna(), ben()
+    world, program, found, cert = await with_proxies("own_proxy", (a, b), LOG_LEVEL="info", ADMIN_KEY="k" * 20)
+    first, second = found["socks5 with a login"], found["mtproxy padded"]
+    for proxy, _ in (first, second):
+        await proxy.start()
+    await program.start()
+    exits = lambda person: {c.exit() for c in world.conns if c.session and c.session.key.person is person}
+    state = await program.ask("/login", data={"phone_number": "+" + a.phone, "proxy": first[1], "transport": "full"})
+    state = await program.ask("/login", data={"login": state["login"], "code": world.codes[a.phone][0]})
+    me, other = User(program, state["token"], a), await program.login(b)
+    await exercise(world, me, b, 10_000)
+    same(exits(a), {first[0].exit})
+    assert world.calls["transport full"] and exits(b) <= set(telegram.HOMES.values()), exits(b)
+    wanted = {"proxies": [{"scheme": "socks5", "hostname": "127.0.0.1", "port": 4004, "username": "me@home"}], "transport": "full", "is_own": True, "is_connected": True, "current": "socks5://127.0.0.1:4004"}
+    same(await me("getProxy"), wanted)
+    await program.stop()
+    await program.start()
+    await exercise(world, me, b, 10_000)
+    same(await me("getProxy"), wanted, "after a restart")
+    same(await me("setProxy", proxy={"scheme": "mtproxy", "hostname": "localhost", "port": 4009, "secret": "dd" + KEY.hex()}), True)
+    await exercise(world, me, b, 10_000)
+    same(exits(a), {second[0].exit})
+    has(await me("getProxy"), {"proxies": [{"scheme": "mtproxy", "hostname": "localhost", "port": 4009}], "transport": "full"})
+    same(await me("setProxy", proxy=[first[1], "direct"], transport="default"), True)
+    await exercise(world, me, b, 10_000)
+    has(await me("getProxy"), {"transport": "abridged", "is_own": True, "proxies": [wanted["proxies"][0], {"scheme": "direct"}]})
+    again = await program.login(a)
+    same(again.token, me.token)
+    has(await me("getProxy"), {"is_own": True}, "a new login keeps the proxy")
+    same(await me("deleteProxy"), True)
+    await exercise(world, me, b, 10_000)
+    same(await me("getProxy"), {"proxies": [{"scheme": "direct"}], "transport": "abridged", "is_own": False, "is_connected": True, "current": "direct"})
+    for given, what in (
+        ("socks5://127.0.0.1:0", "the proxy needs a port from 1 to 65535"),
+        ("http://127.0.0.1", "the proxy needs a port from 1 to 65535"),
+        ("mtproxy://a*c@127.0.0.1:1", "the secret of the proxy must be hex or base64"),
+        ("mtproxy://abcd@127.0.0.1:1", "the secret of the proxy has a wrong length"),
+        (f"web://{KEY.hex()}@127.0.0.1", "a web proxy needs a host name with a dot in it and a secret that does not begin with ee"),
+        ({"hostname": "a.b"}, "the proxy needs a scheme"),
+    ):
+        await me.refused("setProxy", 400, f"Bad Request: {what}", proxy=given)
+    await me.refused("setProxy", 400, "Bad Request: give proxy, transport or both")
+    good, bad = f"socks5://{FROM}127.0.0.1:4004", "socks5://me:wrong@127.0.0.1:4004"
+    checked = await me("checkProxy", proxy=[good, bad, "socks5://127.0.0.1:4004", "http://127.0.0.1:4004", "direct"])
+    same([c["is_working"] for c in checked], [True, False, False, False, True])
+    same([c["error"] for c in checked[1:3]], ["the proxy cannot be used: it refused the username and password", "the proxy cannot be used: it wants a username and password"])
+    same((await program.ask("/admin" + "k" * 20 + "/checkProxy", data={"proxy": second[1]}))[0]["is_working"], True)
+    await program.change(PUBLIC="yes", LOG_LEVEL="info", ADMIN_KEY="k" * 20)
+    same([(c["is_working"], c["error"]) for c in await me("checkProxy", proxy=good)], [(False, "the proxy cannot be used: addresses inside this server or its network are not allowed")])
+    same((await me("getProxy"))["proxies"], [], "the server's own way is not shown to strangers")
+    await me.refused("checkProxy", 400, "Bad Request: proxy is empty")
+    log = program.log()
+    assert KEY.hex() not in log and "a:b" not in log and "a%3Ab" not in log, "a secret is in the log"
+    return world, program
 
 
 @test
@@ -1064,7 +1448,7 @@ async def two_accounts():
 @test
 async def disk_full():
     a, b = anna(), ben()
-    folder = os.path.join(HERE, "runs", "disk_full")
+    folder = os.path.join(RUNS, "disk_full")
     os.makedirs(folder, exist_ok=True)
     world = World()
     world.add(a), world.add(b)
@@ -1482,7 +1866,8 @@ async def broken_transfers():
     for trouble in ("cuts", "lost answers", "silence"):
         going = trouble == "cuts"
         cutting = asyncio.create_task(cuts())
-        world.lost_answers = 0.02 if trouble == "lost answers" else 0.0
+        world.lost_answers, world.lost_most = 0.02 if trouble == "lost answers" else 0.0, 3
+        began = time.time()
         sending = asyncio.create_task(upload(me, "sendDocument", {"document": (trouble, data)}, chat_id=1002))
         if trouble == "silence":
             await asyncio.sleep(0.15)
@@ -1493,6 +1878,8 @@ async def broken_transfers():
         m = await sending
         same(world.files[max(world.files)].data == data, True, f"upload with {trouble}")
         same(await whole(me, m["document"]["file_id"]) == data, True, f"download with {trouble}")
+        took = time.time() - began
+        same(took < 50, True, f"{took:.1f} s for a file with {trouble}: in time")
         going = False
         await cutting
         print(f"      with {trouble}: {dict((k, world.calls[k]) for k in ('connections', 'lost answer', 'twice', 'upload.getFile', 'upload.saveBigFilePart'))}")
@@ -1512,7 +1899,7 @@ async def broken_transfers():
 @test
 async def links():
     a, b = anna(), ben()
-    folder = os.path.join(HERE, "runs", "links_keys")
+    folder = os.path.join(RUNS, "links_keys")
     os.makedirs(folder, exist_ok=True)
     cert = certificate(folder, "localhost", "-addext", "subjectAltName=DNS:localhost", "-addext", "basicConstraints=critical,CA:FALSE")
     os.environ["SSL_CERT_FILE"] = cert[0]
@@ -1560,7 +1947,7 @@ async def links():
 async def webhook():
     world, program, me, b = await pair("webhook")
     c = world.add(Person(1003, "1", name="Cleo"))
-    folder = os.path.join(HERE, "runs", "webhook_keys")
+    folder = os.path.join(RUNS, "webhook_keys")
     os.makedirs(folder, exist_ok=True)
     cert = certificate(folder, "own.example")
     got, answers = [], []
@@ -2544,6 +2931,112 @@ async def no_position():
     await program.start()
     world.say(b, a, "after a restart")
     has((await me.updates(1))[0]["message"], {"text": "after a restart"})
+    return world, program
+
+
+class Terminal:
+    def __init__(self, *command, folder, **more):
+        self.ours, theirs = os.openpty()
+        os.set_blocking(self.ours, False)
+        self.shown = ""
+        self.process = subprocess.Popen([os.path.join(HERE, "userbot_api"), *command], cwd=folder, stdin=theirs, stdout=theirs, stderr=theirs, env={**os.environ, "TRUST_KEY": telegram.TRUST, **more}, start_new_session=True)
+        os.close(theirs)
+
+    async def until(self, text):
+        for _ in range(500):
+            try:
+                self.shown += os.read(self.ours, 10000).decode().replace("\r\n", "\n")
+            except OSError:
+                pass
+            if text in self.shown:
+                before, self.shown = self.shown.split(text, 1)
+                return before
+            await asyncio.sleep(0.02)
+        raise Wrong(f"the terminal does not show {text!r}, only {self.shown!r}")
+
+    async def answer(self, question, text):
+        shown = await self.until(question)
+        os.write(self.ours, text.encode() + b"\n")
+        return shown
+
+    async def end(self):
+        await asyncio.to_thread(self.process.wait, 8)
+        os.close(self.ours)
+        return self.process.returncode
+
+
+async def one_call(folder, *command, given=None, account=None, **more):
+    what = ["call", "home", *(["--account", str(account)] if account else []), *command]
+    process = await asyncio.create_subprocess_exec(os.path.join(HERE, "userbot_api"), *what, cwd=folder, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env={**os.environ, "TRUST_KEY": telegram.TRUST, **more})
+    out, problem = await asyncio.wait_for(process.communicate(given and given.encode()), 20)
+    return process.returncode, json.loads(out) if out else None, problem.decode().strip()
+
+
+@test
+async def terminal():
+    a, bot = anna(password="päss 1 ", dc=4), Person(7001, name="Robot", username="robot_bot", token="7001:AAbbccddeeffgghhiijjkkllmmnnooppqqr")
+    world, program = await world_and_program("terminal", a, bot)
+    await program.stop()
+    folder = program.folder
+    os.remove(folder + "/.env")
+    login = Terminal("login", "home", folder=folder)
+    await login.answer("API_ID: ", "12345")
+    await login.answer("API_HASH: ", "0123456789abcdef" * 2)
+    await login.answer("the token of a bot: ", "123")
+    assert "the phone number is wrong" in await login.answer("the token of a bot: ", "+1 555 000 1001")
+    await login.answer("sent another way): ", "99999")
+    assert "the code is wrong" in await login.answer("(sent by app, empty to have it sent another way): ", "")
+    await login.answer("(sent by sms, empty to have it sent another way): ", "54321")
+    await login.answer("Password: ", "wrong")
+    shown = await login.answer("Password: ", "päss 1 ")
+    assert "the password is wrong" in shown and "wrong\n" not in shown.replace("the password is wrong\n", ""), shown
+    assert "päss" not in await login.until("Logged in: Anna (1001)\n")
+    same(await login.end(), 0)
+    same(os.stat(folder + "/home/.env").st_mode & 0o777, 0o600)
+    call = lambda *command, **more: one_call(folder, *command, **more)
+    done, me, problem = await call("getMe")
+    has(me, {"id": 1001, "first_name": "Anna"}, problem)
+    done, sent, _ = await call("sendMessage", "chat_id=me", "text=<b>a = b</b> 5", "parse_mode=HTML")
+    has(sent, {"text": "a = b 5", "entities": [{"type": "bold", "offset": 0, "length": 5}]})
+    has((await call("sendMessage", '{"chat_id": "me", "text": "an object", "disable_notification": true}'))[1], {"text": "an object"})
+    has((await call("sendMessage", "-", given='{"chat_id": "me",\n "text": "two\\nlines"}'))[1], {"text": "two\nlines"})
+    with open(folder + "/a list.txt", "w") as file:
+        file.write("one, two")
+    has((await call("sendDocument", "chat_id=me", "document=file:a list.txt"))[1], {"document": {"file_name": "a list.txt", "file_size": 8}})
+    has((await call("raw/users.getUsers", 'id=["me"]'))[1][0], {"_": "user", "id": 1001})
+    same(await call("sendMessage", "chat_id=me"), (1, None, "Bad Request: message text is empty"))
+    same(await call("sendMessage", "me"), (1, None, "me is not a parameter, write name=value"))
+    same(await call("sendMessage", "{"), (1, None, "the parameters must be a JSON object"))
+    login = Terminal("login", "home", folder=folder)
+    await login.answer("the token of a bot: ", "7001:wrong_wrong_wrong_wrong_wrong_wrong")
+    shown = await login.answer("the token of a bot: ", bot.token)
+    assert "token" in shown, shown
+    await login.until("Logged in: Robot (7001)\n")
+    same(await login.end(), 0)
+    same((await call("getMe"))[2], "Bad Request: account not specified, several are logged in")
+    has((await call("getMe", account=7001))[1], {"id": 7001, "is_bot": True})
+    shared = subprocess.Popen([os.path.join(HERE, "userbot_api"), "share", "home"], cwd=folder, env={**os.environ, "TRUST_KEY": telegram.TRUST})
+    try:
+        for _ in range(200):
+            if os.path.exists(folder + "/home/engine.sock"):
+                break
+            await asyncio.sleep(0.02)
+        has((await call("getMe", account=1001))[1], {"id": 1001}, "through the shared program")
+        has((await call("sendDocument", "chat_id=me", "document=file:a list.txt", account=1001))[1], {"document": {"file_name": "a list.txt"}})
+        login = Terminal("login", "home", folder=folder)
+        await login.answer("the token of a bot: ", bot.token)
+        await login.until("Logged in: Robot (7001)\n")
+        same(await login.end(), 0)
+    finally:
+        shared.terminate()
+        same(await asyncio.to_thread(shared.wait, 8), 0)
+    login = Terminal("login", "home", folder=folder)
+    await login.until("the token of a bot: ")
+    os.killpg(login.process.pid, signal.SIGINT)
+    same(await login.end(), 0)
+    done = await asyncio.create_subprocess_exec(os.path.join(HERE, "userbot_api"), "login", stderr=asyncio.subprocess.PIPE)
+    assert b"userbot_api pipe" in (await done.communicate())[1] and done.returncode == 2
+    program.process = None
     return world, program
 
 
@@ -3638,7 +4131,7 @@ async def raw_example():
 
 class Piped:
     def __init__(self, name, account=None, folder="data"):
-        self.home = os.path.join(HERE, "runs", name)
+        self.home = os.path.join(RUNS, name)
         self.folder, self.account, self.number, self.answers, self.updates, self.odd, self.told = folder, account, 0, {}, [], [], []
 
     async def start(self, **more):
@@ -3712,6 +4205,26 @@ async def piped(name):
     await solo.ask("sendMessage", chat_id="@ben_b", text="start")
     world.sent.clear()
     return world, program, solo, a, b, room, news
+
+
+@test
+async def skipped_when_it_says_so():
+    world, program, solo, a, b, room, news = await piped("skipped_when_it_says_so")
+    texts = lambda: [u["message"]["text"] for _, u in solo.updates]
+    world.say(b, a, "old")
+    await asyncio.sleep(0.3)
+    for tries in (0, 3):
+        solo.updates.clear()
+        before = world.calls["updates.getState"]
+        world.refuse["updates.getState"] = [500, "RPC_CALL_FAIL", tries]
+        same(await solo.ask("receiveUpdates", allowed_updates=["message"], skip_waiting=True), True)
+        same(world.calls["updates.getState"] - before, tries + 1, "questions for the position")
+        world.say(b, a, f"new {tries}")
+        world.post(room, b, f"room {tries}")
+        await solo.until(lambda: len(solo.updates) >= 2, "the new messages are missing")
+        await asyncio.sleep(0.3)
+        same(sorted(texts()), [f"new {tries}", f"room {tries}"])
+    return world, None
 
 
 @test
@@ -3978,8 +4491,7 @@ CASES = [
 async def looked_at(kind, given, world_folder):
     copy = os.path.join(world_folder, "packages")
     if not os.path.exists(copy):
-        shutil.copytree(os.path.join(EXAMPLES, "../packages"), copy)
-        subprocess.run([sys.executable, copy + "/build.py", "generate"], check=True)
+        generated(world_folder)
     command = [PYTHON, os.path.join(HERE, "filter_check.py")] if kind == "Python" else [os.environ.get("EXAMPLES_NODE", "node"), os.path.join(HERE, "filter_check.mjs"), copy + "/javascript"]
     process = await asyncio.create_subprocess_exec(*command, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env={**os.environ, "PYTHONPATH": copy + "/python", "PYTHONDONTWRITEBYTECODE": "1"})
     out, wrong = await process.communicate(json.dumps(given).encode())
@@ -4192,11 +4704,10 @@ async def without_server():
 
 
 def install(kind, folder):
-    packages, out = os.path.join(EXAMPLES, "../packages"), os.path.join(folder, "packages")
+    out = os.path.join(folder, "packages")
     quiet = dict(check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     copy = os.path.join(folder, "source")
-    os.makedirs(copy + "/source")
-    shutil.copytree(packages, copy + "/packages")
+    copied(copy)
     shutil.copy(os.path.join(EXAMPLES, "../source/Cargo.toml"), copy + "/source")
     for name in ("LICENSE", ".env.example"):
         shutil.copy(os.path.join(EXAMPLES, "..", name), copy)
@@ -4260,7 +4771,7 @@ async def package(kind, command, check, easy):
         return [(to.id, q["message"], q.get("reply_to", {}).get("reply_to_msg_id")) for to, q in world.sent[before:]]
 
     async def log_in():
-        await until("+15551234567: ")
+        await until("or the token of a bot: ")
         write("what?")
         write(f"+{a.phone}")
         await until("Telegram has sent you a code")
@@ -4391,14 +4902,565 @@ async def javascript_package():
     return await package("JavaScript", os.environ.get("EXAMPLES_NODE", "node"), "easy_check.mjs", "javascript/easy.mjs")
 
 
+class Talk:
+    def __init__(self, folder, script, *more, **env):
+        self.folder, self.notes, self.said, self.seen, self.log = folder, collections.defaultdict(list), [], 0, []
+        self.command = [PYTHON, *os.environ.get("BOT_RUNNER", "").split(), os.path.join(HERE, script), *more]
+        self.env = {**os.environ, "TRUST_KEY": telegram.TRUST, "PYTHONPATH": os.path.join(EXAMPLES, "../packages/python"), "PYTHONUNBUFFERED": "1", "PYTHONDONTWRITEBYTECODE": "1", "USERBOT_API_PROGRAM": os.path.join(HERE, "userbot_api"), "USERBOT_API_FOLDER": folder + "/engine", **env}
+
+    async def start(self):
+        self.process = await asyncio.create_subprocess_exec(*self.command, cwd=self.folder, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, env=self.env, start_new_session=True, limit=1 << 24)
+        self.reader = asyncio.create_task(self.read())
+        return self
+
+    async def read(self):
+        async for line in self.process.stdout:
+            line = line.decode().rstrip()
+            self.said.append(line)
+            if line.startswith("NOTE "):
+                name, value = json.loads(line[5:])
+                self.notes[name].append(value)
+                self.log.append([name, value])
+
+    async def until(self, name, count=1, seconds=20):
+        for _ in range(int(seconds * 50)):
+            if len(self.notes[name]) >= count:
+                return self.notes[name][count - 1]
+            if self.process.returncode is not None:
+                await self.reader
+                if len(self.notes[name]) >= count:
+                    return self.notes[name][count - 1]
+                break
+            await asyncio.sleep(0.02)
+        raise Wrong(f"no {name!r} number {count}, only {[n for n, _ in self.log]}, exit code {self.process.returncode}\n" + "\n".join(l for l in self.said if not l.startswith("NOTE "))[-3000:])
+
+    async def end(self):
+        if self.process.returncode is None:
+            self.process.stdin.write(b"\n")
+            await asyncio.wait_for(self.process.wait(), 20)
+        await self.reader
+        return self.process.returncode
+
+
+def robots(name, count=1):
+    a, b, c = anna(), ben(), Person(1003, "15550001003", name="Cleo", username="cleo_c")
+    bots = [Person(7001 + n, name="Balance", username=f"balance{n or ''}_bot", token=f"{7001 + n}:AAbbccddeeffgghhiijjkkllmmnnooppqqr") for n in range(count)]
+    world = World(1)
+    world.places = [{"dc": 2, "ip": "149.154.167.41"}]
+    [world.add(p) for p in (a, b, c, *bots)]
+    counter = Counter(world)
+    room, news = world.add(Room(501, "Team", username="team_room")), world.add(Room(502, "News", broadcast=True))
+    for one in (a, b, c, *bots):
+        one.rooms |= {501, 502}
+    everything = {n: True for n in ("change_info", "delete_messages", "ban_users", "invite_users", "pin_messages", "add_admins", "manage_call", "other")}
+    world.office.staff[501, 1001] = {"_": "channelParticipantCreator", "user_id": 1001, "admin_rights": {"_": "chatAdminRights", **everything}}
+    for bot in bots:
+        world.office.staff[501, bot.id] = {"_": "channelParticipantAdmin", "user_id": bot.id, "promoted_by": 1001, "date": 5, "admin_rights": {"_": "chatAdminRights", **everything}}
+    folder = os.path.join(RUNS, name)
+    shutil.rmtree(folder, ignore_errors=True)
+    os.makedirs(folder)
+    for file, data in (("photo.jpg", b"\xff\xd8\xff\xe0" + bytes(500) + b"\xff\xd9"), ("video.mp4", b"\0\0\0\x18ftypmp42" + bytes(900))):
+        with open(os.path.join(folder, file), "wb") as out:
+            out.write(data)
+    return world, counter, folder, a, b, c, bots, room, news
+
+
+@test
+async def bot_like_kurigram():
+    world, counter, folder, a, b, c, (bot,), room, news = robots("bot_like_kurigram")
+    await world.start()
+    talk = await Talk(folder, "bot_check.py", BOT_TOKEN=bot.token).start()
+    same(await talk.until("up"), [7001, "balance_bot", True])
+    world.say(a, bot, "/start")
+    sent = await talk.until("sent")
+    number = sent["id"]
+    counter.press(a, bot, number, b"add_5")
+    await talk.until("same")
+    query = counter.press(a, bot, number, b"other")
+    await talk.until("press", 2)
+    table = "**b** __i__ `c` [Ben](tg://user?id=1002) table"
+    entities = [{"_": "messageEntityBold", "offset": 0, "length": 1}, {"_": "messageEntityItalic", "offset": 2, "length": 1}, {"_": "messageEntityCode", "offset": 4, "length": 1}, {"_": "messageEntityMentionName", "offset": 6, "length": 3, "user_id": 1002}]
+    first, _ = world.post(room, a, "before it")
+    world.post(room, a, "b i c Ben table", entities=entities, reply_to={"_": "messageReplyHeader", "reply_to_msg_id": first})
+    await talk.until("repeat")
+    question = counter.ask(b, bot, "500")
+    await talk.until("results")
+    where = counter.choose(question, "one", room)
+    counter.press(b, bot, where, b"inline1")
+    await talk.until("query edit")
+    world.say(a, bot, "/calls")
+    await talk.until("calls done", seconds=60)
+    pay = max(n for who, n in counter.invoices)
+    counter.pay(a, bot, pay)
+    await talk.until("paid")
+    counter.invoices[bot.id, 0] = {**counter.invoices[bot.id, pay], "payload": telegram.b64(b"bad")}
+    refused = counter.pay(a, bot, 0)
+    await talk.until("agreed", 2)
+    other = world.add(Room(503, "Fresh"))
+    a.rooms.add(503)
+    counter.seat(other, bot, a, "channelParticipantAdmin")
+    await talk.until("admins")
+    counter.seat(other, bot, a, "channelParticipantBanned")
+    await talk.until("member", 2)
+    counter.service(a, bot, {"_": "messageActionWebViewDataSentMe", "text": "App", "data": '{"sum": 5}'})
+    await talk.until("all", len(talk.notes["all"]) + 1)
+    same(await talk.end(), 0)
+    with open(folder + "/notes.json", "w") as out:
+        json.dump(talk.log, out, ensure_ascii=False, indent=1)
+    same(talk.notes["down"], [False])
+    as_in_kurigram(talk.notes)
+    return world, None
+
+
+def as_in_kurigram(notes):
+    rows = notes["sent"][0]["reply_markup"]["inline_keyboard"]
+    same([[b["text"], b["style"], b["callback_data"]] for b in rows[0]], [["Add", "ButtonStyle.SUCCESS", "add_5"], ["Drop", "ButtonStyle.DANGER", "drop_5"], ["Look", "ButtonStyle.PRIMARY", "look"]])
+    same([rows[1][0]["url"], rows[2][0]["web_app"]["url"], rows[3][0]["switch_inline_query_current_chat"]], ["https://example.com/?a=1", "https://app.example.com", "500"])
+    same(notes["command"], [["start"]])
+    same(notes["matches"], [["5"]])
+    same([notes["answered"], notes["results"], notes["agreed"]], [[True], [True], [True, True]])
+    same([notes["changed"][0]["text"], len(notes["changed"][0]["reply_markup"]["inline_keyboard"])], ["Now add_5 by Anna", 1])
+    same("reply_markup" in notes["unmarked"][0], False)
+    same(notes["same"][0]["kinds"], ["MessageNotModified", "BadRequest", "RPCError"])
+    same(notes["group 0"], ["before it", "b i c Ben table", "Pay 500"])
+    word, markdown, html, answered, number = notes["group 22"][0]
+    same([len(notes["group 22"]), word, markdown], [1, "table", "**b** __i__ `c` [Ben](tg://user?id=1002) table"])
+    same(html, '<b>b</b> <i>i</i> <code>c</code> <a href="tg://user?id=1002">Ben</a> table')
+    same([answered["text"], answered["from_user"]["id"], number], ["before it", 1001, 1])
+    same([notes["people"], notes["repeat"]], [[[1002]], [markdown]])
+    same([q["query"] for q in notes["question"]], ["500"])
+    same([notes[n] for n in ("where", "inline text", "inline markup", "query edit")], [[True]] * 4)
+    same([[q["invoice_payload"], q["currency"], q["total_amount"], q["from_user"]["id"]] for q in notes["checkout"]], [["pack-100", "XTR", 50, 1001], ["bad", "XTR", 50, 1001]])
+    same([[p["invoice_payload"], p["telegram_payment_charge_id"], p["total_amount"]] for p in notes["paid"]], [["pack-100", "charge-1", 50]])
+    joined, left = notes["member"][-2:]
+    same([joined["chat"]["id"], joined["new_chat_member"]["status"], joined["new_chat_member"]["user"]["id"], left["new_chat_member"]["status"]], [-1000000000503, "ChatMemberStatus.ADMINISTRATOR", 7001, "ChatMemberStatus.BANNED"])
+    same(notes["admins"], [[[7001, "ChatMemberStatus.ADMINISTRATOR"]]])
+    same([notes["all"][-1]["web_app_data"]["data"], notes["all"][-1]["service"]], ['{"sum": 5}', "MessageServiceType.WEB_APP_DATA"])
+    same([one["command"] for one in notes["commands back"][0]], ["start", "help"])
+    formats = notes["send formats"][0]
+    same([formats["text"], [e["type"].split(".")[1] for e in formats["entities"]]], ["b i u s sp c\n\nx = 1\n\nl 1.5! - no", ["BOLD", "ITALIC", "UNDERLINE", "STRIKETHROUGH", "SPOILER", "CODE", "PRE", "TEXT_LINK"]])
+    failed = {name: found[0]["error"] for name, found in notes.items() if found and isinstance(found[0], dict) and "error" in found[0]}
+    same(failed, {"same": "MessageNotModified", "get_user unknown": "PeerIdInvalid", "get_chat unknown": "UsernameNotOccupied", "raw refused": "UsernameNotOccupied", "send empty": "MessageEmpty", "send long": "MessageTooLong", "send unknown": "PeerIdInvalid", "send unknown name": "UsernameNotOccupied", "edits": "MessageNotModified"})
+    same(notes["deletes"], [[True, 2, 0]])
+
+
+@test
+async def bots_errors():
+    world, counter, folder, a, b, c, (bot,), room, news = robots("bots_errors")
+    await world.start()
+    world.say(a, bot, "hello")
+    talk = await Talk(folder, "bots_check.py", "errors", bot.token).start()
+    await talk.until("up")
+    usual = ["RPCError"]
+    wanted = [
+        (400, "MESSAGE_NOT_MODIFIED", "MessageNotModified", "BadRequest"), (400, "MESSAGE_ID_INVALID", "MessageIdInvalid", "BadRequest"), (400, "QUERY_ID_INVALID", "QueryIdInvalid", "BadRequest"),
+        (400, "PEER_ID_INVALID", "PeerIdInvalid", "BadRequest"), (400, "USER_ID_INVALID", "UserIdInvalid", "BadRequest"), (400, "USER_IS_BLOCKED", "UserIsBlocked", "BadRequest"),
+        (400, "USER_IS_BOT", "UserIsBot", "BadRequest"), (400, "INPUT_USER_DEACTIVATED", "InputUserDeactivated", "BadRequest"), (420, "FLOOD_WAIT_33", "FloodWait", "Flood"),
+        (420, "FLOOD_PREMIUM_WAIT_7", "FloodPremiumWait", "Flood"), (420, "FROZEN_METHOD_INVALID", "FrozenMethodInvalid", "Flood"), (403, "CHAT_WRITE_FORBIDDEN", "ChatWriteForbidden403", "ChatWriteForbidden", "BadRequest", "Forbidden"),
+        (400, "SOMETHING_NEW_INVALID", "BadRequest"), (500, "SOMETHING_BROKEN", "InternalServerError"), (503, "TIMEOUT_NOW", "ServiceUnavailable"), (406, "AUTH_KEY_DUPLICATED", "AuthKeyDuplicated", "NotAcceptable"),
+    ]
+    for number, (code, text, name, *above) in enumerate(wanted, 1):
+        world.refuse["messages.sendMessage"] = [code, text, 1]
+        talk.process.stdin.write(b"go\n")
+        found = await talk.until("error", number)
+        same(found, [name, int(re.sub(r"\D", "", text)) if name in ("FloodWait", "FloodPremiumWait") else None, [name, *above, *usual]])
+    same(world.calls["messages.sendMessage"], len(wanted))
+    talk.process.stdin.write(b"end\n")
+    same(await talk.end(), 0)
+    return world, None
+
+
+@test
+async def bots_logged_out():
+    world, counter, folder, a, b, c, bots, room, news = robots("bots_logged_out", 3)
+    await world.start()
+    for bot, text, name in zip(bots, ("SESSION_REVOKED", "USER_DEACTIVATED_BAN", "AUTH_KEY_UNREGISTERED"), ("SessionRevoked", "UserDeactivatedBan", "AuthKeyUnregistered")):
+        world.say(a, bot, "hello")
+        talk = await Talk(folder, "bots_check.py", "errors", bot.token).start()
+        await talk.until("up")
+        world.refuse["messages.sendMessage"] = [401, text, 1]
+        talk.process.stdin.write(b"go\n")
+        same((await talk.until("error"))[2], [name, "Unauthorized", "RPCError"])
+        talk.process.kill()
+        await talk.process.wait()
+    return world, None
+
+
+async def with_buttons(name, *command):
+    world, counter, folder, a, b, c, (bot,), room, news = robots(name)
+    await world.start()
+    packages = os.path.join(EXAMPLES, "../packages")
+    os.makedirs(folder + "/node_modules")
+    os.symlink(os.path.join(packages, "javascript"), folder + "/node_modules/telegram-userbot-api")
+    env = {**os.environ, "TRUST_KEY": telegram.TRUST, "PYTHONPATH": packages + "/python", "PYTHONDONTWRITEBYTECODE": "1", "USERBOT_API_PROGRAM": os.path.join(HERE, "userbot_api"), "USERBOT_API_FOLDER": folder + "/engine", "API_ID": "12345", "API_HASH": "0123456789abcdef" * 2, "BOT_TOKEN": bot.token}
+    shutil.copy(os.path.join(EXAMPLES, command[-1]), folder)
+    said = open(os.path.join(folder, "said.txt"), "w")
+    program = await asyncio.create_subprocess_exec(*command[:-1], os.path.basename(command[-1]), cwd=folder, env=env, stdin=asyncio.subprocess.DEVNULL, stdout=said, stderr=said)
+    return world, counter, a, b, bot, room, program
+
+
+CONNECT = {
+    "Python": ("way.py", """import json, os
+from telegram_userbot_api import Client
+app = Client("my_bot", bot_token=os.environ["BOT_TOKEN"], **json.loads(os.environ["WAY"]))
+with app:
+    print(app.me.first_name, json.dumps(app.get_proxy().to_dict()), flush=True)
+    app.send_message(1001, "here")
+"""),
+    "JavaScript": ("way.mjs", """import { Client } from "telegram-userbot-api";
+const way = JSON.parse(process.env.WAY);
+const app = new Client("my_bot", { botToken: process.env.BOT_TOKEN, proxy: way.proxy, transport: way.transport, testMode: way.test_mode });
+await app.start();
+console.log(app.me.first_name, JSON.stringify(await app.getProxy()));
+await app.sendMessage(1001, "here");
+await app.stop();
+"""),
+}
+
+
+NODE = os.environ.get("EXAMPLES_NODE", "node")
+
+
+async def connects(kind, way, world, folder, bot):
+    name, text = CONNECT[kind]
+    packages = os.path.join(EXAMPLES, "../packages")
+    os.makedirs(folder + "/node_modules", exist_ok=True)
+    if not os.path.exists(folder + "/node_modules/telegram-userbot-api"):
+        os.symlink(os.path.join(packages, "javascript"), folder + "/node_modules/telegram-userbot-api")
+    with open(os.path.join(folder, name), "w") as file:
+        file.write(text)
+    env = {**os.environ, "TRUST_KEY": telegram.TRUST, "PYTHONPATH": packages + "/python", "PYTHONDONTWRITEBYTECODE": "1", "USERBOT_API_PROGRAM": os.path.join(HERE, "userbot_api"), "API_ID": "12345", "API_HASH": "0123456789abcdef" * 2, "BOT_TOKEN": bot.token, "WAY": json.dumps(way)}
+    command = PYTHON if kind == "Python" else NODE
+    program = await asyncio.create_subprocess_exec(command, name, cwd=folder, env=env, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+    words = (await asyncio.wait_for(program.communicate(), 30))[0].decode()
+    if program.returncode or "Balance {" not in words:
+        raise Wrong(f"{kind} {way}: {words[-2000:]}")
+    return json.loads(words[words.index("Balance {") + 8:].split("\n")[0])
+
+
+@test
+async def client_ways():
+    world, counter, folder, a, b, c, bots, room, news = robots("client_ways", 2)
+    await world.start()
+    for bot in bots:
+        world.say(a, bot, "hello")
+    proxy, link = every_proxy(world, None)["socks5 with a login"]
+    await proxy.start()
+    kinds = [kind for kind in CONNECT if kind == "Python" or shutil.which(NODE)]
+    for kind, first in zip(kinds, bots):
+        inside = os.path.join(folder, kind)
+        os.makedirs(inside)
+        state = await connects(kind, {"proxy": link, "transport": "obfuscated_padded"}, world, inside, first)
+        same([state["transport"], state["is_own"], state["is_connected"]], ["obfuscated_padded", True, True], kind)
+        assert link not in json.dumps(state), state
+        same(world.sent[-1][1]["message"], "here")
+    same({there for _, there in world.ways}, {proxy.exit}, "only through the proxy")
+    return world, None
+
+
+@test
+async def test_servers():
+    world, counter, folder, a, b, c, bots, room, news = robots("test_servers", 2)
+    for bot in bots:
+        bot.dc = 10002
+    await world.start()
+    await world.open_place({"dc": 10002, "ip": "149.154.167.40"})
+    kinds = [kind for kind in CONNECT if kind == "Python" or shutil.which(NODE)]
+    for kind, bot in zip(kinds, bots):
+        world.say(a, bot, "hello")
+        inside = os.path.join(folder, kind)
+        os.makedirs(inside)
+        await connects(kind, {"test_mode": True}, world, inside, bot)
+        await connects(kind, {"test_mode": True}, world, inside, bot)
+    same({dc for dc, _ in world.ways}, {10002}, "only the test servers")
+    same(world.calls["auth.importBotAuthorization"], len(kinds), "a login is kept")
+    return world, None
+
+
+async def ended(program, folder):
+    program.send_signal(signal.SIGINT)
+    await asyncio.wait_for(program.wait(), 20)
+    with open(os.path.join(folder, "said.txt")) as file:
+        words = file.read()
+    if "Traceback" in words or "Error" in words:
+        raise Wrong(words[-2000:])
+
+
+def told_by(bot):
+    known = {u["message"]["id"]: u["message"] for u in bot.log if "message" in u}
+    return [(number, m["message"]) for number, m in sorted(known.items()) if m.get("out") and m.get("message")]
+
+
+async def first_answer(world, a, bot, text):
+    for _ in range(20):
+        world.say(a, bot, text)
+        for _ in range(20):
+            await asyncio.sleep(0.05)
+            if told_by(bot):
+                return told_by(bot)[-1]
+    raise Wrong(f"no answer to {text}")
+
+
+async def food(name, *command):
+    world, counter, a, b, bot, room, program = await with_buttons(name, *command)
+    number, text = await first_answer(world, a, bot, "/start")
+    same(text, "What would you like?")
+    counter.press(a, bot, number, b"pizza")
+    await until(lambda: (number, "Anna gets pizza.") in told_by(bot), "the message is edited")
+    same([q["message"] for q in counter.answers.values()], ["Pizza costs 12 stars"])
+    counter.press(a, bot, number, b"pay pizza")
+    await until(lambda: counter.invoices, "an invoice")
+    counter.pay(a, bot, max(n for _, n in counter.invoices))
+    await until(lambda: told_by(bot)[-1][1] == "Thank you! Your pizza is on its way.", "thanks")
+    question = counter.ask(b, bot, "PAS")
+    await until(lambda: question in counter.results, "inline results")
+    same([r["id"] for r in counter.results[question]["results"]], ["pasta"])
+    where = {"_": "inputBotInlineMessageID64", "dc_id": 2, "owner_id": -10 ** 12 - 501, "id": 7, "access_hash": 5}
+    counter.press(b, bot, where, b"pasta")
+    await until(lambda: counter.inline, "the message of the inline mode is edited")
+    same([one["message"] for one in counter.inline.values()], ["Ben gets pasta."])
+    await ended(program, os.path.join(RUNS, name))
+    return world, None
+
+
+@test
+async def python_bot():
+    return await food("python_bot", PYTHON, "python/buttons.py")
+
+
+@test
+async def javascript_bot():
+    if shutil.which(NODE):
+        return await food("javascript_bot", NODE, "javascript/buttons.mjs")
+    print("      node is not installed here")
+    return World(1), None
+
+
+@test
+async def pyrogram_bot():
+    world, counter, a, b, bot, room, program = await with_buttons("pyrogram_bot", PYTHON, "python/pyrogram_bot.py")
+    number, text = await first_answer(world, a, bot, "/count")
+    same(text, "0 for Anna")
+    counter.press(a, bot, number, b"set_1")
+    await until(lambda: (number, "1 for Anna") in told_by(bot), "one more")
+    counter.press(a, bot, number, b"set_0")
+    await until(lambda: (number, "0 for Anna") in told_by(bot), "back at nothing")
+    last = counter.press(a, bot, number, b"set_0")
+    await until(lambda: last in counter.answers, "the alert")
+    same([counter.answers[last]["message"], counter.answers[last].get("alert")], ["It is 0 already", True])
+    await ended(program, os.path.join(RUNS, "pyrogram_bot"))
+    return world, None
+
+
+ENDS = {"photo": "jpg", "video": "mp4", "document": "bin", "audio": "mp3", "voice": "ogg", "sticker": "webp"}
+
+
+async def every_method(who):
+    import every
+    kinds, _, methods, _, _ = shapes.build.read()
+    world, counter, folder, a, b, c, (bot,), room, news = robots("every_method_" + who)
+    await world.start()
+    program = await Program("every_method_" + who, world, LOG_LEVEL="error").start()
+    me = await program.login(a)
+    robot = User(program, (await program.ask("/login", data={"bot_token": bot.token}))["token"], bot)
+    for text in ("one", "two", "three"):
+        world.post(room, a, text)
+        world.post(news, a, text)
+    for person in (a, bot):
+        world.say(b, person, "hello")
+        world.say(c, person, "hello")
+    for person in (me, robot):
+        await person.updates(8, limit=3)
+    files = {}
+    for person in (me, robot):
+        send = lambda method, name, data: upload(person, method, {name: (f"{name}.{ENDS[name]}", data)}, chat_id=1002)
+        for method, name in (("sendPhoto", "photo"), ("sendVideo", "video"), ("sendDocument", "document"), ("sendAudio", "audio"), ("sendVoice", "voice"), ("sendSticker", "sticker")):
+            made = (await send(method, name, os.urandom(2000)))[name]
+            files.setdefault(person, {})[name] = (made[-1] if isinstance(made, list) else made)["file_id"]
+    fake = every.Everything(world, room)
+    await upload(robot, "uploadStickerFile", {"sticker": ("s.webp", os.urandom(500))}, user_id=1002, sticker_format="static")
+    await robot("sendMessage", chat_id=1001, text="press", reply_markup=every.KEYS)
+    pressed = max(u["message"]["id"] for u in a.log if "message" in u)
+    poll = (await me("sendPoll", chat_id=-BASE - 501, question="Which?", options=["yes", "no"]))["message_id"]
+    a.lock = bot.lock = telegram.check_password.Lock("secret")
+    for method, number in {"clickButton": pressed, "stopPoll": poll, "votePoll": poll}.items():
+        every.SPECIAL[method] = {**every.SPECIAL.get(method, {}), "message_id": number, **({"reply_markup": None} if number == poll else {})}
+    slow = []
+    good, refused = set(), collections.defaultdict(collections.Counter)
+    rounds = int(os.environ.get("ROUNDS", "8"))
+    left_out = ("logOut", "close", "setProxy", "deleteProxy", *every.LAST)
+    plan = [(number, [m for m in methods if m not in left_out]) for number in range(rounds)] + [(number, every.LAST) for number in range(4)]
+    person = me if who == "user" else robot
+    for fake.round, names in plan:
+        for method in names:
+            given = every.params(kinds, method, methods[method], files[person], fake.round % 4 > 1)
+            try:
+                answer = await asyncio.wait_for(person(method, False, **given), 5)
+            except asyncio.TimeoutError:
+                answer = {"ok": False, "error_code": 0, "description": "no answer"}
+                slow.append(method)
+            if answer["ok"]:
+                good.add(method)
+            else:
+                refused[method][f"{answer['error_code']} {answer['description']}"] += 1
+    with open(os.path.join(HERE, "out", f"every-{who}.json"), "w") as out:
+        json.dump({method: dict(all_of_them) for method, all_of_them in refused.items() if method not in good}, out, indent=1, ensure_ascii=False)
+    print(f"      {len(good)} of {len(methods)} methods answered")
+    same(slow, [], "methods without an answer")
+    fake.round = 3
+    guarded = await person("joinChat", invite_link="https://t.me/+hash1")
+    same([guarded["status"], guarded["bot"]["id"], guarded["query_id"]], ["bot_check", 1002, "1"])
+    for_bots = {method for method, words in refused.items() if who == "user" and all("only bots can use" in one or "belongs to bots" in one for one in words)}
+    same(sorted(set(methods) - good - for_bots - {"logOut", "close", "setProxy", "deleteProxy"}), (["clickButton"] if who == "bot" else []) + ["declineCall", "uploadStickerFile"], "refused every time")
+    return world, program
+
+
+@test
+async def every_method_as_user():
+    return await every_method("user")
+
+
+@test
+async def every_method_as_bot():
+    return await every_method("bot")
+
+
+def engines(folder):
+    found = []
+    for one in os.listdir("/proc"):
+        if one.isdecimal():
+            with contextlib.suppress(OSError), open(f"/proc/{one}/cmdline", "rb") as file:
+                words = file.read().decode().split("\0")
+                if words[1:3] == ["share", folder + "/engine"]:
+                    found.append(int(one))
+    return found
+
+
+@test
+async def bots_share_one_engine():
+    world, counter, folder, a, b, c, bots, room, news = robots("bots_share_one_engine", 5)
+    await world.start()
+    tokens = [bot.token for bot in bots]
+    one, two = Talk(folder, "bots_check.py", "many", *tokens[:3]), Talk(folder, "bots_check.py", "names", *tokens[3:])
+    await asyncio.gather(one.start(), two.start())
+    same([await one.until("up"), await two.until("up")], [[7001, 7002, 7003], [7004, 7005]])
+    old = engines(folder)
+    same(len(old), 1)
+
+    async def talked(word, count):
+        for person in (a, b):
+            for bot in bots:
+                world.say(person, bot, word + person.name)
+        for talk, mine in ((one, bots[:3]), (two, bots[3:])):
+            await talk.until("told", count * 2 * len(mine))
+            same(talk.notes["trouble"], [])
+            for name, more in (("got", False), ("told", True)):
+                wanted = [[bot.id, word + who, *([f"{bot.id}: {word}{who}"] if more else [])] for bot in mine for who in ("Anna", "Ben")]
+                same(sorted(talk.notes[name][-len(wanted):]), sorted(wanted))
+    await talked("hello ", 1)
+    os.kill(old[0], signal.SIGKILL)
+    for bot in bots:
+        world.say(a, bot, "while away")
+    await one.until("got", 9)
+    await two.until("got", 6)
+    same(sorted(one.notes["got"][-3:]), [[bot.id, "while away"] for bot in bots[:3]])
+    await one.until("told", 9)
+    await two.until("told", 6)
+    new = engines(folder)
+    same([len(new), new == old], [1, False])
+    world.say(a, bots[1], "/again")
+    same(await one.until("again"), [7002, True])
+    await one.until("told", 10)
+    one.notes["told"].clear(), two.notes["told"].clear()
+    await talked("later ", 1)
+    same(engines(folder), new)
+    same([await one.end(), one.notes["down"]], [0, [[False] * 3]])
+    world.say(a, bots[4], "alone")
+    await two.until("told", 5)
+    same([await two.end(), two.notes["down"], one.notes["trouble"], two.notes["trouble"]], [0, [[False] * 2], [], []])
+    same(engines(folder), new)
+    os.kill(new[0], signal.SIGTERM)
+    return world, None
+
+
+@test
+async def bots_composed():
+    world, counter, folder, a, b, c, bots, room, news = robots("bots_composed", 2)
+    await world.start()
+    talk = await Talk(folder, "bots_check.py", "compose", *[bot.token for bot in bots]).start()
+    await talk.until("up", 2)
+    for bot in bots:
+        world.say(a, bot, "hi")
+    await talk.until("told", 2)
+    order = [name for name, value in talk.log if name in ("ready", "got") and (value if name == "ready" else value[0]) == 7001]
+    same(order, ["ready", "got"], "a message that came while on_start was at work")
+    await asyncio.sleep(0.3)
+    talk.process.send_signal(signal.SIGTERM)
+    await talk.until("over")
+    same([await talk.end(), sorted(talk.notes["up"]), sorted(talk.notes["down"])], [0, [7001, 7002], [7001, 7002]])
+    return world, None
+
+
+@test
+async def bots_without_asyncio():
+    world, counter, folder, a, b, c, (bot,), room, news = robots("bots_without_asyncio")
+    await world.start()
+    talk = await Talk(folder, "bots_check.py", "plain", bot.token).start()
+    await talk.until("down")
+    same(await talk.end(), 0)
+    wanted = {"me": 7001, "sent": [True, "**plain** call", "plain call"], "members": [1001, 1002, 1003, 7001], "raw": 7001, "edited": "other", "deleted": True, "down": False}
+    same({name: value if name != "members" else sorted(value) for name, value in talk.log if name != "refused"}, wanted)
+    same(talk.notes["refused"][0][:2], [400, "MESSAGE_ID_INVALID"])
+    return world, None
+
+
+@test
+async def bots_with_plugins():
+    world, counter, folder, a, b, c, (bot,), room, news = robots("bots_with_plugins")
+    head = "import json\nfrom telegram_userbot_api.compat import Client, filters\n\ndef note(*given):\n    print('NOTE ' + json.dumps(given), flush=True)\n\n"
+    parts = {
+        "greet.py": "@Client.on_message(filters.command('hi'))\nasync def greet(client, message):\n    await message.reply('hi there')\n    note('hi', client.me.id)\n",
+        "deep/late.py": "@Client.on_message(filters.all, group=5)\ndef late(client, message):\n    note('late', message.text)\n",
+        "left_out.py": "@Client.on_message(group=-9)\ndef never(client, message):\n    note('never', 0)\n",
+    }
+    for name, code in parts.items():
+        os.makedirs(os.path.dirname(os.path.join(folder, "parts", name)), exist_ok=True)
+        with open(os.path.join(folder, "parts", name), "w") as out:
+            out.write(head + code)
+    await world.start()
+    talk = await Talk(folder, "bots_check.py", "plugins", bot.token, PYTHONPATH=os.path.join(EXAMPLES, "../packages/python") + ":" + folder).start()
+    same(await talk.until("groups"), [0])
+    await talk.until("connected")
+    world.say(a, bot, "/hi")
+    await talk.until("late")
+    world.say(a, bot, "/end now")
+    same(await talk.until("end"), ["end", "now"])
+    await asyncio.sleep(0.2)
+    same([talk.notes["hi"], talk.notes["late"], talk.notes["never"]], [[7001], ["/hi"], []])
+    talk.process.send_signal(signal.SIGINT)
+    await talk.until("over")
+    same(await talk.end(), 0)
+    return world, None
+
+
+def copied(folder):
+    shutil.copytree(os.path.join(EXAMPLES, "../packages"), os.path.join(folder, "packages"))
+    os.makedirs(os.path.join(folder, "source", "schema"))
+    shutil.copy(os.path.join(EXAMPLES, "../source/schema/api.tl"), os.path.join(folder, "source", "schema"))
+
+
+def generated(folder):
+    copied(folder)
+    subprocess.run([sys.executable, os.path.join(folder, "packages", "build.py"), "generate"], check=True)
+
+
 async def handled(kind, way):
     world, program, solo, a, b, room, news = await piped(f"{kind.lower()}_handlers_{way}")
     await solo.end()
     cleo = world.people[1003]
     folder = solo.home
     copy = os.path.join(folder, "packages")
-    shutil.copytree(os.path.join(EXAMPLES, "../packages"), copy)
-    subprocess.run([sys.executable, copy + "/build.py", "generate"], check=True)
+    generated(folder)
     command = [PYTHON, os.path.join(HERE, "handlers_check.py"), way] if kind == "Python" else [os.environ.get("EXAMPLES_NODE", "node"), os.path.join(HERE, "handlers_check.mjs"), copy + "/javascript/index.js", way]
     if not shutil.which(command[0]):
         print("      not installed here:", kind)
@@ -4601,6 +5663,84 @@ async def solo_examples():
     return world, program
 
 
+DIRECT = {
+    "Bash": ("bash", "bash/solo.sh"),
+    "PHP": ("php", "php/solo.php"),
+    "Ruby": ("ruby", "ruby/solo.rb"),
+    "Go": ("go", "run", "go/solo.go"),
+    "Java": ("java", "-cp", "java/gson.jar", "java/Solo.java"),
+    "C#": ("dotnet", "run", "csharp/solo.cs"),
+    "Rust": ("cargo", "run", "-q", "--offline", "--manifest-path", "rust/Cargo.toml", "--bin", "solo"),
+    "Python": (PYTHON, "python/solo.py"),
+    "JavaScript": (os.environ.get("EXAMPLES_NODE", "node"), "javascript/solo.mjs"),
+}
+
+
+async def direct_example(name, command, world, a, b, program):
+    saved = lambda: [u["message"] for u in a.log if u.get("message", {}).get("peer_id", {}).get("user_id") == a.id]
+    before = len(saved())
+    about = {"FOLDER": os.path.join(program.folder, "home"), "PROGRAM": os.path.join(HERE, "userbot_api"), "TRUST_KEY": telegram.TRUST, "PYTHONUNBUFFERED": "1", "CARGO_HOME": os.environ.get("EXAMPLES_CARGO_HOME", "")}
+    out = open(os.path.join(HERE, "out", "direct.log"), "w+")
+    process = subprocess.Popen(command, cwd=EXAMPLES, stdin=subprocess.DEVNULL, stdout=out, stderr=out, env={**os.environ, **about}, start_new_session=True, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
+    said = lambda: open(out.name).read()
+
+    async def until(true, what):
+        end = time.time() + 50
+        while not true():
+            if time.time() > end or process.poll() is not None:
+                raise Wrong(f"{name}: {what}: {said()[-1500:]}")
+            await asyncio.sleep(0.02)
+
+    try:
+        await until(lambda: "ends the program" in said(), "does not start")
+        assert "Logged in as Anna" in said(), said()
+        await until(lambda: len(saved()) == before + 2, "sends nothing")
+        assert "without a server" in saved()[-2]["message"] and saved()[-1].get("media"), saved()[-2:]
+        sent = len(world.sent)
+        world.say(b, a, ".ping")
+        world.say(a, b, "no command")
+        world.say(a, b, ".ping")
+        asked = a.next_id - 1
+        await until(lambda: len(world.sent) > sent, "does not answer")
+        await asyncio.sleep(0.2)
+        same([(to.id, q["message"], q["reply_to"]["reply_to_msg_id"]) for to, q in world.sent[sent:]], [(b.id, "pong", asked)], name)
+        os.killpg(process.pid, signal.SIGINT)
+        await asyncio.to_thread(process.wait, 10)
+        for _ in range(200):
+            if subprocess.run(["pgrep", "-g", str(process.pid)], stdout=subprocess.DEVNULL).returncode:
+                break
+            await asyncio.sleep(0.02)
+        else:
+            raise Wrong(f"{name}: does not end")
+        print(f"      without a server in {name}: good")
+    finally:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+@test
+async def direct_examples():
+    a, b = anna(), ben()
+    world, program = await world_and_program("direct_examples", a, b)
+    await program.stop()
+    os.mkdir(program.folder + "/home")
+    os.rename(program.folder + "/.env", program.folder + "/home/.env")
+    login = Terminal("login", "home", folder=program.folder)
+    await login.answer("the token of a bot: ", a.phone)
+    await login.answer("sent another way): ", "12345")
+    await login.until("Logged in: Anna (1001)\n")
+    same(await login.end(), 0)
+    for name, command in DIRECT.items():
+        if runs_here(name, command):
+            await direct_example(name, command, world, a, b, program)
+        else:
+            print("      not installed here:", name)
+    program.process = None
+    return world, program
+
+
 async def run(name):
     began = time.time()
     world = program = None
@@ -4608,10 +5748,11 @@ async def run(name):
         world, program = await asyncio.wait_for(tests[name](), 100)
         if world.log or world.unknown:
             raise Wrong("fake Telegram: " + "\n".join(world.log[:3]) + str(dict(world.unknown)))
-        text = open(program.folder + "/console.txt").read()
-        if "panicked" in text:
-            raise Wrong(text[text.index("thread"):][:600])
-        await program.stop()
+        if program:
+            text = open(program.folder + "/console.txt").read()
+            if "panicked" in text:
+                raise Wrong(text[text.index("thread"):][:600])
+            await program.stop()
         if shapes.problems():
             raise Wrong(shapes.problems())
         print(f"GOOD {name} ({time.time() - began:.1f}s)")

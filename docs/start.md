@@ -7,7 +7,7 @@ nav_order: 2
 # Start the server
 
 {: .note }
-For a program in Python or JavaScript you do not need a server. Take the [Python](python.md) or the [JavaScript](javascript.md) package.
+You only need a server if several programs or computers share the accounts, or for a Bot API library. For Python and JavaScript there are [packages](python.md), and every other language can [use the program directly](pipe.md).
 
 You need Linux. Everything else is fetched by the setup, on Debian and Ubuntu also the compiler and `git` (as root).
 

@@ -3,60 +3,28 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
-use super::big::{self, Modulus, Num};
-use super::crypt::{lock, sha1, sha256, unlock};
-use super::{addresses, i32_at, open_stream, within, Address, Failure};
-use crate::util;
+use super::crypto::big::{self, Modulus, Num};
+use super::crypto::{lock, sha1, sha256, unlock, Key};
+use super::network::talk::Talk;
+use super::network::{way, Network};
+use super::{within, Failure, TEST};
 use grammers_tl_types as tl;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use tl::{Cursor, Deserializable, Serializable};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
 
 const SERVER_KEY: &str = "6LszBcC1LGzyr992NzE0ieY+BSaOW622Aa9Bd4ZHLl+TuFQ4lo4g5nKaMBwK/BIb9xUfg0Q29/2mgIR6Zr9krM7HjuIcCzFvDtr+L0GQjae9H0pRB2OO62cECs5HKhT5DZ98K33vmWiLowc621dQuwKWSQKjWf50XYFw42h21P2KXUGyp2y/+aEyZ+uVgLLQbRA1dEjSDZ2iGRy12Mk5gpYc397aYp438fsJoHIgJ2lgMv5h7WY9t6N/byY9Nw9p21Og3AoXSL2q/2IJ1WRUhebgAdGVMlV1fkuOQoEzR7EdpqtQD9Cs5+bfo3Nhmcyvk5ftB0WkJ9z6bNZ7yxrP8w==";
+const TEST_KEY: &str = "yMEdY1aR+sCR3ZSJrtztKTKqigvO/vBfqACJLZtS7QMgCGXJ6XIRyy7mx66W0/sOFa7/1mAZtEoIokDP3ShoqF4fVNb6XeqgQfaUHd8wJpDWHcR2OFwvplUUI1PLTktZ9uW2WE23b+ixNwJjJGwBDJPQEQFBE+vfmH0JP503wr5INS1poWg/j25sIWeYPHYeOrFp/eXaqhISP6G+q2IeTaWTXpwZj4LzXq5YOpk4bYEQ6mvRq7D1aHWfYmlEGepfaYR8Q0YqvvhYtMte3ITnuSJs171+GDqpdKcSwHnd6FudwGO4pcCOj4WcDuXc2CTHgH8gFTNhp/Y8/SpDOhvn9Q==";
 const EXPONENT: [u8; 3] = [1, 0, 1];
 const USUAL_PRIME: &str = "xxyuucaxyQSObFIvcPE/c5gNQCOOPiHBSTTQN1Y9kw9IGYoKp8FAWCKUk9IlMPTb+jNvbgrJJROVQ67UTM58NyD9UfaUWHBaxozU/mtrE6vcl0ZRKWkyhFTxj6+MWV9kJHf+lrsqlB1bzR1KyMxJiAcI+ps3jjxPOpBgvuZ8+aSkppWBEFGQfhYnU7VrD2tBDbp02KhLKhSzFE4O8ShHVP0X7ZUNWWW0ud1GWC2xF40WnGvEZbDW/5yjko/vW5rk5Bj8Feg+vqD4f6n/Xu1wBQ3tKEn0e/lZ2VaFDOkphR8NgRX2NbEF7i5OFdBLJFS/b0+t8DSxBAMRnNjjuS/MWw==";
 const MARGIN_BIT: usize = 2048 - 64;
 const KEY_LIMIT: f64 = 10.0;
-const KEY_TRIES: usize = 4;
 
 static GOOD_PRIME: Mutex<Option<Num>> = Mutex::new(None);
 
 pub struct Made {
     pub key: [u8; 256],
     pub salt: i64,
-}
-
-async fn talk<T: Deserializable>(stream: &mut TcpStream, query: &impl Serializable) -> Result<T, Failure> {
-    let lost = |e: std::io::Error| Failure::down(e.to_string());
-    let body = query.to_bytes();
-    let mut packet = vec![0u8; 8];
-    let ns = util::mono_ns() + util::wall_offset_ns();
-    let msg_id = ((ns / 1_000_000_000) << 32 | ((ns % 1_000_000_000) << 32) / 1_000_000_000) as i64 & !3;
-    packet.extend_from_slice(&msg_id.to_le_bytes());
-    packet.extend_from_slice(&(body.len() as u32).to_le_bytes());
-    packet.extend_from_slice(&body);
-    let words = packet.len() / 4;
-    let mut out = if words < 127 { vec![words as u8] } else { ((words as u32) << 8 | 127).to_le_bytes().to_vec() };
-    out.extend_from_slice(&packet);
-    stream.write_all(&out).await.map_err(lost)?;
-    let mut size = stream.read_u8().await.map_err(lost)? as usize;
-    if size == 127 {
-        let mut more = [0u8; 4];
-        stream.read_exact(&mut more[..3]).await.map_err(lost)?;
-        size = u32::from_le_bytes(more) as usize;
-    }
-    if size * 4 > 65536 {
-        return Err(Failure::down("damaged packet"));
-    }
-    let mut answer = vec![0u8; size * 4];
-    stream.read_exact(&mut answer).await.map_err(lost)?;
-    if answer.len() < 24 {
-        let code = i32_at(&answer, 0).unwrap_or(0);
-        let text = format!("Telegram refused the connection with code {code}");
-        return Err(if code == -429 { Failure::TooMany(text) } else { Failure::Down(text) });
-    }
-    T::from_bytes(&answer[20..]).map_err(|e| Failure::down(format!("unreadable login answer ({e})")))
 }
 
 fn damaged(what: &str) -> Failure {
@@ -73,8 +41,8 @@ fn joined(parts: &[&[u8]]) -> Vec<u8> {
     parts.concat()
 }
 
-fn server_keys() -> Vec<Num> {
-    let keys = number_in(SERVER_KEY).into_iter();
+fn server_keys(dc: i32) -> Vec<Num> {
+    let keys = number_in(if dc > TEST { TEST_KEY } else { SERVER_KEY }).into_iter();
     #[cfg(feature = "fake")]
     let keys = keys.chain(std::env::var("TRUST_KEY").ok().and_then(|k| number_in(&k)));
     keys.collect()
@@ -165,7 +133,7 @@ impl Exchange {
     }
 
     fn ask_for_group(&self, dc: i32, offer: &tl::types::ResPq) -> Result<tl::functions::ReqDhParams, Failure> {
-        let known: Vec<(i64, Num)> = server_keys().into_iter().map(|k| (fingerprint(&k), k)).collect();
+        let known: Vec<(i64, Num)> = server_keys(dc).into_iter().map(|k| (fingerprint(&k), k)).collect();
         let (name, key) = known.iter().find(|(f, _)| offer.server_public_key_fingerprints.contains(f)).ok_or_else(|| damaged("the server has an unknown key"))?;
         let pq = big::from_bytes(&offer.pq).filter(|n| n[1..].iter().all(|x| *x == 0)).map_or(0, |n| n[0]);
         let (p, q) = Some(pq).filter(|n| *n > 1).and_then(big::factors).ok_or_else(|| damaged("no factors found"))?;
@@ -224,12 +192,14 @@ async fn think<T: Send + 'static>(work: impl FnOnce() -> Result<T, Failure> + Se
     tokio::task::spawn_blocking(work).await.unwrap_or_else(|_| Err(damaged("internal error")))
 }
 
-pub async fn new_key(dc: i32) -> Result<Made, Failure> {
+pub async fn new_key(net: &Rc<Network>, dc: i32) -> Result<Made, Failure> {
+    net.settle(dc).await;
     let mut last = Failure::Timeout;
-    for address in addresses(dc).iter().take(KEY_TRIES) {
-        match within(KEY_LIMIT, make_key(address, dc)).await {
+    for road in net.attempts() {
+        match within(KEY_LIMIT, make_key(net, road, dc)).await {
             Ok(made) => {
-                super::way::of(super::crypt::Key::new(made.key).id, address.0.contains(':'));
+                net.worked(road);
+                way::of(Key::new(made.key).id, net);
                 return Ok(made);
             }
             Err(e) => last = e,
@@ -238,18 +208,17 @@ pub async fn new_key(dc: i32) -> Result<Made, Failure> {
     Err(last)
 }
 
-async fn make_key(address: &Address, dc: i32) -> Result<Made, Failure> {
-    let mut stream = open_stream(address).await?;
-    stream.write_all(&[0xef]).await.map_err(|e| Failure::down(e.to_string()))?;
+async fn make_key(net: &Rc<Network>, road: usize, dc: i32) -> Result<Made, Failure> {
+    let mut talk = Talk::open(net, road, dc).await?;
     let nonce = secret()?;
-    let tl::enums::ResPq::Pq(offer) = talk(&mut stream, &tl::functions::ReqPqMulti { nonce }).await?;
+    let tl::enums::ResPq::Pq(offer) = talk.ask(&tl::functions::ReqPqMulti { nonce }).await?;
     let way = Arc::new(Exchange { nonce, server: offer.server_nonce, fresh: secret()? });
     way.same(&offer.nonce, &offer.server_nonce)?;
     let me = way.clone();
     let query = think(move || me.ask_for_group(dc, &offer)).await?;
-    let answer = talk(&mut stream, &query).await?;
+    let answer = talk.ask(&query).await?;
     let me = way.clone();
     let (query, key) = think(move || me.our_half(answer)).await?;
-    let answer = talk(&mut stream, &query).await?;
+    let answer = talk.ask(&query).await?;
     way.finish(answer, key)
 }

@@ -3,17 +3,17 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
-pub mod big;
-pub mod crypt;
+pub mod clock;
+pub mod crypto;
 pub mod keys;
+pub mod network;
 pub mod pool;
 pub mod session;
-pub mod way;
 
 use std::time::Duration;
-use tokio::net::TcpStream;
 
-pub type Address = (String, u16);
+pub const TEST: i32 = 10_000;
+
 pub type Answer = Result<Vec<u8>, Failure>;
 
 #[derive(Clone, Debug)]
@@ -49,7 +49,7 @@ impl Failure {
 
     pub fn other_dc(&self) -> Option<i32> {
         let Failure::Refused(303, text) = self else { return None };
-        text.split_once("_MIGRATE_").and_then(|(_, n)| n.parse().ok()).filter(|n| home_address(*n).is_some())
+        text.split_once("_MIGRATE_").and_then(|(_, n)| n.parse().ok()).filter(|n| network::book::is_home(*n))
     }
 
     pub fn login_gone(&self) -> bool {
@@ -72,36 +72,8 @@ impl std::fmt::Display for Failure {
     }
 }
 
-pub fn home_address(dc: i32) -> Option<Address> {
-    let ip = match dc {
-        1 => "149.154.175.53",
-        2 => "149.154.167.51",
-        3 => "149.154.175.100",
-        4 => "149.154.167.91",
-        5 => "91.108.56.130",
-        _ => return None,
-    };
-    Some((ip.to_string(), 443))
-}
-
-pub fn addresses(dc: i32) -> Vec<Address> {
-    let six = match dc {
-        1 => "2001:b28:f23d:f001::a",
-        2 => "2001:67c:4e8:f002::a",
-        3 => "2001:b28:f23d:f003::a",
-        4 => "2001:67c:4e8:f004::a",
-        5 => "2001:b28:f23f:f005::a",
-        _ => return Vec::new(),
-    };
-    let four = home_address(dc).map_or(String::new(), |a| a.0);
-    [(four.as_str(), 443), (four.as_str(), 443), (six, 443), (four.as_str(), 80), (four.as_str(), 443), (four.as_str(), 5222), (six, 80)]
-        .map(|(ip, port)| (ip.to_string(), port))
-        .to_vec()
-}
-
-pub async fn open_stream(address: &Address) -> Result<TcpStream, Failure> {
-    let ip: std::net::IpAddr = address.0.parse().map_err(|_| Failure::down(format!("wrong address {}", address.0)))?;
-    TcpStream::connect((ip, address.1)).await.map_err(|e| Failure::down(e.to_string()))
+pub fn beside(home: i32, dc: i32) -> i32 {
+    home / TEST * TEST + dc % TEST
 }
 
 pub async fn within<T>(limit: f64, what: impl std::future::Future<Output = Result<T, Failure>>) -> Result<T, Failure> {

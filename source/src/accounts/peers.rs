@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 use crate::schema::encode::{number, Book, Side, Trouble};
-use crate::util;
+use crate::utils;
 use serde_json::{json, Map, Value};
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -56,12 +56,13 @@ fn minute() -> u32 {
     let later = std::env::var("DAYS_LATER").ok().and_then(|d| d.parse::<f64>().ok()).unwrap_or(0.0) * DAY as f64;
     #[cfg(not(feature = "fake"))]
     let later = 0.0;
-    (util::wall() / 60.0 + later) as u32
+    (utils::wall() / 60.0 + later) as u32
 }
 
 #[derive(Default)]
 pub struct Peers {
     pub me: i64,
+    is_bot: bool,
     pub most: usize,
     people: usize,
     all: HashMap<i64, Peer>,
@@ -102,8 +103,8 @@ fn clean_name(text: &str) -> &str {
 }
 
 impl Peers {
-    pub fn load(me: i64, saved: Vec<(i64, String)>) -> Self {
-        let mut out = Peers { me, most: usize::MAX, ..Peers::default() };
+    pub fn load(me: i64, is_bot: bool, saved: Vec<(i64, String)>) -> Self {
+        let mut out = Peers { me, is_bot, most: usize::MAX, ..Peers::default() };
         for (id, text) in saved {
             let mut data: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
             let mut take = |name: &str| data.as_object_mut().and_then(|d| d.remove(name)).and_then(|h| h.as_i64());
@@ -171,8 +172,8 @@ impl Peers {
         (self.people, self.all.len() - self.people)
     }
 
-    fn is_open(&self, chat: i64) -> bool {
-        chat == self.me || self.hash(chat).is_some() || chat < 0 && channel_id(chat).is_none()
+    pub fn is_open(&self, chat: i64) -> bool {
+        chat == self.me || self.is_bot || self.hash(chat).is_some() || chat < 0 && channel_id(chat).is_none()
     }
 
     pub fn saw(&mut self, message: &Value) {
@@ -251,7 +252,7 @@ impl Peers {
         let data = self.all.get(&id).map_or(Value::Null, Peer::data);
         out.insert("is_bot".into(), (data["bot"] == true).into());
         out.insert("first_name".into(), data["first_name"].as_str().unwrap_or("").into());
-        for name in ["last_name", "username", "language_code", "is_premium"] {
+        for name in OF_USERS {
             if let Some(value) = data.get(name) {
                 out.insert(name.into(), value.clone());
             }
@@ -270,8 +271,13 @@ impl Peers {
         }
         let usual = if id > 0 { "private" } else if channel_id(id).is_some() { "supergroup" } else { "group" };
         out.insert("type".into(), data["type"].as_str().unwrap_or(usual).into());
-        if data["is_forum"] == true {
-            out.insert("is_forum".into(), true.into());
+        if data["bot"] == true {
+            out.insert("is_bot".into(), true.into());
+        }
+        for name in OF_CHATS {
+            if data[name] == true {
+                out.insert(name.into(), true.into());
+            }
         }
         Value::Object(out)
     }
@@ -295,6 +301,52 @@ impl Peers {
 pub fn id_in(item: &Value) -> Option<i64> {
     describe(item).map(|(id, ..)| id)
 }
+
+const MARKS: [(&str, &str); 20] = [
+    ("is_deleted", "deleted"),
+    ("is_verified", "verified"),
+    ("is_restricted", "restricted"),
+    ("is_scam", "scam"),
+    ("is_fake", "fake"),
+    ("is_contact", "contact"),
+    ("is_mutual_contact", "mutual_contact"),
+    ("is_close_friend", "close_friend"),
+    ("is_support", "support"),
+    ("is_stories_hidden", "stories_hidden"),
+    ("is_creator", "creator"),
+    ("is_call_active", "call_active"),
+    ("is_call_not_empty", "call_not_empty"),
+    ("has_protected_content", "noforwards"),
+    ("sign_messages", "signatures"),
+    ("show_message_sender_name", "signature_profiles"),
+    ("has_automatic_translation", "autotranslation"),
+    ("has_forum_tabs", "forum_tabs"),
+    ("has_forum_sidebar", "forum_sidebar"),
+    ("has_direct_messages_group", "broadcast_messages_allowed"),
+];
+const OF_USERS: [&str; 14] =
+    ["last_name", "username", "language_code", "is_premium", "is_deleted", "is_verified", "is_restricted", "is_scam", "is_fake", "is_contact", "is_mutual_contact", "is_close_friend", "is_support", "is_stories_hidden"];
+const OF_CHATS: [&str; 19] = [
+    "is_forum",
+    "is_direct_messages",
+    "is_verified",
+    "is_restricted",
+    "is_scam",
+    "is_fake",
+    "is_support",
+    "is_stories_hidden",
+    "is_creator",
+    "is_admin",
+    "is_call_active",
+    "is_call_not_empty",
+    "has_protected_content",
+    "sign_messages",
+    "show_message_sender_name",
+    "has_automatic_translation",
+    "has_forum_tabs",
+    "has_forum_sidebar",
+    "has_direct_messages_group",
+];
 
 fn describe(item: &Value) -> Option<(i64, Option<i64>, Value)> {
     let id = item["id"].as_i64()?;
@@ -326,11 +378,21 @@ fn describe(item: &Value) -> Option<(i64, Option<i64>, Value)> {
             take("type", Some(if item["broadcast"] == true { "channel" } else { "supergroup" }.into()));
             take("title", text("title"));
             take("is_forum", yes("forum"));
+            take("is_direct_messages", yes("monoforum"));
+            -CHANNEL_BASE - id
+        }
+        "community" | "communityForbidden" => {
+            take("type", Some("community".into()));
+            take("title", text("title"));
             -CHANNEL_BASE - id
         }
         _ => return None,
     };
     take("username", username_of(item).map(Value::from));
+    take("is_admin", item["admin_rights"].is_object().then_some(true.into()));
+    for (name, there) in MARKS {
+        take(name, yes(there));
+    }
     Some((full, item["access_hash"].as_i64(), Value::Object(data)))
 }
 
@@ -343,7 +405,7 @@ impl Book for Peers {
         if let Some(found) = Some(id).filter(|id| !self.is_open(*id)).and_then(|id| self.through_message(id, side)) {
             return Ok(found);
         }
-        let hash = || self.hash(id).ok_or_else(|| Trouble::Unknown(id.to_string()));
+        let hash = || self.hash(id).or(self.is_bot.then_some(0)).ok_or_else(|| Trouble::Unknown(id.to_string()));
         match (side, channel_id(id)) {
             (Side::Peer, Some(channel)) => Ok(json!({ "_": "inputPeerChannel", "channel_id": channel, "access_hash": hash()? })),
             (Side::Channel, Some(channel)) => Ok(json!({ "_": "inputChannel", "channel_id": channel, "access_hash": hash()? })),

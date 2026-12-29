@@ -1,0 +1,168 @@
+// Telegram Userbot API, https://github.com/Surendra9123/telegram-userbot-api
+// Copyright (c) 2026 Surendra9123
+// Licensed under the MIT License, see the file LICENSE
+// SPDX-License-Identifier: MIT
+
+use super::{Account, ApiError, App};
+use crate::engine::network::framing::Shape;
+use crate::engine::network::proxy::{about, link, name, read, Entry};
+use crate::engine::network::talk::probe;
+use crate::engine::network::{book, way, Network};
+use crate::engine::TEST;
+use crate::methods::params::Params;
+use crate::utils::web::Trust;
+use crate::storage::Change;
+use serde_json::{json, Map, Value};
+use std::rc::Rc;
+
+const USUAL: &str = "default";
+const MOST: usize = 20;
+
+fn is_usual(value: &Value) -> bool {
+    value.as_str().is_some_and(|t| t.trim().eq_ignore_ascii_case(USUAL))
+}
+
+fn entries_in(given: &Value) -> Result<Vec<Entry>, ApiError> {
+    let found = read(given).map_err(ApiError::bad)?;
+    match found.len() {
+        0 => Err(ApiError::bad("proxy is empty")),
+        1..=MOST => Ok(found),
+        _ => Err(ApiError::bad(format!("at most {MOST} proxies are possible"))),
+    }
+}
+
+pub fn wanted(own: &Value, params: &Params) -> Result<Value, ApiError> {
+    let mut out: Map<String, Value> = own.as_object().cloned().unwrap_or_default();
+    if let Some(given) = params.get("proxy") {
+        out.remove("proxies");
+        if !is_usual(given) {
+            out.insert("proxies".into(), entries_in(given)?.iter().map(link).collect());
+        }
+    }
+    if let Some(given) = params.get("transport") {
+        out.remove("transport");
+        if !is_usual(given) {
+            out.insert("transport".into(), Shape::named(given.as_str().unwrap_or("")).map_err(ApiError::bad)?.name().into());
+        }
+    }
+    Ok(if out.is_empty() { Value::Null } else { out.into() })
+}
+
+pub async fn check(entries: &[Entry], shape: Shape, trust: &Rc<Trust>, dc: i32) -> Value {
+    let one = |entry: &Entry| {
+        let (entry, net) = (entry.clone(), Network::new(vec![entry.clone()], shape, trust.clone()));
+        tokio::task::spawn_local(async move {
+            let mut out = json!({ "proxy": about(&entry), "is_working": false });
+            match probe(&net, 0, dc).await {
+                Ok(seconds) => (out["is_working"], out["seconds"]) = (true.into(), ((seconds * 1000.0).round() / 1000.0).into()),
+                Err(e) => out["error"] = e.to_string().into(),
+            }
+            out
+        })
+    };
+    let mut out = Vec::new();
+    for work in entries.iter().map(one).collect::<Vec<_>>() {
+        out.extend(work.await.ok());
+    }
+    out.into()
+}
+
+impl App {
+    pub fn network(&self, own: &Value) -> Rc<Network> {
+        if own.is_null() {
+            return self.net.borrow().clone();
+        }
+        let cfg = self.cfg();
+        let shape = own["transport"].as_str().and_then(|n| Shape::named(n).ok()).unwrap_or(cfg.shape);
+        match read(&own["proxies"]).unwrap_or_default() {
+            none if none.is_empty() => Network::new(cfg.entries.clone(), shape, self.owner_trust.clone()),
+            entries => Network::new(entries, shape, self.trust.clone()),
+        }
+    }
+
+    pub fn use_network(&self) {
+        let cfg = self.cfg();
+        let new = Network::new(cfg.entries.clone(), cfg.shape, self.owner_trust.clone());
+        if !new.same(&self.net.borrow()) {
+            *self.net.borrow_mut() = new;
+        }
+        self.accounts.borrow().values().for_each(|a| a.use_network());
+    }
+
+    pub async fn check_proxy(&self, params: &Params) -> Result<Value, ApiError> {
+        let entries = params.get("proxy").map_or_else(|| Ok(self.cfg().entries.clone()), entries_in)?;
+        let entries = if entries.is_empty() { vec![None] } else { entries };
+        Ok(check(&entries, self.cfg().shape, &self.owner_trust, crate::accounts::signin::FIRST_DC).await)
+    }
+}
+
+impl Account {
+    pub fn learn_addresses(self: &Rc<Self>) {
+        let test = self.home() > TEST;
+        if self.pool().first_up().is_none() || self.gone.borrow().is_some() || !book::is_due(test) {
+            return;
+        }
+        let me = self.clone();
+        tokio::task::spawn_local(async move {
+            match me.call("help.getConfig", &json!({})).await {
+                Ok(config) if book::learn(test, &config) => me.store.save(Change::Addresses(book::on_paper(test))),
+                Ok(_) => {}
+                Err(e) => crate::info!("[{}] Telegram's addresses cannot be fetched: {}", me.id, e.text),
+            }
+        });
+    }
+
+    pub fn net(&self) -> Rc<Network> {
+        self.net.borrow().clone()
+    }
+
+    pub fn use_network(&self) {
+        let new = self.app.network(&self.own_net.borrow());
+        if !new.same(&self.net()) {
+            *self.net.borrow_mut() = new;
+            self.reconnect();
+        }
+    }
+
+    pub fn keep_network(&self, own: Value) {
+        *self.own_net.borrow_mut() = own;
+        self.save_limits();
+    }
+
+    pub fn set_proxy(&self, params: &Params) -> Result<Value, ApiError> {
+        if params.get("proxy").or(params.get("transport")).is_none() {
+            return Err(ApiError::bad("give proxy, transport or both"));
+        }
+        let own = wanted(&self.own_net.borrow(), params)?;
+        self.keep_network(own);
+        self.use_network();
+        Ok(true.into())
+    }
+
+    pub fn delete_proxy(&self) -> Value {
+        self.keep_network(Value::Null);
+        self.use_network();
+        true.into()
+    }
+
+    pub fn show_proxy(&self) -> Value {
+        let (net, own) = (self.net(), self.own_net.borrow());
+        let is_own = own["proxies"].is_array();
+        let shown = if is_own || !self.app.cfg().public { net.entries.iter().map(about).collect() } else { json!([]) };
+        let mut out = json!({ "proxies": shown, "transport": net.shape.name(), "is_own": !own.is_null(), "is_connected": self.pool().first_up().is_some() });
+        if let Some(road) = way::current(self.key().id, &net).filter(|_| is_own || !self.app.cfg().public) {
+            out["current"] = name(net.entry(road)).into();
+        }
+        out
+    }
+
+    pub async fn check_proxy(&self, params: &Params) -> Result<Value, ApiError> {
+        let net = self.net();
+        let given = params.get("proxy").map(entries_in).transpose()?;
+        let trust = if given.is_some() { &self.app.trust } else { &net.trust };
+        if given.is_none() && self.own_net.borrow()["proxies"].is_null() && self.app.cfg().public {
+            return Err(ApiError::bad("proxy is empty"));
+        }
+        Ok(check(&given.unwrap_or_else(|| net.entries.clone()), net.shape, trust, self.home()).await)
+    }
+}

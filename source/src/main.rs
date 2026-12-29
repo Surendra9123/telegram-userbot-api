@@ -4,34 +4,38 @@
 // SPDX-License-Identifier: MIT
 
 mod accounts;
-mod admin;
 #[cfg(feature = "fake")]
 mod checks;
 mod config;
 mod engine;
 mod files;
-mod http;
-mod limits;
-mod log;
 mod methods;
-mod pack;
-mod pipe;
-mod safe;
 mod schema;
-mod store;
-mod system;
+mod server;
+mod shapes;
+mod storage;
+mod text;
 mod updates;
-mod util;
-mod web;
+mod utils;
 
 use accounts::App;
+use engine::network::Network;
+use server::pipe::Talk;
+use server::{http, pipe, terminal};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::fs::{File, TryLockError};
 use std::io::IsTerminal;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use utils::{log, system, web};
 
+const USAGE: &str = "usage: userbot_api                                          the HTTP server, with the settings in .env
+       userbot_api login <folder> [test]                       log in, by questions in the terminal
+       userbot_api call <folder> <method> [name=value ...]     call one method and print the answer
+       userbot_api pipe <folder>                               for programs: lines of JSON in and out
+       userbot_api share <folder> [keep]                       the same for several programs at once, over a socket
+       userbot_api settings                                    show every setting";
 const SETTINGS: &str = ".env";
 const DATABASES: &str = "accounts";
 const KEY: &str = "accounts.key";
@@ -44,25 +48,32 @@ const DISK_EVERY: f64 = 10.0;
 
 fn main() {
     system::prepare();
-    store::small_databases();
-    let (what, folder) = (std::env::args().nth(1), std::env::args().nth(2));
-    let home = match (what.as_deref(), folder) {
-        (Some("settings"), _) => return print!("{}", config::template()),
-        (Some("pipe"), Some(folder)) => Some(enter(&folder).unwrap_or_else(|e| {
+    storage::small_databases();
+    let mut given = std::env::args().skip(1);
+    let (what, folder, more) = (given.next(), given.next(), given.collect::<Vec<_>>());
+    let how = match what.as_deref() {
+        None => How::Server,
+        Some("pipe") => How::Pipe,
+        Some("share") => How::Share(more.iter().any(|a| a == "keep")),
+        Some("login") => How::LogIn(more),
+        Some("call") if !more.is_empty() => How::Call(more),
+        Some("settings") => return print!("{}", config::template()),
+        #[cfg(feature = "fake")]
+        Some(what) => return checks::run(what),
+        #[cfg(not(feature = "fake"))]
+        Some(_) => usage(),
+    };
+    let home = match (&how, folder) {
+        (How::Server, _) => None,
+        (_, None) => usage(),
+        (_, Some(folder)) => Some(enter(&folder).unwrap_or_else(|e| {
             eprintln!("{folder} cannot be used: {e}");
             std::process::exit(WRONG_SETTINGS);
         })),
-        #[cfg(feature = "fake")]
-        (Some(what), _) if what != "pipe" => return checks::run(what),
-        (Some(_), _) => {
-            eprintln!("usage: userbot_api [pipe <folder> | settings]");
-            std::process::exit(WRONG_SETTINGS);
-        }
-        _ => None,
     };
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
     let done = match runtime {
-        Ok(runtime) => tokio::task::LocalSet::new().block_on(&runtime, run(home)),
+        Ok(runtime) => tokio::task::LocalSet::new().block_on(&runtime, run(how, home)),
         Err(e) => Err(e.to_string()),
     };
     if let Err(e) = done {
@@ -72,6 +83,27 @@ fn main() {
         std::process::exit(1);
     }
     log::finish();
+}
+
+enum How {
+    Server,
+    Pipe,
+    Share(bool),
+    LogIn(Vec<String>),
+    Call(Vec<String>),
+}
+
+fn usage() -> ! {
+    eprintln!("{USAGE}");
+    std::process::exit(WRONG_SETTINGS);
+}
+
+async fn by_terminal(how: &How, talk: &mut Talk, home: &Path) -> Result<(), String> {
+    match how {
+        How::Call(given) => terminal::call(talk, given, home).await,
+        How::LogIn(more) => terminal::log_in(talk, more).await,
+        _ => Ok(()),
+    }
 }
 
 fn enter(folder: &str) -> std::io::Result<PathBuf> {
@@ -84,12 +116,12 @@ fn enter(folder: &str) -> std::io::Result<PathBuf> {
 async fn lock() -> Result<File, String> {
     let bad = |e: std::io::Error| format!("the folder cannot be locked: {e}");
     let folder = system::folder_to_lock().map_err(bad)?;
-    let end = util::now() + LOCK_WAIT;
+    let end = utils::now() + LOCK_WAIT;
     loop {
         match folder.try_lock() {
             Ok(()) => return Ok(folder),
             Err(TryLockError::Error(e)) => return Err(bad(e)),
-            Err(TryLockError::WouldBlock) if util::now() > end => {
+            Err(TryLockError::WouldBlock) if utils::now() > end => {
                 return Err(format!("another Userbot API uses {}", std::env::current_dir().unwrap_or_default().display()));
             }
             Err(TryLockError::WouldBlock) => engine::pause(0.05).await,
@@ -111,12 +143,12 @@ fn look_at_disk(app: &App) {
 
 async fn watch(app: Rc<App>, piped: bool) {
     let time = || std::fs::metadata(SETTINGS).and_then(|m| m.modified()).ok();
-    let (mut seen, mut disk_at) = (time(), util::now());
+    let (mut seen, mut disk_at) = (time(), utils::now());
     loop {
         engine::pause(LOOK_EVERY).await;
         app.accounts.borrow().values().for_each(|a| a.look_at_dates());
-        if util::now() - disk_at > DISK_EVERY {
-            disk_at = util::now();
+        if utils::now() - disk_at > DISK_EVERY {
+            disk_at = utils::now();
             look_at_disk(&app);
         }
         let now = time();
@@ -141,7 +173,16 @@ async fn watch(app: Rc<App>, piped: bool) {
     }
 }
 
-async fn run(home: Option<PathBuf>) -> Result<(), String> {
+async fn run(how: How, home: Option<PathBuf>) -> Result<(), String> {
+    let place = home.clone().unwrap_or_default();
+    if matches!(how, How::LogIn(_) | How::Call(_)) {
+        if let Some(mut talk) = Talk::reach().await {
+            return by_terminal(&how, &mut talk, &place).await;
+        }
+        if matches!(how, How::LogIn(_)) {
+            terminal::ask_for_keys(SETTINGS)?;
+        }
+    }
     let cfg = config::load(SETTINGS, home.is_some()).unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(WRONG_SETTINGS);
@@ -155,26 +196,28 @@ async fn run(home: Option<PathBuf>) -> Result<(), String> {
         Some(_) => None,
     };
     let schema = schema::Schema::load()?;
-    let hello = Rc::new(engine::pool::hello(schema.layer, cfg.api_id));
     let (methods, types) = schema.size();
     let (stored, stored_too) = tokio::sync::mpsc::unbounded_channel();
-    let (vault, saved) = store::Vault::open(DATABASES, KEY, stored).unwrap_or_else(|e| {
+    let (vault, saved) = storage::Vault::open(DATABASES, KEY, stored).unwrap_or_else(|e| {
         error!("{e}");
         eprintln!("{e}");
         log::finish();
         std::process::exit(WRONG_SETTINGS);
     });
+    let owner_trust = Rc::new(web::Trust::everything());
     let app = Rc::new(App {
         settings: RefCell::new(Rc::new(cfg.clone())),
         schema,
         vault,
-        hello,
+        hellos: RefCell::default(),
         accounts: RefCell::new(HashMap::new()),
         logins: RefCell::new(HashMap::new()),
-        trust: web::Trust::default(),
+        trust: Rc::default(),
+        net: RefCell::new(Network::new(cfg.entries.clone(), cfg.shape, owner_trust.clone())),
+        owner_trust,
         login_rate: RefCell::default(),
         disk_is_full: Cell::new(false),
-        began: util::now(),
+        began: utils::now(),
     });
     app.use_settings(cfg);
     look_at_disk(&app);
@@ -186,24 +229,44 @@ async fn run(home: Option<PathBuf>) -> Result<(), String> {
             error!("[{id}] the saved login is damaged, log in again");
         }
     }
-    let place = listener.as_ref().map_or("answers without a server".into(), |_| format!("listens on http://{}", std::net::SocketAddr::new(listen, port)));
-    notice!("Userbot API {place}, {count} accounts, layer {} with {methods} methods and {types} types", app.schema.layer);
+    let door = listener.as_ref().map_or("answers without a server".into(), |_| format!("listens on http://{}", std::net::SocketAddr::new(listen, port)));
+    notice!("Userbot API {door}, {count} accounts, layer {} with {methods} methods and {types} types", app.schema.layer);
     tokio::task::spawn_local(watch(app.clone(), home.is_some()));
     let server = Rc::new(http::Server { app: app.clone(), busy: Cell::new(0), open: RefCell::default() });
-    let pipe = home.map(|home| pipe::Pipe::new(server.clone(), home));
-    let by_hand = pipe.is_none() || std::io::stdin().is_terminal();
+    let (pipe, mut talk) = match how {
+        How::Pipe => (Some(pipe::Pipe::new(server.clone(), place.clone())), None),
+        How::LogIn(_) | How::Call(_) => {
+            let (pipe, talk) = Talk::inside(server.clone(), place.clone());
+            (Some(pipe), Some(talk))
+        }
+        _ => (None, None),
+    };
+    let by_hand = matches!(how, How::Server) || std::io::stdin().is_terminal();
     let work = async {
-        match (&pipe, listener) {
-            (Some(pipe), _) => pipe.serve().await,
-            (None, Some(listener)) => http::serve(server.clone(), listener).await,
-            _ => {}
+        match (&how, listener, talk.as_mut()) {
+            (How::Share(keep), ..) => pipe::share(server.clone(), place.clone(), *keep).await,
+            (How::Pipe, ..) => {
+                if let Some(pipe) = &pipe {
+                    pipe.serve().await;
+                }
+                Ok(())
+            }
+            (_, Some(listener), _) => {
+                http::serve(server.clone(), listener).await;
+                Ok(())
+            }
+            (_, _, Some(talk)) => by_terminal(&how, talk, &place).await,
+            _ => Ok(()),
         }
     };
-    tokio::select! {
-        _ = work => {}
-        _ = system::told_to_stop(by_hand) => {}
+    let done = tokio::select! {
+        done = work => done,
+        _ = system::told_to_stop(by_hand) => Ok(()),
+    };
+    if matches!(how, How::LogIn(_)) {
+        system::echo(true);
     }
-    let end = util::now() + LAST_WORDS;
+    let end = utils::now() + LAST_WORDS;
     let hooks: Vec<_> = app.accounts.borrow().values().filter_map(|a| a.inbox.borrow().hook.clone()).collect();
     hooks.iter().for_each(|h| h.paused.set(true));
     if let Some(pipe) = &pipe {
@@ -211,7 +274,7 @@ async fn run(home: Option<PathBuf>) -> Result<(), String> {
     }
     app.accounts.borrow().values().for_each(updates::finish);
     let ahead = || app.accounts.borrow().values().any(|a| a.inbox.borrow().is_ahead() || a.inbox.borrow().acting > 0);
-    while (server.busy.get() > 0 || hooks.iter().any(|h| h.flying.get() > 0) || ahead()) && util::now() < end {
+    while (server.busy.get() > 0 || hooks.iter().any(|h| h.flying.get() > 0) || ahead()) && utils::now() < end {
         engine::pause(0.02).await;
     }
     let accounts: Vec<_> = app.accounts.borrow().values().cloned().collect();
@@ -224,5 +287,5 @@ async fn run(home: Option<PathBuf>) -> Result<(), String> {
         account.store.close().await;
     }
     notice!("Userbot API stopped");
-    Ok(())
+    done
 }

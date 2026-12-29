@@ -28,8 +28,37 @@ nav_order: 8
 | `call` | on request: a phone call rings, was accepted or has ended | [Call](types/updates.md#call) |
 | `video_chat` | on request: a video chat started, changed or ended | [VideoChat](types/updates.md#videochat) |
 | `new_login` | on request: somebody logged in to this account | [NewLogin](types/updates.md#newlogin) |
+| `scheduled_message` | on request: a message was planned | [Message](types/messages.md#message) |
+| `deleted_scheduled_messages` | on request: planned messages were deleted or sent | [DeletedScheduledMessages](types/updates.md#deletedscheduledmessages) |
+| `star_balance` | on request: the balance of Telegram Stars changed | [StarAmount](types/account.md#staramount) |
+| `wallet` | on request: something happened in the [wallet](money.md#the-ton-wallet) | [WalletUpdate](types/wallet.md#walletupdate) |
+| `gift_auction` | on request: something happened in an auction | [GiftAuctionUpdate](types/money.md#giftauctionupdate) |
+| `gift_craft_failed` | on request: a gift could not be made out of others | [GiftCraftFailed](types/money.md#giftcraftfailed) |
 | `connection` | on request: the connection to Telegram was lost or is there again | [Connection](types/updates.md#connection) |
 | `raw` | on request: everything as Telegram sends it | object |
+
+And for [bots](bots.md), as in the Bot API. They also get `poll` and `chat_join_request` without asking:
+
+| Kind | When | What is in it |
+|---|---|---|
+| `callback_query` | a button was pressed | [CallbackQuery](types/bots.md#callbackquery) |
+| `inline_query` | somebody asks in inline mode | [InlineQuery](types/bots.md#inlinequery) |
+| `chosen_inline_result` | somebody has sent a result of the inline mode | [ChosenInlineResult](types/bots.md#choseninlineresult) |
+| `my_chat_member` | the bot was added, removed, promoted or blocked | [ChatMemberUpdated](types/updates.md#chatmemberupdated) |
+| `chat_member` | on request: the same for another member | [ChatMemberUpdated](types/updates.md#chatmemberupdated) |
+| `pre_checkout_query` | somebody wants to pay | [PreCheckoutQuery](types/bots.md#precheckoutquery) |
+| `shipping_query` | somebody has entered an address | [ShippingQuery](types/bots.md#shippingquery) |
+| `purchased_paid_media` | somebody has bought photos or videos | [PurchasedPaidMedia](types/bots.md#purchasedpaidmedia) |
+| `subscription` | a subscription has changed | [BotSubscription](types/bots.md#botsubscription) |
+| `chat_boost` | a chat was boosted | [ChatBoostUpdated](types/updates.md#chatboostupdated) |
+| `removed_chat_boost` | a boost has ended | [ChatBoostRemoved](types/updates.md#chatboostremoved) |
+| `business_connection` | a business account has connected the bot or ended that | [BusinessConnection](types/business.md#businessconnection) |
+| `business_message`, `edited_business_message` | a message in a chat of a business account | [Message](types/messages.md#message) |
+| `deleted_business_messages` | messages of such a chat were deleted | [DeletedBusinessMessages](types/business.md#deletedbusinessmessages) |
+| `guest_message` | the bot was called in a chat it is not in | [Message](types/messages.md#message) |
+| `managed_bot` | a bot this bot manages was made or changed | [ManagedBotUpdated](types/bots.md#managedbotupdated) |
+| `widget_query`, `shared_widget_query` | a widget asks for data | [WidgetQuery](types/bots.md#widgetquery) |
+| `stopped_message_generation` | somebody does not want to see the rest of a message that is being written | [StoppedGeneration](types/bots.md#stoppedgeneration) |
 
 "On request" means: name it in `allowed_updates` of `getUpdates` or `setWebhook`. In the packages for Python and JavaScript, a [handler](handlers.md) for it is enough.
 

@@ -3,8 +3,9 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
+use super::id::FileId;
 use crate::accounts::ApiError;
-use crate::system;
+use crate::utils::system;
 use bytes::Bytes;
 use std::fs::File;
 use std::path::Path;
@@ -78,6 +79,11 @@ pub struct Given {
     pub name: String,
     pub mime: String,
     pub data: Data,
+}
+
+pub enum Source {
+    Known(Box<FileId>),
+    New(Given),
 }
 
 fn disk(e: std::io::Error) -> ApiError {

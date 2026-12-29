@@ -15,15 +15,28 @@ sender_boost_count:int? How many boosts the sender has given to the group
 paid_star_count:int? How many Telegram Stars the sender paid to write it
 is_mentioned:bool? It mentions this account or answers it
 is_scheduled:bool? It is not sent yet, see [Later](../user-methods.md#later)
+is_from_offline:bool? It was sent by itself, for example as the greeting of a business
+sender_tag:str? What is written next to the name of the sender
+sender_business_bot:User? The bot that wrote it in the name of a business
+business_connection_id:str? The business connection it came through, see [BusinessConnection](business.md#businessconnection)
+guest_query_id:str? Give this to `answerGuestQuery`. Only in the update `guest_message`
+guest_bot_caller_user:User? Who has called a bot that is not in the chat
+guest_bot_caller_chat:Chat? The same, if it was a channel or group
+ephemeral_message_id:int? Number of a message only one person sees. `message_id` is 0 then
+receiver_user:User? Who sees such a message
+direct_messages_topic:DirectMessagesTopic? With whom the channel is writing in its direct messages
+suggested_post_info:SuggestedPostInfo? It is a suggested post, and this is its price and date
+is_paid_post:bool? Somebody has paid for this post
 -- Text and media
 text:str? The text, if there is no media
 entities:MessageEntity[]? Bold words, links and so on in `text`
 caption:str? The text under the media
 caption_entities:MessageEntity[]? The same for `caption`
 show_caption_above_media:bool? The caption stands above the media
-media_type:str? Which kind of media it has: `photo`, `video`, `animation`, `audio`, `voice`, `video_note`, `document`, `sticker`, `location`, `venue`, `contact`, `dice`, `poll`, `checklist`, `paid_media`, `story`, `game`, `invoice`, `giveaway`, `giveaway_winners` or `unsupported`
+media_type:str? Which kind of media it has: `photo`, `live_photo`, `video`, `animation`, `audio`, `voice`, `video_note`, `document`, `sticker`, `location`, `venue`, `contact`, `dice`, `poll`, `checklist`, `paid_media`, `story`, `game`, `invoice`, `giveaway`, `giveaway_winners`, `widget` or `unsupported`
 media_group_id:str? All parts of an album have the same one
 photo:PhotoSize[]? The photo in all its sizes, the largest is the last
+live_photo:LivePhoto? A photo that moves. `photo` is filled in too
 video:Video? A video
 animation:Animation? A GIF or a video without sound. `document` is filled in too
 document:Document? A file
@@ -41,11 +54,21 @@ paid_media:PaidMediaInfo? Photos and videos that cost Telegram Stars
 has_media_spoiler:bool? The media is hidden until it is touched
 link_preview_options:LinkPreviewOptions? How the preview of a link is shown, if that is not the usual way
 effect_id:str? The animation that was sent with the message
+web_page:WebPage? What the preview of a link shows
+rich_message:RichMessage? A message with headings, tables, lists and more, instead of `text`
+story:StoryLink? A forwarded story
+game:Game? A game
+invoice:Invoice? A bill that can be paid
+giveaway:Giveaway? Prizes are given away
+giveaway_winners:GiveawayWinners? The winners of a giveaway
+widget:Widget? A small web page inside the message
 -- Answers and forwards
 reply_to_message:Message? The message it answers. If the program has not seen that one since its start, only `message_id`, `chat` and `date: 0`
 external_reply:ExternalReply? The message it answers, if that is in another chat
 quote:Quote? The part of the other message that is quoted
 reply_to_story:StoryLink? The story it answers
+reply_to_checklist_task_id:int? The task of a checklist it answers
+reply_to_poll_option_id:str? The answer of a poll it answers
 forward_origin:Origin? Where it was forwarded from
 is_automatic_forward:bool? A post of the channel that Telegram copied to its discussion group
 message_thread_id:int? The topic or the thread of comments it belongs to
@@ -82,6 +105,63 @@ video_chat_scheduled:VideoChatScheduled? A video chat is planned
 video_chat_started:Object? A video chat has started. An empty object
 video_chat_ended:VideoChatEnded? A video chat is over
 boost_added:BoostAdded? Somebody has boosted the group
+video_chat_participants_invited:InvitedUsers? People were invited to the video chat
+phone_call:PhoneCall? There was a phone call
+chat_background_set:ChatBackground? The background of the chat was changed
+chat_theme_set:ChatTheme? The colours of the chat were changed
+chat_owner_left:NewOwner? The owner has left, somebody else will become the owner
+chat_owner_changed:NewOwner? The chat has a new owner
+community_chat_added:CommunityLink? The chat now belongs to a community
+community_chat_removed:Object? It no longer does. An empty object
+community_chat_joined:CommunityLink? Somebody has joined through the community
+proximity_alert_triggered:ProximityAlert? Somebody with a moving place has come near
+checklist_tasks_done:ChecklistTasksDone? Tasks of a checklist were ticked off or opened again
+checklist_tasks_added:ChecklistTasksAdded? Tasks were added to a checklist
+poll_option_added:PollOptionChange? An answer was added to a poll
+poll_option_deleted:PollOptionChange? An answer was removed from a poll
+game_score:GameScore? Somebody has scored in a game
+protected_content_changed:ProtectedContentChange? Forwarding was allowed or forbidden in a private chat
+protected_content_requested:ProtectedContentChange? Somebody asks to allow forwarding. `answerChatProtectedContentRequest` answers
+suggested_profile_photo:PhotoSize[]? Somebody suggests this profile photo
+suggested_birthday:Birthdate? Somebody suggests to enter this birthday
+screenshot_taken:Object? Somebody has taken a picture of the screen. An empty object, as the next two
+contact_registered:Object? A contact has joined Telegram
+history_cleared:Object? Older messages were deleted
+custom_action:str? A text Telegram shows as it is
+-- Only in messages of Telegram itself, about bots
+connected_website:str? The login on this website was allowed
+write_access_allowed:WriteAccessAllowed? A bot may write now
+web_app_data:WebAppData? What a web app has sent to the bot
+users_shared:UsersShared? People were chosen with a button
+chat_shared:ChatShared? A chat was chosen with a button
+managed_bot_created:ManagedBotCreated? A bot was made that this bot manages
+passport_data:PassportData? Papers from Telegram Passport, encrypted
+-- Only in messages of Telegram itself, about money
+successful_payment:SuccessfulPayment? A bill was paid
+refunded_payment:SuccessfulPayment? The money was given back
+gift:ReceivedGift? A gift, see [Gifts](money.md#receivedgift)
+unique_gift:ReceivedUniqueGift? A gift that exists only once
+gift_upgrade_sent:ReceivedGift? Somebody has paid for the upgrade of a gift
+gift_purchase_offer:GiftPurchaseOffer? Somebody wants to buy a gift. `answerGiftPurchaseOffer` answers
+gift_purchase_offer_rejected:GiftPurchaseOffer? Such an offer was refused or has ended
+gifted_premium:GiftedPremium? Telegram Premium as a gift
+gift_code:GiftedPremium? A code for Telegram Premium
+gifted_stars:GiftedAmount? Telegram Stars as a gift
+gifted_ton:GiftedAmount? TON as a gift
+giveaway_created:Object? A giveaway has begun. `prize_star_count` if the prize is Telegram Stars
+giveaway_completed:GiveawayCompleted? A giveaway has ended
+giveaway_prize_stars:GiveawayPrizeStars? Stars won in a giveaway
+paid_message_price_changed:PaidMessagePrice? Messages now cost this many stars
+direct_message_price_changed:DirectMessagePrice? The same for messages to a channel
+paid_messages_refunded:PaidMessagesRefunded? Stars for messages were given back
+paid_messages_waived:Object? Messages of somebody no longer cost anything. An empty object
+suggested_post_approved:SuggestedPostChange? A suggested post was accepted
+suggested_post_approval_failed:SuggestedPostChange? It could not be paid
+suggested_post_declined:SuggestedPostChange? It was refused
+suggested_post_paid:SuggestedPostChange? The money for it has arrived
+suggested_post_refunded:SuggestedPostChange? The money for it was given back
+ton_wallet_transfer:WalletTransfer? TON were sent from one [wallet](wallet.md) to another
+ton_connect_request:TonConnectRequest? A program asks the wallet for something
 
 MessageEntity: A part of a text that is more than plain text
 type:str `bold`, `italic`, `underline`, `strikethrough`, `spoiler`, `code`, `pre`, `blockquote`, `expandable_blockquote`, `text_link`, `text_mention`, `custom_emoji`, `date_time`, and what Telegram finds by itself: `mention`, `hashtag`, `cashtag`, `bot_command`, `url`, `email`, `phone_number`, `bank_card_number`, `ton_address`
@@ -107,6 +187,7 @@ text:str The quoted words
 position:int Where they begin in the other message, counted in UTF-16 units
 is_manual:bool? The writer chose these words, Telegram did not
 entities:MessageEntity[]? Bold words, links and so on in them
+rich_texts:Any[]? The same, if they come from a [RichMessage](rich.md#richmessage)
 
 ExternalReply: The message somebody answers from another chat
 origin:Origin Who wrote it
@@ -115,6 +196,7 @@ message_id:int? Its number there
 media_type:str? Its kind of media, as in [Message](#message). The media itself is in a field of this name
 photo:PhotoSize[]? The photo in all its sizes
 video:Video? A video
+live_photo:LivePhoto? A photo that moves
 animation:Animation? A GIF
 document:Document? A file
 audio:Audio? A piece of music
@@ -128,6 +210,12 @@ dice:Dice? A dice
 poll:Poll? A poll
 checklist:Checklist? A list of tasks
 paid_media:PaidMediaInfo? Media that costs Telegram Stars
+story:StoryLink? A story
+game:Game? A game
+invoice:Invoice? A bill
+giveaway:Giveaway? A giveaway
+giveaway_winners:GiveawayWinners? The winners of a giveaway
+widget:Widget? A small web page
 has_media_spoiler:bool? The media is hidden until it is touched
 
 Origin: Where a forwarded or quoted message comes from
@@ -138,7 +226,7 @@ sender_user_name:str? The name of the sender, for `hidden_user`
 sender_chat:Chat? The group, for `chat`
 chat:Chat? The channel, for `channel`
 message_id:int? Number of the post in the channel
-author_signature:str? Name of the author under the post
+author_signature:str? Name of the author, for `chat` and `channel`
 
 LinkPreviewOptions: How the preview of a link is shown
 url:str? The link that is shown
@@ -214,7 +302,14 @@ ReplyMarkup: The buttons under a message
 inline_keyboard:Button[][] Rows of buttons, from top to bottom
 
 ReplyKeyboard: The keyboard of a bot. A button of it sends its text
-keyboard:Button[][] Rows of buttons, from top to bottom
+keyboard:Button[][]? Rows of buttons, from top to bottom
+remove_keyboard:bool? The keyboard is taken away
+force_reply:bool? The app opens an answer to this message
+resize_keyboard:bool? It is only as high as it needs to be
+one_time_keyboard:bool? It is hidden after a button was pressed
+is_persistent:bool? It is always shown
+selective:bool? Only some people see it
+input_field_placeholder:str? What is written in the empty text field
 
 Button: A button. Beside `text` it has one more field that says what it does. [clickButton](../user-methods.md#using-bots) presses it
 text:str What is written on it
@@ -232,6 +327,7 @@ request_contact:bool? Sends your phone number
 request_location:bool? Sends where you are
 style:str? Its colour: `primary`, `danger` or `success`
 icon_custom_emoji_id:str? The custom emoji in front of the text
+disabled:Object? It cannot be pressed. An empty object
 
 ButtonLink: The address behind a button
 url:str The address
@@ -272,6 +368,16 @@ file_id:str Sends or downloads the file
 file_unique_id:str Always the same for the same file, for every account. It cannot be sent or downloaded
 width:int Width in pixels
 height:int Height in pixels
+file_size:int? Size in bytes
+
+LivePhoto: A photo that moves
+photo:PhotoSize[] The photo in all its sizes
+file_id:str Sends or downloads the video
+file_unique_id:str Always the same for the same file
+width:int Width in pixels
+height:int Height in pixels
+duration:int Length in seconds
+mime_type:str? The kind of file
 file_size:int? Size in bytes
 
 Video: A video
@@ -360,11 +466,23 @@ name:str Its name, for `getStickerSet`
 title:str What it is called
 sticker_type:str `regular`, `mask` or `custom_emoji`
 sticker_count:int How many stickers it has
+sticker_set_id:str? Its number, for `setStickerSetOrder`. Not from `getMyStickerSets`
+
+StickerSets: The sticker sets this account has made
+total_count:int How many there are altogether
+sticker_sets:StickerSetInfo[] This page
+
+FoundStickers: What a search for stickers has found
+stickers:Sticker[] This page
+next_offset:int? Give this as `offset` to get the next page
+
+StickerSetName: A name for a sticker set that is still free
+name:str The name
 
 File: A file that is ready for download. How to get it: [Files](../files.md)
 file_id:str Sends or downloads the file
 file_unique_id:str Always the same for the same file
-file_path:str Goes behind `/file/user<token>/` in the address of the download
+file_path:str? Goes behind `/file/user<token>/` in the address of the download, only from `getFile`
 file_size:int? Size in bytes
 
 Location: A place on the map
@@ -455,11 +573,6 @@ last_name:str? Last name
 username:str? The name in `t.me/name`, without `@`
 language_code:str? The language of the app
 is_premium:bool? Has Telegram Premium
--- Only from getUsers, getContacts, addContact and importContacts
-status:str? `online`, `offline`, `recently`, `last_week`, `last_month` or `long_ago`. Not for bots
-last_online_date:int? When they were last here, for `offline`
-next_offline_date:int? Until when they count as online, for `online`
-phone_number:str? The phone number, if you may see it
 is_contact:bool? In your contacts
 is_mutual_contact:bool? You are in their contacts too
 is_close_friend:bool? One of your close friends
@@ -469,19 +582,42 @@ is_restricted:bool? Restricted by Telegram
 is_scam:bool? Many have reported it as a fraud
 is_fake:bool? Many have reported it as somebody else
 is_support:bool? Belongs to the support of Telegram
--- Only from getMe
-can_join_groups:bool? This and all that follow are always the same. They are there because libraries for bots look for them
-can_read_all_group_messages:bool? Always `true`
-supports_inline_queries:bool? Always `false`
-supports_guest_queries:bool? Always `false`
-supports_join_request_queries:bool? Always `false`
-needs_inline_query_location:bool? Always `false`
-can_connect_to_business:bool? Always `false`
-can_manage_bots:bool? Always `false`
-has_main_web_app:bool? Always `false`
-has_topics_enabled:bool? Always `false`
-has_topic_sidebar:bool? Always `false`
-allows_users_to_create_topics:bool? Always `false`
+is_stories_hidden:bool? Their stories are in the archive
+-- Only from getUsers, getContacts, addContact and importContacts
+photo:ChatPhoto? The photo
+active_usernames:str[]? All names they have in `t.me/name`
+status:str? `online`, `offline`, `recently`, `last_week`, `last_month` or `long_ago`. Not for bots
+last_online_date:int? When they were last here, for `offline`
+next_offline_date:int? Until when they count as online, for `online`
+phone_number:str? The phone number, if you may see it
+is_stories_unavailable:bool? They have no stories you can see
+is_contact_require_premium:bool? Only people with Telegram Premium can write to them
+paid_message_star_count:int? How many Telegram Stars a message to them costs
+accent_color_id:int? Number of the colour of the name
+background_custom_emoji_id:str? The custom emoji behind answers and links
+profile_accent_color_id:int? Number of the colour of the profile
+profile_background_custom_emoji_id:str? The custom emoji behind the profile
+emoji_status_custom_emoji_id:str? The custom emoji behind the name
+emoji_status_expiration_date:int? How long that emoji stays there
+community_id:int? The community it belongs to
+-- Only for bots, from getMe and getUsers. For a person getMe always says the same
+can_join_groups:bool? It can be added to groups
+can_read_all_group_messages:bool? It sees all messages of a group, not only those that are meant for it
+supports_inline_queries:bool? It has an inline mode
+supports_guest_queries:bool? It answers in chats it is not in
+supports_join_request_queries:bool? It can decide who may join a chat
+needs_inline_query_location:bool? Its inline mode asks for the place
+can_connect_to_business:bool? It can work for a business account
+can_manage_bots:bool? It can manage other bots
+has_main_web_app:bool? It has a web app
+has_topics_enabled:bool? The chat with it has topics
+has_topic_sidebar:bool? They are shown at the side
+allows_users_to_create_topics:bool? People can open topics there
+can_be_edited:bool? It belongs to this account
+can_be_added_to_attachment_menu:bool? It can be added to the attachment menu
+added_to_attachment_menu:bool? It was added there
+active_users_count:int? How many people use it every month
+inline_query_placeholder:str? What is written in the text field in inline mode
 
 Chat: A chat with a person, a group, a supergroup or a channel
 id:int Its number, for `chat_id`. People have positive numbers, everything else negative ones
@@ -491,8 +627,29 @@ username:str? The name in `t.me/name`, without `@`
 first_name:str? First name of the person
 last_name:str? Last name of the person
 is_forum:bool? It has topics
+is_direct_messages:bool? People write here to a channel
+is_bot:bool? It is the chat with a bot
+is_verified:bool? Checked by Telegram, with the blue mark
+is_restricted:bool? Restricted by Telegram
+is_scam:bool? Many have reported it as a fraud
+is_fake:bool? Many have reported it as somebody else
+is_support:bool? Belongs to the support of Telegram
+is_creator:bool? It belongs to this account
+is_admin:bool? This account is an administrator there
+is_stories_hidden:bool? Its stories are in the archive
+is_call_active:bool? It has a video chat
+is_call_not_empty:bool? Somebody is in the video chat
+has_protected_content:bool? Nothing can be forwarded or saved
+sign_messages:bool? Posts have the name of their author
+show_message_sender_name:bool? Posts show the profile of their author
+has_automatic_translation:bool? Posts are translated by themselves
+has_forum_tabs:bool? Topics are shown as tabs
+has_forum_sidebar:bool? Topics are shown at the side
+has_direct_messages_group:bool? People can write to the channel
 member_count:int? How many members it has. Only from `getChat` and `getSimilarChats`
 missing_user_ids:int[]? Who could not be added because of their privacy settings. Only from `createGroup`
+administrator_rights:ChatAdministratorRights? What this account may do there. Only from `getChat`
+level:int? Its level, from boosts. Only from `getChat`
 -- Only from getChat
 photo:ChatPhoto? The photo
 active_usernames:str[]? All names it has in `t.me/name`
@@ -507,6 +664,14 @@ profile_accent_color_id:int? Number of the colour of the profile
 profile_background_custom_emoji_id:str? The custom emoji behind the profile
 emoji_status_custom_emoji_id:str? The custom emoji behind the name
 emoji_status_expiration_date:int? How long that emoji stays there
+theme_name:str? The emoji of its colours
+gift_count:int? How many gifts it shows
+folder_id:int? 1: it is in the archive
+community_id:int? The community it belongs to
+is_translations_disabled:bool? The app does not offer to translate it
+can_schedule_messages:bool? There are messages waiting, see [Later](../user-methods.md#later)
+is_stories_unavailable:bool? It has no stories you can see
+is_pinned_stories_available:bool? It has stories in its profile
 -- Only from getChat, for a person
 bio:str? What they write about themselves
 phone_number:str? The phone number, if you may see it
@@ -517,6 +682,31 @@ birthdate:Birthdate? The birthday
 personal_chat:Chat? The channel in the profile
 has_private_forwards:bool? Forwarded messages do not lead to the profile
 has_restricted_voice_and_video_messages:bool? Does not take voice and video messages
+has_private_read_dates:bool? Does not show when a message was read
+private_forward_name:str? The name on forwarded messages, if they do not lead to the profile
+settings:ChatSettings? What the app offers at the top of the chat
+note:str? Your note about this contact
+note_entities:MessageEntity[]? Bold words, links and so on in the note
+rating:UserRating? The rating, from Telegram Stars that were spent
+pending_rating:UserRating? The rating it will be, only for this account
+pending_rating_date:int? When that will be
+first_profile_audio:Audio? The first piece of music in the profile
+business_intro:BusinessIntro? The greeting of a business
+business_location:BusinessLocation? The address of a business
+business_opening_hours:BusinessOpeningHours? When a business is open
+ton_wallet_card:WalletCard? The [wallet](wallet.md) in the profile
+display_gifts_button:bool? The app shows a button for gifts
+is_phone_calls_available:bool? You can call them
+is_phone_calls_private:bool? They do not take calls from you
+is_video_calls_available:bool? You can call them with video
+can_pin_message:bool? Messages can be pinned in this chat
+is_contact_require_premium:bool? Only people with Telegram Premium can write to them
+is_blocked_my_stories_from:bool? They do not see your stories
+is_wallpaper_overridden:bool? They have chosen the background of the chat for both of you
+is_ads_enabled:bool? They see advertisements
+can_view_revenue:bool? You may see what this bot earns
+bot_can_manage_emoji_status:bool? This bot may change the emoji behind your name
+uses_unofficial_app:bool? They use a program Telegram warns about
 -- Only from getChat, for a group or channel
 description:str? The description
 invite_link:str? The invite link, for administrators
@@ -533,11 +723,38 @@ can_set_sticker_set:bool? You may change the stickers of the group
 unrestrict_boost_count:int? With this many boosts a member is free of slow mode and permissions
 join_to_send_messages:bool? Only members can write
 join_by_request:bool? An administrator has to let people in
-has_protected_content:bool? Nothing can be forwarded or saved
 has_hidden_members:bool? Only administrators see the members
 has_visible_history:bool? New members can read older messages
 has_aggressive_anti_spam_enabled:bool? Telegram removes spam strictly
 can_send_paid_media:bool? Media that costs Telegram Stars can be sent
+can_send_gift:bool? Gifts can be sent to it
+administrator_count:int? How many administrators it has
+kicked_count:int? How many people are banned
+banned_count:int? How many people are restricted
+subscription_until_date:int? Until when your subscription is paid
+unread_count:int? How many messages are not read
+read_inbox_max_id:int? Up to here this account has read
+read_outbox_max_id:int? Up to here the others have read
+available_min_id:int? Older messages were hidden from this account
+boosts_applied:int? How many boosts you have given it
+slow_mode_next_send_date:int? When you can write again
+migrate_from_chat_id:int? Its number when it was a group
+migrated_from_max_message_id:int? The last message from that time
+send_as_chat:Chat? In whose name you write there
+guard_bot:User? The bot that decides who may join
+stats_dc_id:int? Where Telegram keeps its statistics
+can_view_participants:bool? You may see the members
+can_set_username:bool? You may change its public name
+can_set_location:bool? You may change its place
+can_view_stats:bool? You may see its statistics
+can_view_revenue:bool? You may see what it earns
+can_view_stars_revenue:bool? The same for Telegram Stars
+can_delete_channel:bool? You may delete it
+is_ads_restricted:bool? It shows no advertisements
+is_paid_reactions_available:bool? People can react with Telegram Stars
+is_paid_messages_available:bool? Messages can be made to cost something
+view_forum_as_messages:bool? You see its topics as one chat
+has_welcome_messages:bool? New members are greeted
 
 ChatPhoto: The photo of a chat, in two sizes
 small_file_id:str Downloads it with 160 x 160 pixels
@@ -604,8 +821,11 @@ total_count:int How many there are. Without Telegram Premium not all are named
 chats:Chat[] The channels
 
 JoinedChat: What came out of joining
-status:str `joined`, or `requested` if an administrator has to agree first
+status:str `joined`, `requested` if an administrator has to agree first, or `bot_check` if a bot of the chat wants to see you first
 chat:Chat? The chat, for `joined`
+bot:User? The bot, for `bot_check`
+url:str? The address of its Mini App, for `bot_check`. Open it in a browser view
+query_id:str? The number of this question, for `bot_check`
 
 InviteLinkInfo: What is behind an invite link
 is_member:bool This account is in it already
@@ -621,6 +841,9 @@ Peer: A person or chat with everything the [raw methods](../raw.md) need
 chat:Chat Who it is
 access_hash:str? The key to it, only good for this account. As text, because many languages cannot hold such a large number. See [Access hashes](../access-hashes.md)
 input_peer:Object The same in the way raw methods take it
+
+AvailableName: Whether a name for a bot is free
+is_free:bool Nobody has it
 
 SendAsChat: Somebody in whose name this account can write in a chat
 user:User? This account itself
@@ -657,6 +880,10 @@ tag:str? What is written next to the name, for all others
 is_anonymous:bool? Writes in the name of the group
 until_date:int? For `kicked` and `restricted`: when that ends, 0 for never. For `member`: until when the subscription is paid
 is_member:bool? Is in the chat now, for `restricted`
+joined_date:int? Since when they are there, or since when they are banned
+invited_by:User? Who has invited them
+promoted_by:User? Who has made them an administrator
+restricted_by:User? Who has restricted or banned them
 -- Only for an administrator
 can_be_edited:bool? You may change these rights
 can_manage_chat:bool? Sees the event log, hidden members and more. Every administrator can do that
@@ -689,6 +916,26 @@ can_send_other_messages:bool? Stickers, GIFs, games and inline bots
 can_add_web_page_previews:bool? Previews of links
 can_react_to_messages:bool? Reactions
 can_edit_tag:bool? Change the own tag
+
+ChatAdministratorRights: What an administrator may do
+is_anonymous:bool Write in the name of the group
+can_manage_chat:bool See the event log, hidden members and more
+can_change_info:bool Name, photo and settings
+can_delete_messages:bool Delete messages of others
+can_invite_users:bool Invite people
+can_restrict_members:bool Restrict and ban people
+can_promote_members:bool Make others administrators
+can_manage_video_chats:bool Start and end video chats
+can_post_stories:bool Post stories
+can_edit_stories:bool Change stories of others
+can_delete_stories:bool Delete stories of others
+can_send_welcome_messages:bool Send welcome messages
+can_pin_messages:bool? Pin messages, in groups
+can_manage_topics:bool? Open, change and close topics, in groups
+can_manage_tags:bool? Change the tags of members, in groups
+can_post_messages:bool? Write posts, in channels
+can_edit_messages:bool? Change posts of others, in channels
+can_manage_direct_messages:bool? Answer messages to the channel, in channels
 
 ChatPermissions: What members of a group may do
 can_send_messages:bool Text, contacts and places
@@ -751,6 +998,7 @@ JoinRequest: Somebody who wants to join a chat
 user:User Who
 date:int Since when
 bio:str? What they write about themselves
+approved_by:User? Who has agreed to it already
 
 ForumTopic: A topic of a forum
 message_thread_id:int Its number, 1 for "General"
@@ -769,6 +1017,76 @@ is_pinned:bool? Pinned to the top
 ForumTopics: A page of the topics of a forum
 total_count:int How many there are altogether
 topics:ForumTopic[] This page
+
+DirectMessagesTopic: Somebody who writes to a channel
+topic_id:int Its number, for `getDirectMessagesTopicHistory`
+user:User? Who, if it is a person or a bot
+chat:Chat? Who, if it is a channel
+-- Only from getDirectMessagesTopics
+last_message_id:int? Number of the newest message
+last_message:Message? The newest message
+unread_count:int? How many messages are not read
+unread_reaction_count:int? How many reactions are not seen
+last_read_message_id:int? Up to here this account has read
+last_read_outgoing_message_id:int? Up to here the others have read
+is_marked_as_unread:bool? Marked as unread by hand
+is_pinned:bool? Pinned to the top
+can_send_unpaid_messages:bool? Writes without paying
+
+DirectMessagesTopics: A page of everybody who writes to a channel
+total_count:int How many there are altogether
+topics:DirectMessagesTopic[] This page
+
+LinkOwner: An administrator who has made invite links
+user:User Who
+invite_link_count:int How many links work
+revoked_invite_link_count:int How many no longer work
+
+FolderLink: A link to a folder with chats
+invite_link:str The link
+name:str Its name
+chats:Chat[] The chats somebody gets with it
+
+FolderLinkInfo: What is behind a link to a folder
+name:str? The name of the folder
+icon_emoji:str? The emoji of its icon
+folder_id:int? Your folder, if you have it already
+new_chats:Chat[] Chats you are not in
+added_chats:Chat[] Chats of it you have already
+
+ChatSettings: What the app offers at the top of a chat with somebody new
+can_report_spam:bool? Report as spam
+can_add_contact:bool? Add as a contact
+can_block_user:bool? Block
+can_share_phone_number:bool? Give them your phone number
+can_report_location:bool? Report the place of the group as wrong
+can_unarchive:bool? Take it out of the archive, it was put there by itself
+can_invite_members:bool? Invite people
+is_spam:bool? Telegram thinks it is spam
+needs_contacts_exception:bool? The app asks whether they may see your phone number
+distance:int? How many metres they are away, if they come from "people nearby"
+request_chat_title:str? You wanted to join this chat, that is why they write
+request_date:int? When you wanted to join
+is_request_from_channel:bool? It was a channel
+business_bot:User? The bot that answers here for you
+business_bot_manage_url:str? Where that bot can be set up
+is_business_bot_paused:bool? It is paused here
+can_business_bot_reply:bool? It may answer here
+bot_inviter:User? Who has added the bot
+bot_owner:User? Who the bot belongs to
+paid_message_star_count:int? How many Telegram Stars they pay for a message
+registration_month:str? When their account was made, such as `08.2024`
+phone_country_code:str? The country of their phone number
+last_name_change_date:int? When they changed the name
+last_photo_change_date:int? When they changed the photo
+
+ShareBackdrops: Colours for the picture with which a chat is shared
+backdrops:ShareBackdrop[] The colours
+
+ShareBackdrop: The colours of one background
+id:int Its number
+name:str Its name
+colors:GiftColors The colours
 
 ChatEvents: What administrators and members have done, the newest first
 events:ChatEvent[] This page
@@ -821,9 +1139,56 @@ source:ChatBoostSource Where it comes from
 ChatBoostSource: Where a boost comes from
 source:str `premium`, `gift_code` or `giveaway`
 user:User? Who has given it
+giveaway_message_id:int? The message of the giveaway
+prize_star_count:int? How many Telegram Stars were the prize
+is_unclaimed:bool? The winner has not taken it
+
+BoostSlot: One of the boosts this account can give
+slot:int Its number, for `boostChat`
+chat:Chat? Where it is used
+add_date:int Since when
+expiration_date:int Until when
+cooldown_until_date:int? Before this date it cannot be moved
+
+ChatBoostStatus: How far a chat has come with its boosts
+level:int Its level
+boost_count:int How many boosts it has
+current_level_boost_count:int How many this level needs
+next_level_boost_count:int? How many the next level needs
+gift_code_boost_count:int? How many come from gifts
+premium_member_count:float? How many members have Telegram Premium
+member_count:float? How many members it has, for the same calculation
+boost_url:str The link to boost it
+is_boosted_by_me:bool This account has boosted it
+my_boost_slots:int[]? With these slots
 
 StartedVideoChat: A video chat that was started or planned
 video_chat_id:str? Its number, as in the update [VideoChat](updates.md#videochat)
+
+VideoChatMembers: A page of everybody in a video chat
+total_count:int How many there are altogether
+members:VideoChatMember[] This page
+next_offset:str? Give this as `offset` to get the next page
+
+VideoChatMember: Somebody in a video chat
+user:User? Who, if it is a person
+sender_chat:Chat? Who, if it is a channel or a group
+date:int When they came in
+active_date:int? When they have spoken the last time
+volume:int? How loud they are, 10000 is normal
+bio:str? What they write about themselves
+paid_star_count:int? How many Telegram Stars they have given
+is_muted:bool The microphone is off
+can_self_unmute:bool They may switch it on themselves
+is_hand_raised:bool They want to speak
+has_video:bool With a camera
+has_screen:bool They show their screen
+is_left:bool They have gone
+is_just_joined:bool They have just come in
+is_muted_by_me:bool Only you do not hear them
+is_volume_set_by_admin:bool An administrator has chosen how loud they are
+is_me:bool It is this account
+has_joined_video:bool They receive video
 
 [stories Stories]
 Stories of this account and of others.
@@ -854,6 +1219,13 @@ forwards:int? How often it was forwarded
 reaction_count:int? How many reactions it has
 reactions:ReactionCount[]? The reactions
 my_reaction:ReactionType? The reaction of this account
+
+StoryLimit: How many stories can still be posted
+remaining_count:int How many
+
+StealthMode: Stories can be watched without being seen
+active_until_date:int? Until when that works
+cooldown_until_date:int? Before this date it cannot be switched on again
 
 ChatStories: The stories of a person or channel
 chat:Chat Whose stories they are
@@ -890,6 +1262,9 @@ session_id:str Its number, for `terminateSession`. `0` for this program
 is_current:bool It is this program
 is_official_app:bool It is an app of Telegram
 is_unconfirmed:bool It is new, and nobody has said yet that it is right
+is_password_pending:bool It still has to give the password
+can_accept_secret_chats:bool It takes secret chats
+can_accept_calls:bool It takes calls
 device:str The device
 platform:str The system, such as `Android`
 system_version:str Its version
@@ -897,6 +1272,8 @@ app_name:str The program
 app_version:str Its version
 ip:str The address it was last used from
 country:str The country of this address
+region:str The part of this country
+api_id:int The `api_id` of the program
 date:int When it was logged in
 last_active_date:int When it was last used
 
@@ -911,6 +1288,31 @@ allow_bots:bool Web apps and bots may
 StarAmount: An amount of Telegram Stars
 amount:int Whole stars
 nanostar_amount:int? The rest, in billionths of a star
+
+GlobalPrivacy: What happens with messages of strangers, and more
+archive_and_mute_new_chats:bool New chats with strangers go to the archive
+keep_unmuted_chats_archived:bool Chats stay in the archive, even if they are not muted
+keep_chats_from_folders_archived:bool The same for chats that are in a folder
+show_read_date:bool Others see when you have read their message
+allow_new_chats_from_unknown_users:bool Strangers may write without Telegram Premium
+incoming_paid_message_star_count:int? How many Telegram Stars strangers pay for a message
+show_gift_button:bool The app shows a button for gifts
+accepted_gift_types:GiftTypes Which gifts are welcome
+
+PasswordState: What is known about the password of this account
+has_password:bool There is one
+has_recovery_email:bool It can be reset by mail
+hint:str? The hint
+email_unconfirmed_pattern:str? This address waits for its code, see `confirmMyRecoveryEmail`
+login_email_pattern:str? The address that gets the login code
+pending_reset_date:int? When the password will be reset
+
+AccountLifetime: How long this account lives without being used
+days:int After so many days it is deleted
+
+EmojiStatus: An emoji behind the name
+custom_emoji_id:str The custom emoji
+expiration_date:int? How long it stays
 
 MyName: The name of this account
 name:str First and last name
@@ -932,6 +1334,1230 @@ requests_at_once:int Requests that are running
 known_people:int People whose [access hash](../access-hashes.md) is stored
 known_chats:int The same for groups and channels
 disk_bytes:int Size of the database
+
+ProxyState: How this account reaches Telegram
+proxies:Proxy[] The proxies, in the order you gave them. The first one that works is used
+current:str? The one in use, such as `socks5://10.0.0.1:1080`, or `direct`
+transport:str How the packets are packed, see [Proxies](../proxies.md#transports)
+is_own:bool Only for this account. `false`: from the settings of the program
+is_connected:bool There is a connection right now
+
+Proxy: A proxy. Passwords and secrets are never shown
+scheme:str The kind: `socks5`, `socks4`, `http`, `https`, `mtproto`, `ws`, … or `direct` for none
+hostname:str? The address
+port:int? The port
+username:str? The name for it
+path:str? The path of a websocket
+domain:str? The website it looks like, for `mtproto`
+
+ProxyCheck: Whether a proxy works
+proxy:Proxy Which one
+is_working:bool Telegram has answered through it
+seconds:float? How long that took
+error:str? Why it does not work
+
+[service Messages of Telegram itself]
+What is inside the messages Telegram writes itself: somebody has joined, paid or changed the chat. They are fields of [Message](messages.md#message).
+
+InvitedUsers: People were invited to a video chat
+users:User[] Who
+
+PhoneCall: A phone call
+call_id:str Its number
+is_video:bool With video
+reason:str? Why it has ended: `missed`, `disconnect`, `hangup`, `busy`. Missing while it goes on
+duration:int? How many seconds it took
+-- Only for a call with more than two people
+is_group:bool? Always `true`
+is_active:bool? It goes on
+other_members:Chat[]? Who else is in it
+
+ChatBackground: The background of a chat was changed
+type:Background The new one
+
+Background: What a background looks like
+type:str `fill`, `wallpaper` (a picture), `pattern` or `chat_theme`
+fill:BackgroundFill? The colours, for `fill` and `pattern`
+document:Document? The picture, for `wallpaper` and `pattern`
+theme_name:str? The emoji of the theme, for `chat_theme`
+intensity:int? How strong a pattern is, from 0 to 100
+dark_theme_dimming:int? How much darker it is at night, from 0 to 100
+is_inverted:bool? The pattern has the colours, not what is around it
+is_blurred:bool? The picture is not sharp
+is_moving:bool? It moves with the phone
+
+BackgroundFill: Colours of a background
+type:str `solid`, `gradient` or `freeform_gradient`
+color:int? The colour, for `solid`
+top_color:int? The colour at the top, for `gradient`
+bottom_color:int? The colour at the bottom, for `gradient`
+rotation_angle:int? How much it is turned, for `gradient`
+colors:int[]? Three or four colours, for `freeform_gradient`
+
+ChatTheme: The colours of a chat were changed
+emoji:str? The emoji of the theme, empty if there is none now
+gift:UniqueGift? The gift the colours come from
+
+NewOwner: A chat gets another owner
+new_owner:User Who
+
+CommunityLink: A chat belongs to a community
+community:Community Which one
+
+Community: Chats that belong together
+id:int Its number
+name:str Its name
+
+ProximityAlert: Somebody with a moving place has come near
+traveler:User Who has moved
+watcher:User Who wanted to know
+distance:int How many metres are between them
+
+ChecklistTasksDone: Tasks were ticked off or opened again
+checklist_message:Message? The message with the list
+marked_as_done_task_ids:int[] Tasks that are done now
+marked_as_not_done_task_ids:int[] Tasks that are open again
+
+ChecklistTasksAdded: Tasks were added
+checklist_message:Message? The message with the list
+tasks:ChecklistTask[] The new tasks
+
+PollOptionChange: An answer was added to a poll or removed
+poll_message:Message? The message with the poll
+option_persistent_id:str Number of the answer
+option_text:str The answer
+option_text_entities:MessageEntity[]? Custom emoji in it
+
+GameScore: Somebody has scored in a game
+game_message:Message? The message with the game
+score:int How many points
+
+ProtectedContentChange: Forwarding in a private chat was allowed or forbidden
+old_has_protected_content:bool What it was before
+new_has_protected_content:bool What it is now, or what is asked for
+is_expired:bool? The question no longer counts
+
+SuggestedPostInfo: Price and date of a suggested post
+state:str `pending`, `approved` or `declined`
+price:Price? What is paid for it
+send_date:int? When it shall be posted
+
+SuggestedPostChange: Something has happened with a suggested post
+suggested_post_message:Message? The message with the post
+price:Price? What is paid for it
+send_date:int? When it will be posted
+comment:str? Why it was refused
+reason:str? Why the money was given back: `post_deleted` or `payment_refunded`
+currency:str? `XTR` for Telegram Stars or `TON`, if the money has arrived
+amount:int? How much, for `TON`
+star_amount:StarAmount? How much, for `XTR`
+
+PaidMessagePrice: What a message in this chat costs
+paid_message_star_count:int How many Telegram Stars, 0 for nothing
+
+DirectMessagePrice: What a message to a channel costs
+are_direct_messages_enabled:bool People can write to it
+direct_message_star_count:int How many Telegram Stars, 0 for nothing
+
+PaidMessagesRefunded: Stars for messages were given back
+message_count:int How many messages
+star_count:int How many Telegram Stars
+
+GiftedPremium: Telegram Premium as a gift
+day_count:int? For how many days
+code:str? The code, for `applyGiftCode`
+currency:str? In what it was paid
+amount:int? What it has cost, in the smallest unit of the currency
+cryptocurrency:str? The same, if it was paid with crypto
+cryptocurrency_amount:int? How much, in the smallest unit
+text:str? What the giver says
+entities:MessageEntity[]? Bold words, links and so on in it
+boosted_chat:Chat? The chat that has given it away
+is_from_giveaway:bool? It comes from a giveaway
+is_unclaimed:bool? The winner has not taken it
+
+GiftedAmount: Telegram Stars or TON as a gift
+currency:str In what it was paid
+amount:int What it has cost, in the smallest unit of the currency
+star_count:int? How many Telegram Stars it is
+cryptocurrency:str? `TON`, or in what else it was paid
+cryptocurrency_amount:str? How much, in the smallest unit. As text, because many languages cannot hold such a large number
+transaction_id:str? Number of the payment
+
+Giveaway: Prizes are given away
+chats:Chat[] Who wants to win has to be in these channels
+winners_selection_date:int When the winners are drawn
+winner_count:int How many can win
+prize_description:str? What else there is to win
+country_codes:str[]? Only people from these countries can win
+prize_star_count:int? How many Telegram Stars there are to win
+premium_subscription_month_count:int? For how many months Telegram Premium is given
+only_new_members:bool? Only people who join now can win
+has_public_winners:bool? The winners will be shown
+
+GiveawayWinners: Who has won in a giveaway
+chat:Chat The channel that has given it
+giveaway_message_id:int Number of the message with which it began
+winners_selection_date:int When the winners were drawn
+winner_count:int How many have won
+winners:User[] Up to 100 of them
+additional_chat_count:int? How many other channels were part of it
+prize_star_count:int? How many Telegram Stars they share
+premium_subscription_month_count:int? For how many months they get Telegram Premium
+unclaimed_prize_count:int? How many prizes nobody has taken
+prize_description:str? What else there was to win
+only_new_members:bool? Only new members could win
+was_refunded:bool? It was called off, the money was given back
+
+GiveawayCompleted: A giveaway without public winners is over
+winner_count:int How many have won
+unclaimed_prize_count:int? How many prizes nobody has taken
+is_star_giveaway:bool? The prize was Telegram Stars
+giveaway_message:Message? The message with which it began
+
+GiveawayPrizeStars: Telegram Stars won in a giveaway
+star_count:int How many
+transaction_id:str Number of the payment
+boosted_chat:Chat The channel that has given them
+giveaway_message_id:int Number of the message with which it began
+is_unclaimed:bool? The winner has not taken them
+
+WebPage: What the preview of a link shows
+id:str Its number
+url:str The address
+display_url:str The address in short
+type:str? `article`, `photo`, `video`, `telegram_channel`, …
+site_name:str? The name of the website
+title:str? The headline
+description:str? The text below it
+author:str? Who has written it
+photo:PhotoSize[]? The picture in all its sizes
+document:Document? A file it has. `audio`, `video`, `animation`, `voice`, `video_note` and `sticker` are the same for other kinds
+audio:Audio? A piece of music
+video:Video? A video
+animation:Animation? A GIF
+voice:Voice? A voice message
+video_note:VideoNote? A round video message
+sticker:Sticker? A sticker
+embed_url:str? The address of a player for it
+embed_type:str? What the player is, such as `iframe`
+embed_width:int? Width of the player
+embed_height:int? Height of the player
+duration:int? Length in seconds
+has_large_media:bool? The picture can be shown large
+
+Game: A game of a bot
+title:str Its name
+description:str What it is about
+short_name:str Its name for `sendGame`
+photo:PhotoSize[] The picture in all its sizes
+animation:Animation? A GIF of it
+
+Invoice: A bill that can be paid
+title:str What it is for
+description:str The text below it
+start_parameter:str What the bot gets with `/start` if the bill is opened from another chat
+currency:str The currency, `XTR` for Telegram Stars
+total_amount:int The price, in the smallest unit of the currency
+
+Widget: A small web page inside a message
+html:str The page
+id:str? Its number, if it is shared
+width:int? Width in pixels
+height:int? Height in pixels
+public_data:str? Data everybody sees
+chat_data:str? Data for this chat
+
+[bots Bots]
+What only a bot gets: questions, payments, and its settings. A bot logs in with its token, see [Bots](../bots.md).
+
+CallbackQuery: A button was pressed
+id:str Give this to `answerCallbackQuery`
+from:User Who has pressed it
+data:str? The `callback_data` of the button
+data_base64:str? The same, if it is not text
+message:Message? The message with the button. If the program has not seen it since its start, only `message_id`, `chat` and `date: 0`
+inline_message_id:str? The message with the button, if it was sent in inline mode
+chat_instance:str Always the same for the same chat
+game_short_name:str? The game that shall be opened
+
+InlineQuery: Somebody asks in inline mode
+id:str Give this to `answerInlineQuery`
+from:User Who
+query:str What they have written
+offset:str The `next_offset` of your last answer, empty at the beginning
+chat_type:str? Where they are writing: `sender` (with the bot), `private`, `group`, `supergroup` or `channel`
+location:Location? Where they are, if the bot asks for that
+
+ChosenInlineResult: Somebody has sent a result of the inline mode. Only if @BotFather has switched that on
+result_id:str Which one
+from:User Who
+query:str What they have written
+inline_message_id:str? The message, if it has buttons. With it the message can be changed
+location:Location? Where they are, if the bot asks for that
+
+SuccessfulPayment: A bill was paid
+currency:str The currency, `XTR` for Telegram Stars
+total_amount:int How much, in the smallest unit of the currency
+invoice_payload:str? The `payload` of the bill. Only for the bot
+telegram_payment_charge_id:str? Number of the payment, for `refundStarPayment`
+provider_payment_charge_id:str? Its number at the company that has taken the money
+shipping_option_id:str? The delivery that was chosen
+order_info:OrderInfo? Name and address
+subscription_expiration_date:int? Until when a subscription is paid
+is_recurring:bool? It is for a subscription
+is_first_recurring:bool? It is the first one for it
+
+PreCheckoutQuery: Somebody wants to pay. Answer with `answerPreCheckoutQuery` within 10 seconds
+id:str Give this to `answerPreCheckoutQuery`
+from:User Who
+currency:str The currency, `XTR` for Telegram Stars
+total_amount:int How much, in the smallest unit of the currency
+invoice_payload:str The `payload` of the bill
+shipping_option_id:str? The delivery that was chosen
+order_info:OrderInfo? Name and address
+
+ShippingQuery: Somebody has entered an address
+id:str Give this to `answerShippingQuery`
+from:User Who
+invoice_payload:str The `payload` of the bill
+shipping_address:ShippingAddress The address
+
+OrderInfo: Name and address for a delivery
+name:str? The name
+phone_number:str? The phone number
+email:str? The mail address
+shipping_address:ShippingAddress? The address
+
+ShippingAddress: An address
+country_code:str The country in two letters
+state:str The state or region
+city:str The city
+street_line1:str Street and number
+street_line2:str The rest of it
+post_code:str The post code
+
+PurchasedPaidMedia: Somebody has bought photos or videos of the bot
+from:User Who
+paid_media_payload:str The `payload` it was sent with
+
+BotSubscription: A subscription of the bot has changed
+user:User Whose
+invoice_payload:str The `payload` of the bill
+state:str `active`, `canceled` or `failed` (it could not be paid)
+
+BotCommand: A command in the menu of a bot
+command:str The command, without `/`
+description:str What it does
+
+MenuButton: The button beside the text field
+type:str `commands`, `web_app` or `default`
+text:str? What is written on it, for `web_app`
+web_app:ButtonLink? What it opens, for `web_app`
+
+GameHighScore: One line of the best players of a game
+position:int The place
+user:User Who
+score:int How many points
+
+SentInlineMessage: A message that was sent for somebody
+inline_message_id:str? Its number, if it has buttons
+
+PreparedInlineMessage: A message somebody can send from a web app
+id:str Give this to the web app
+expiration_date:int How long it can be used
+
+PreparedKeyboardButton: A button a web app can use
+id:str Give this to the web app
+
+WebAppData: What a web app has sent to the bot
+data:str The data
+button_text:str What was written on the button that has opened it
+
+WriteAccessAllowed: A bot may write now
+from_request:bool? The web app has asked for it
+from_attachment_menu:bool? It was added to the attachment menu
+web_app_name:str? The web app that was opened
+
+UsersShared: People were chosen with a button
+request_id:int The number from the button
+users:SharedUser[] Who
+
+SharedUser: Somebody who was chosen
+user_id:int The number of the account
+first_name:str? First name
+last_name:str? Last name
+username:str? The name in `t.me/name`, without `@`
+
+ChatShared: A chat was chosen with a button
+request_id:int The number from the button
+chat_id:int Its number
+title:str? Its name
+username:str? The name in `t.me/name`, without `@`
+
+ManagedBotCreated: A bot was made that this bot manages
+bot:User The new bot
+
+ManagedBotUpdated: A bot this bot manages was made or changed
+user:User Whose bot it is
+bot:User The bot
+
+BotAccess: Who can use a bot
+is_access_restricted:bool Not everybody
+added_users:User[] These people can
+
+StoppedGeneration: Somebody does not want to see the rest of a message that is being written
+chat:Chat Where
+draft_id:int The number from `sendMessageDraft`
+message_thread_id:int? In which topic
+
+WidgetQuery: A widget asks for data
+id:str Give this to `answerWidgetQuery` as `widget_query_id`
+from:User Who
+type:Object What it wants. `type` is `data`, `sign_data` or `sent_transaction`
+data:str What it sends
+chat:Chat? Where
+message_id:int? In which message
+inline_message_id:str? In which message, if it was sent in inline mode
+chat_instance:str? Always the same for the same chat
+chat_type:str? Where the message is, for one that was sent in inline mode
+widget_id:str? Number of a shared widget
+
+WidgetAnswer: What a bot has answered to a widget
+data:str? The data
+
+PassportData: Papers from Telegram Passport. How to read them is in Telegram's own [documentation](https://core.telegram.org/passport)
+data:PassportElement[] The papers
+credentials:PassportCredentials The keys for them, encrypted for the bot
+
+PassportCredentials: The keys for the papers
+data:str Encrypted data, as base64
+hash:str Its hash, as base64
+secret:str The key to it, encrypted with the public key of the bot, as base64
+
+PassportElement: One paper
+type:str `personal_details`, `passport`, `driver_license`, `identity_card`, `internal_passport`, `address`, `utility_bill`, `bank_statement`, `rental_agreement`, `passport_registration`, `temporary_registration`, `phone_number` or `email`
+hash:str Its hash, for `setPassportDataErrors`
+data:str? Encrypted data, as base64
+phone_number:str? The phone number
+email:str? The mail address
+front_side:PassportFile? The front
+reverse_side:PassportFile? The back
+selfie:PassportFile? A photo of the person with it
+files:PassportFile[]? The pages
+translation:PassportFile[]? The pages of a translation
+
+PassportFile: A page of a paper
+file_unique_id:str Its number
+file_size:int Size in bytes
+file_date:int When it was added
+
+[business Business accounts]
+A business account can let a bot answer for it, and greet its customers.
+
+BusinessConnection: A business account has connected a bot
+id:str Give this as `business_connection_id` to every method that shall work for this account
+user:User The business account
+user_chat_id:int Write to them with this `chat_id`
+date:int Since when
+is_enabled:bool `false`: they have ended it
+rights:BusinessRights? What the bot may do
+
+BusinessRights: What a bot may do for a business account
+can_reply:bool? Write in chats that were active in the last 24 hours
+can_read_messages:bool? Mark messages as read
+can_delete_sent_messages:bool? Delete its own messages
+can_delete_all_messages:bool? Delete all messages
+can_edit_name:bool? Change the name
+can_edit_bio:bool? Change the bio
+can_edit_profile_photo:bool? Change the photo
+can_edit_username:bool? Change the username
+can_view_gifts_and_stars:bool? See gifts and Telegram Stars
+can_convert_gifts_to_stars:bool? Turn gifts into Telegram Stars
+can_change_gift_settings:bool? Change which gifts are taken
+can_transfer_and_upgrade_gifts:bool? Upgrade gifts and give them away
+can_transfer_stars:bool? Take Telegram Stars
+can_manage_stories:bool? Post and change stories
+
+DeletedBusinessMessages: Messages in a chat of a business account were deleted
+business_connection_id:str Of which account
+chat:Chat Where
+message_ids:int[] Their numbers
+
+ConnectedBot: A bot that works for this account
+bot:User The bot
+rights:BusinessRights What it may do
+date:int? Since when
+device:str? The device it was connected with
+location:str? From where
+
+BusinessChatLink: A link that opens a chat with this account and has a text ready
+business_chat_link:str The link
+text:str The text
+entities:MessageEntity[]? Bold words, links and so on in it
+title:str? Its name, only you see it
+view_count:int How often it was opened
+
+BusinessIntro: The greeting in an empty chat
+title:str The headline
+message:str The text
+sticker:Sticker? The sticker
+
+BusinessLocation: Where a business is
+address:str The address
+location:Location? The place on the map
+
+BusinessOpeningHours: When a business is open
+time_zone_name:str The time zone, such as `Europe/Berlin`
+opening_hours:OpeningHours[] The times
+
+OpeningHours: One time a business is open. Minutes are counted from Monday 0:00
+opening_minute:int From
+closing_minute:int Until
+
+[money Stars and gifts]
+Telegram Stars, gifts, auctions and payments. How to use them: [Stars, gifts and wallet](../money.md).
+
+Price: What something costs
+currency:str `XTR` for Telegram Stars or `TON`
+amount:int How much. For `TON` in billionths
+
+UserRating: The rating of somebody, from Telegram Stars that were spent
+level:int The level
+rating:int How many points
+current_level_rating:int How many points this level needs
+next_level_rating:int? How many points the next level needs
+
+PaymentForm: What has to be known to pay a bill
+payment_form_id:str Give this to `payInvoice`
+type:str `stars`, `star_subscription` or `regular` (with real money)
+title:str What it is for
+description:str The text below it
+photo_url:str? A picture of it
+currency:str The currency
+total_amount:int The price, in the smallest unit of the currency
+prices:PricePart[] What the price is made of
+seller_bot:User? The bot that sells it
+is_test:bool? No real money is paid
+is_recurring:bool? It will be paid again and again
+subscription_period:int? How many seconds lie between two payments
+-- Only with real money
+payment_provider:User? The company that takes the money
+payment_url:str? Where the card is entered
+native_provider:str? The company, if the app can do that itself
+can_save_credentials:bool? The card can be saved
+needs_password:bool? For that the account needs a password
+saved_credentials:SavedCard[]? Cards that were saved
+additional_methods:PaymentMethod[]? Other ways to pay
+max_tip_amount:int? The highest tip
+suggested_tip_amounts:int[]? Tips that are suggested
+needs_name:bool? The name is needed
+needs_phone_number:bool? The phone number is needed
+needs_email:bool? The mail address is needed
+needs_shipping_address:bool? The address is needed
+is_flexible:bool? The price depends on the delivery
+sends_phone_number_to_provider:bool? The company gets the phone number
+sends_email_to_provider:bool? The company gets the mail address
+terms_url:str? The terms
+
+PricePart: One part of a price
+label:str What it is
+amount:int How much, in the smallest unit of the currency
+
+SavedCard: A card that was saved
+id:str Its number
+title:str Its name, such as `Visa *4242`
+
+PaymentMethod: Another way to pay
+url:str Its address
+title:str Its name
+
+PaidInvoice: What came out of paying a bill
+message:Message? The message about it
+verification_url:str? The bank wants a confirmation there first. Then it is not paid yet
+
+StarSubscriptions: What this account pays for again and again
+star_count:int How many Telegram Stars it has
+subscriptions:StarSubscription[] This page
+next_offset:str? Give this as `offset` to get the next page
+
+StarSubscription: Something this account pays for again and again
+subscription_id:str Its number
+chat:Chat The channel or bot
+star_count:int What it costs each time
+subscription_period:int How many seconds lie between two payments
+expiration_date:int Until when it is paid
+title:str? What it is for
+photo_url:str? A picture of it
+invite_link:str? The link to the channel
+invoice_link:str? The link to the bill of the bot
+is_canceled:bool? It will not be paid again
+is_canceled_by_bot:bool? The bot has ended it
+can_be_reused:bool? You can come back for free until it ends
+is_balance_too_low:bool? There were not enough stars
+
+StarTransactions: What has come in and gone out
+transactions:StarTransaction[] This page
+next_offset:str? Give this as `offset` to get the next page
+
+StarTransaction: Telegram Stars or TON that were paid
+id:str Its number
+date:int When
+amount:Any How much. A number for Telegram Stars, a text with billionths for TON
+nanostar_amount:int? The rest, in billionths of a star
+source:TransactionPartner? Who it comes from, if it has come in
+receiver:TransactionPartner? Who has got it, if it has gone out
+title:str? What it was for
+description:str? The text below it
+is_refund:bool? It was given back
+is_pending:bool? It has not arrived yet
+is_failed:bool? It has not worked
+is_gift:bool? It was a gift
+
+TransactionPartner: The other side of a payment
+type:str `user`, `chat`, `fragment`, `telegram_ads`, `telegram_api`, `app_store`, `play_market`, `premium_bot` or `other`
+user:User? Who, for `user`
+chat:Chat? Who, for `chat`
+invoice_payload:str? The `payload` of the bill, for bots
+subscription_period:int? How many seconds lie between two payments, for a subscription
+withdrawal_date:int? When it was paid out
+withdrawal_url:str? Where this can be seen
+
+GiftCode: What a code for Telegram Premium is worth
+creation_date:int When it was made
+day_count:int? For how many days it is
+is_from_giveaway:bool It comes from a giveaway
+creator:Chat? The channel that has given it
+user:User? Who can use it, if it is only for one person
+use_date:int? When it was used
+giveaway_message_id:int? Number of the message with the giveaway
+
+Gift: A gift that can be sent
+id:str Its number, for `sendGift`
+sticker:Sticker What it looks like
+star_count:int What it costs
+title:str? Its name
+total_count:int? How many of it there are, if not everybody can have one
+remaining_count:int? How many are left
+upgrade_star_count:int? What it costs to turn it into a unique one
+convert_star_count:int? How many Telegram Stars somebody gets who does not want to keep it
+unique_gift_variant_count:int? How many different unique ones there are
+personal_total_count:int? How many one person can buy
+personal_remaining_count:int? How many of them are left
+resale_count:int? How many people want to sell theirs
+min_resale_star_count:int? What the cheapest of them costs
+first_sale_date:int? When the first one was sold
+last_sale_date:int? When the last one was sold
+locked_until_date:int? Before this date you cannot buy it
+background:GiftBackground? The colours behind it
+publisher_chat:Chat? Who has brought it out
+is_premium:bool? Only with Telegram Premium
+is_sold_out:bool? There is none left
+is_for_birthday:bool? It is for birthdays
+is_new:bool? It is new
+has_colors:bool? A unique one brings its colours for the name
+is_auction:bool? It is sold in an auction
+auction_name:str? The name of the auction, for `getGiftAuction`
+auction_start_date:int? When that begins
+gifts_per_round:int? How many are sold in one round
+
+GiftBackground: The colours behind a gift
+center_color:int The colour in the middle
+edge_color:int The colour at the edge
+text_color:int The colour of the text
+
+AvailableGifts: The gifts that can be sent
+gifts:Gift[] The gifts
+
+CanSendGift: Whether this account can send a gift
+can_send:bool It can
+reason:str? Why not
+
+UniqueGift: A gift that exists only once
+gift_id:str Number of the gift it was made from
+base_name:str The name it shares with others
+name:str Its own name, as in `t.me/nft/name`
+number:int The number behind the name
+model:GiftAttribute? What it looks like
+symbol:GiftAttribute? The small pictures in the background
+backdrop:GiftAttribute? The colours of the background
+original_details:GiftDetails? Who has given it to whom when it was still a normal gift
+owner_user:User? Who it belongs to, if it is a person
+owner_chat:Chat? Who it belongs to, if it is a channel
+owner_name:str? The name of the owner
+owner_address:str? The owner on the TON blockchain
+gift_address:str? Its address on the TON blockchain
+issued_count:int? How many like it were made
+total_count:int? How many like it can be made
+value_currency:str? The currency of its value
+value_amount:int? What it is worth, in the smallest unit of the currency
+resale_prices:Price[]? What it costs, if the owner wants to sell it
+is_resale_for_ton_only:bool? It can only be paid with TON
+crafting_chance_per_mille:int? How likely it is to become a rarer one, of 1000
+colors:UniqueGiftColors? Colours it brings for the name
+collectible_id:str? Its number, for `setMyAccentColor`
+publisher_chat:Chat? Who has brought it out
+is_premium:bool? The gift it was made from needs Telegram Premium
+is_theme_available:bool? It can give its colours to a chat
+is_from_blockchain:bool? It is on the TON blockchain
+is_burned:bool? It no longer exists, others were made from it
+is_crafted:bool? It was made from others
+
+GiftAttribute: Something that makes a gift special
+name:str Its name
+rarity_per_mille:int How often it exists, of 1000. 0 for those that are only made by hand
+rarity:str? `uncommon`, `rare`, `epic` or `legendary`, for those that are only made by hand
+sticker:Sticker? The picture, for a model and a symbol
+backdrop_id:int? Its number, for a background
+colors:GiftColors? The colours, for a background
+is_crafted:bool? It only exists for gifts made from others
+
+GiftColors: The colours of a background
+center_color:int The colour in the middle
+edge_color:int The colour at the edge
+symbol_color:int The colour of the small pictures
+text_color:int The colour of the text
+
+UniqueGiftColors: Colours a gift brings for the name
+model_custom_emoji_id:str The custom emoji of the gift
+symbol_custom_emoji_id:str The custom emoji of the small pictures
+light_theme_main_color:int The colour by day
+light_theme_other_colors:int[] More colours by day
+dark_theme_main_color:int The colour at night
+dark_theme_other_colors:int[] More colours at night
+
+GiftDetails: Who has given a gift to whom
+date:int When
+sender_user:User? Who has given it, if it was a person
+sender_chat:Chat? Who has given it, if it was a channel
+receiver_user:User? Who has got it, if it was a person
+receiver_chat:Chat? Who has got it, if it was a channel
+text:str? What the giver has said
+entities:MessageEntity[]? Bold words, links and so on in it
+
+ReceivedGift: A gift somebody has got, as the message says it
+gift:Gift The gift
+owned_gift_id:str? Its number, for `upgradeGift` and others
+text:str? What the giver says
+entities:MessageEntity[]? Bold words, links and so on in it
+convert_star_count:int? How many Telegram Stars you get if you do not keep it
+prepaid_upgrade_star_count:int? How much was paid for the upgrade already
+prepaid_upgrade_hash:str? With this anybody can pay the upgrade, see `buyGiftUpgrade`
+unique_gift_number:int? The number it will have as a unique one
+can_be_upgraded:bool? It can be turned into a unique one
+is_upgrade_separate:bool? The upgrade was paid later
+is_private:bool? Only you see who it is from
+is_saved:bool? It is in the profile
+is_from_auction:bool? It was bought in an auction
+was_converted:bool? It was turned into Telegram Stars
+was_upgraded:bool? It was turned into a unique one
+was_refunded:bool? The money was given back
+
+ReceivedUniqueGift: A unique gift somebody has got, as the message says it
+gift:UniqueGift The gift
+origin:str How: `upgrade`, `transfer`, `resale`, `offer`, `craft`, `blockchain` or `gifted_upgrade`
+owned_gift_id:str? Its number, for `transferGift` and others
+text:str? What the giver says
+entities:MessageEntity[]? Bold words, links and so on in it
+transfer_star_count:int? What it costs to give it away
+next_transfer_date:int? Before this date it cannot be given away
+next_resale_date:int? Before this date it cannot be sold
+export_date:int? Before this date it cannot be moved to the TON blockchain
+last_resale_currency:str? In what it was paid
+last_resale_amount:int? What it has cost
+is_private:bool? Only you see who it is from
+is_saved:bool? It is in the profile
+was_refunded:bool? The money was given back
+
+GiftPurchaseOffer: Somebody wants to buy a gift
+gift:UniqueGift The gift
+price:Price What they pay
+state:str? `pending`, `accepted` or `rejected`
+expiration_date:int? How long it counts
+was_expired:bool? It has ended before anybody has answered, for `gift_purchase_offer_rejected`
+
+OwnedGifts: Gifts of somebody
+total_count:int How many there are altogether
+gifts:OwnedGift[] This page
+next_offset:str? Give this as `offset` to get the next page
+
+OwnedGift: A gift that belongs to somebody
+type:str `regular` or `unique`
+gift:Any A [Gift](#gift), or for `unique` a [UniqueGift](#uniquegift)
+owned_gift_id:str? Its number, for `upgradeGift`, `transferGift` and others. Only for own gifts and those of channels
+sender_user:User? Who has given it, if it was a person
+sender_chat:Chat? Who has given it, if it was a channel
+send_date:int When
+text:str? What the giver says
+entities:MessageEntity[]? Bold words, links and so on in it
+is_private:bool? Only the owner sees who it is from
+is_saved:bool? It is in the profile
+is_pinned:bool? It stands at the top
+collection_ids:int[]? The collections it belongs to
+was_refunded:bool? The money was given back
+-- Only for a normal gift
+can_be_upgraded:bool? It can be turned into a unique one
+convert_star_count:int? How many Telegram Stars you get if you do not keep it
+prepaid_upgrade_star_count:int? How much was paid for the upgrade already
+prepaid_upgrade_hash:str? With this anybody can pay the upgrade, see `buyGiftUpgrade`
+is_upgrade_separate:bool? The upgrade was paid later
+unique_gift_number:int? The number it will have as a unique one
+-- Only for a unique gift
+can_be_transferred:bool? It can be given away
+transfer_star_count:int? What that costs
+next_transfer_date:int? Before this date it cannot be given away
+next_resale_date:int? Before this date it cannot be sold
+next_crafting_date:int? Before this date it cannot be used for `craftGift`
+export_date:int? Before this date it cannot be moved to the TON blockchain
+drop_original_details_star_count:int? What it costs to forget who has given it
+
+GiftCollection: Gifts shown together in a profile
+collection_id:int Its number
+name:str Its name
+gift_count:int How many gifts it has
+icon:Sticker? The picture of it
+
+GiftVariants: Everything a gift can become
+models:GiftAttribute[] What it can look like
+symbols:GiftAttribute[] The small pictures it can have
+backdrops:GiftAttribute[] The backgrounds it can have
+
+GiftUpgradePreview: What an upgrade costs, and examples of what comes out
+models:GiftAttribute[] What it can look like
+symbols:GiftAttribute[] The small pictures it can have
+backdrops:GiftAttribute[] The backgrounds it can have
+prices:GiftUpgradePrice[] How the price changes
+next_prices:GiftUpgradePrice[] The next prices, more exactly
+
+GiftUpgradePrice: The price of an upgrade from a certain time on
+date:int From when
+star_count:int What it costs
+
+GiftValue: What a unique gift is worth
+currency:str The currency of all amounts
+value:int What it is worth, in the smallest unit of the currency
+is_value_average:bool It is the average of others like it
+initial_sale_date:int When it was sold as a normal gift
+initial_sale_star_count:int What it cost then
+initial_sale_price:int The same in the currency
+last_sale_date:int? When it was sold the last time
+last_sale_price:int? What it cost then
+is_last_sale_on_fragment:bool That was on Fragment
+minimum_price:int? What the cheapest of its kind costs
+average_sale_price:int? What its kind costs on average
+telegram_listed_gift_count:int? How many of its kind are for sale in Telegram
+fragment_listed_gift_count:int? How many are for sale on Fragment
+fragment_url:str? Where that is
+
+GiftsOnSale: Unique gifts people want to sell
+total_count:int How many there are altogether
+gifts:UniqueGift[] This page
+attributes:GiftVariants? What they look like, to choose from
+next_offset:str? Give this as `offset` to get the next page
+
+GiftAuction: An auction for gifts
+gift:Gift The gift
+state:GiftAuctionState How it stands
+my_bid:GiftAuctionBid What this account has offered
+
+GiftAuctionState: How an auction stands
+is_finished:bool It is over
+start_date:int? When it has begun
+end_date:int? When it ends
+current_round:int? The round that goes on
+round_count:int? How many rounds there are
+next_round_date:int? When the next one begins
+rounds:GiftAuctionRound[]? How long the rounds are
+remaining_count:int? How many gifts are left
+last_gift_number:int? The number of the last gift that was won
+min_bid:int? The lowest offer that can win, in Telegram Stars
+bid_levels:GiftAuctionLevel[]? Which offer has which place
+top_bidders:User[]? Who has offered most
+average_price:int? What they have cost on average, if it is over
+telegram_listed_gift_count:int? How many of them are for sale in Telegram, if it is over
+fragment_listed_gift_count:int? How many of them are for sale on Fragment, if it is over
+fragment_url:str? Where that is
+
+GiftAuctionRound: From this round on every round takes this long
+number:int The first of them
+duration:int How many seconds it takes
+
+GiftAuctionLevel: Which offer has which place
+position:int The place
+star_count:int How many Telegram Stars
+date:int When it was offered
+
+GiftAuctionBid: What this account has offered
+star_count:int? How many Telegram Stars
+date:int? When
+next_star_count:int? The lowest it can offer next
+acquired_count:int How many gifts it has won
+receiver:Chat? Who gets the gift
+was_returned:bool The stars were given back, the offer was too low
+
+AcquiredGift: A gift that was won in an auction
+receiver:Chat Who has got it
+date:int When
+star_count:int What it has cost
+round:int In which round
+position:int In which place
+unique_gift_number:int? The number it will have as a unique one
+text:str? What was written with it
+entities:MessageEntity[]? Bold words, links and so on in it
+is_private:bool? Only the receiver sees who it is from
+
+GiftAuctionUpdate: Something has happened in an auction
+gift_id:str Which gift
+state:GiftAuctionState? How it stands now
+my_bid:GiftAuctionBid? What this account has offered
+
+GiftCraftFailed: A gift could not be made out of others. They are gone
+date:int When
+
+[wallet The TON wallet]
+The wallet inside Telegram. What works and what does not: [Stars, gifts and wallet](../money.md#the-ton-wallet). Amounts of TON are texts with billionths, because many languages cannot hold such large numbers.
+
+Wallet: The wallet of this account
+exists:bool There is one
+is_creating:bool? It is being made
+address:str? Its address
+public_key:str? Its public key, in hexadecimal digits
+amount:str? How much is in it, in billionths of a TON
+has_backup:bool? Telegram keeps the parts of its key
+can_enable_backup:bool? That can be switched on
+can_export_phrase:bool? The secret words can be shown
+
+WalletAddress: The wallet of somebody
+address:str The address
+public_key:str The public key, in hexadecimal digits
+user:User? Whose it is
+
+TonAmount: An amount of TON
+currency:str Always `TON`
+amount:str How much, in billionths
+
+WalletTransactions: What has come in and gone out
+amount:str How much is in the wallet now
+transactions:WalletTransaction[] This page
+next_offset:str? Give this as `offset` to get the next page
+
+WalletTransaction: Something that has come in or gone out
+id:str Its number
+date:int When
+amount:str How much
+fee:str What the transfer has cost
+is_incoming:bool It has come in
+partner:WalletPartner The other side
+comment:str? What was written with it
+hash:str? Its number on the blockchain
+nft:Nft? What was sent, if it was not money
+is_comment_encrypted:bool? The text can only be read with the key of the wallet
+is_gasless:bool? Telegram has paid the fee
+is_failed:bool? It has not worked
+is_key_change:bool? It has changed the key of the wallet
+is_suspected_spam:bool? It looks like spam
+
+WalletPartner: The other side of a transaction
+type:str `user`, `channel`, `address`, `purchase` (bought with money), `gift`, `gift_trade`, `staking` or `other`
+user:User? Who, for `user`
+chat:Chat? Who, for `channel`
+address:str? The address
+domain:str? Its name on the blockchain
+provider_name:str? The company, for `purchase`
+action:Object? What was done, for `gift_trade` and `staking`. Its `type` is the name
+
+Nft: Something that exists only once on the blockchain
+address:str Its address
+owner_address:str The address of the owner
+collection_address:str? The address of the collection it belongs to
+index:Any Its number there
+name:str Its name
+description:str The text about it
+image_url:str? The picture
+small_image_url:str? The picture in small
+content_url:str? The thing itself, such as a video
+animation_url:str? A drawing that moves
+attributes:NftAttribute[]? What makes it special
+gift:NftGift? The gift it was
+
+NftAttribute: Something that makes it special
+trait_type:str What
+value:str Which
+
+NftGift: The gift it was
+base_name:str The name it shares with others
+name:str? Its own name, as in `t.me/nft/name`
+number:int? The number behind the name
+
+Nfts: What the wallet has beside money
+nfts:Nft[] This page
+next_offset:str? Give this as `offset` to get the next page
+
+WalletCard: The wallet as it is shown in the profile
+address:str The address
+amount:str How much is in it
+background_nft_address:str? What the background is made of
+stickers:WalletSticker[] What is stuck on it
+
+WalletSticker: Something that is stuck on the card
+position:StickerPosition Where
+nft:Nft What
+
+StickerPosition: Where something stands on a card. All in percent of its size
+x_percentage:float From the left to its middle
+y_percentage:float From the top to its middle
+width_percentage:float Its width
+height_percentage:float Its height
+rotation_angle:float How much it is turned, from 0 to 360
+corner_radius_percentage:float How round the corners are
+
+GaslessInfo: Transfers for which Telegram pays the fee
+is_available:bool It is possible
+left_count:int? How many are left
+reset_date:int? When there will be more
+min_amount:str? The smallest amount for it
+relayer_address:str? The address that pays
+
+SentWalletTransfer: A transfer that was sent
+message_hash:str? Its hash, for `getWalletTransactions`
+is_gasless:bool? Telegram has paid the fee
+transaction:WalletTransaction? The transaction, if it is through already
+message:Message? The message about it
+
+ProofChallenge: What has to be signed to show that a wallet is yours
+payload:str The text
+domain:str The domain
+expiration_date:int How long it counts
+
+StakingInfo: TON that are lent for interest
+annual_rate:Any The interest for a year
+staked_amount:str How much is lent
+available_amount:str How much could be lent
+pending_amount:str How much is on its way
+next_payout_date:int? When the next interest comes
+is_halted:bool It stands still
+are_deposits_closed:bool Nothing more can be lent now
+
+StakeMessage: What has to be signed and sent to lend TON or to get them back
+address:str To which address
+amount:str How much, in billionths
+body:str What goes with it, as base64
+
+WalletUpdate: Something has happened in the wallet
+type:str `state`, `transaction`, `gasless_info`, `ton_connect_session` or `ton_connect_closed`
+state:Wallet? How it is now
+message_hash:str? The hash of the transfer, for `transaction`
+transaction:WalletTransaction? The transaction
+is_gasless:bool? Telegram has paid the fee
+gasless_info:GaslessInfo? What is left of it
+session:Object? The program that wants to use the wallet
+session_ids:str[]? Programs that no longer use it
+
+WalletTransfer: TON were sent, as the message says it
+transaction_id:str Its number
+peer_address:str The address of the other side
+amount:str How much, in billionths
+comment:str? What was written with it
+is_comment_encrypted:bool? The text can only be read with the key of the wallet
+provider_name:str? The company, if they were bought
+
+TonConnectRequest: A program asks the wallet for something
+session_id:str Which program
+state:str `pending`, `accepted` or `declined`
+expiration_date:int How long it counts
+topic:str? What it wants
+trace_id:str? Its own number for it
+app_name:str? Its name
+
+[rich Rich messages]
+Messages with headings, tables, lists, formulas, buttons and media between the text. How to write them: [Rich messages](../rich.md).
+
+RichMessage: The content of a rich message
+blocks:RichBlock[] The parts, from top to bottom
+is_rtl:bool? It is written from right to left
+is_partial:bool? It is only the beginning. `getRichMessage` gets all of it
+
+RichBlock: One part of a rich message. Which fields it has depends on `type`
+type:str `paragraph`, `heading`, `pre`, `footer`, `divider`, `mathematical_expression`, `anchor`, `list`, `blockquote`, `expandable_blockquote`, `pullquote`, `collage`, `slideshow`, `table`, `details`, `map`, `buttons`, `thinking`, `photo`, `video`, `animation`, `audio`, `voice_note`, `document` or `unsupported`
+text:Any? The words: a text, a [RichText](#richtext), or a list of both. For `paragraph`, `heading`, `pre`, `footer`, `pullquote` and `thinking`
+size:int? How large a heading is, from 1 (large) to 6
+language:str? The programming language, for `pre`
+expression:str? The formula, for `mathematical_expression`
+name:str? The place links can lead to, for `anchor`
+items:RichListItem[]? The lines of a list
+blocks:RichBlock[]? The parts inside a quote, a collage, a slideshow or `details`
+summary:Any? What is shown of `details` as long as they are closed. As `text`
+is_open:bool? The `details` are open
+credit:Any? Who has said it, for quotes. As `text`
+cells:RichCell[][]? The rows of a table
+is_bordered:bool? The table has lines
+is_striped:bool? Every other row has another colour
+is_compact:bool? The table is narrow
+location:Location? The place on a map
+zoom:int? How large the map is shown
+width:int? Width of the map
+height:int? Height of the map
+buttons:RichButton[]? The buttons of a row
+align:str? Where the buttons stand: `left`, `center` or `right`
+photo:PhotoSize[]? The photo in all its sizes
+video:Video? The video
+animation:Animation? The GIF
+audio:Audio? The piece of music
+voice_note:Voice? The voice message
+document:Document? The file
+has_spoiler:bool? The media is hidden until it is touched
+caption:Any? A [RichCaption](#richcaption) under the media. For a table the words above it, as `text`
+
+RichListItem: One line of a list
+label:str What stands in front of it, such as `•` or `3.`
+blocks:RichBlock[] What is in it
+value:int? Its number
+type:str? How the number is written: `1`, `a`, `A`, `i` or `I`
+has_checkbox:bool? It has a box to tick
+is_checked:bool? The box is ticked
+
+RichCell: One field of a table
+text:Any? The words: a text, a [RichText](#richtext), or a list of both
+is_header:bool? It belongs to the head of the table
+align:str `left`, `center` or `right`
+valign:str `top`, `middle` or `bottom`
+colspan:int? How many columns it takes
+rowspan:int? How many rows it takes
+
+RichCaption: The words under media
+text:Any The words: a text, a [RichText](#richtext), or a list of both
+credit:Any? Whose work it is
+
+RichText: Words that are more than plain text. Which fields it has depends on `type`
+type:str `bold`, `italic`, `underline`, `strikethrough`, `spoiler`, `subscript`, `superscript`, `marked`, `code`, `mention`, `hashtag`, `cashtag`, `bot_command`, `bank_card_number`, `ton_address`, `email_address`, `phone_number`, `url`, `text_mention`, `date_time`, `custom_emoji`, `mathematical_expression`, `button`, `anchor`, `anchor_link`, `reference`, `reference_link` or `diff`
+text:Any? The words inside: a text, a RichText, or a list of both
+url:str? Where a `url` leads
+email_address:str? The mail address
+phone_number:str? The phone number
+username:str? The name of a `mention`, without `@`
+hashtag:str? The `hashtag`, without `#`
+cashtag:str? The `cashtag`, without `$`
+bot_command:str? The command, without `/`
+bank_card_number:str? The number of the card
+address:str? The address, for `ton_address`
+user:User? Who is meant by a `text_mention`
+unix_time:int? The moment a `date_time` shows
+date_time_format:str? How it is written
+custom_emoji_id:str? Number of the custom emoji
+alternative_text:str? The emoji shown instead of a `custom_emoji`
+expression:str? The formula
+button:RichButton? The button
+name:str? The name of an `anchor` or `reference`
+anchor_name:str? Where an `anchor_link` leads
+reference_name:str? Where a `reference_link` leads
+old_text:Any? What stood there before, for `diff`
+
+RichButton: A button inside the text. What it does is said as in [Button](buttons.md#button)
+text:Any What is written on it: a text, a [RichText](#richtext), or a list of both
+style:str? `primary`, `danger`, `success` or `link`
+url:str? Opens this address
+callback_data:str? Sends this to the bot
+callback_data_base64:str? The same, if the data is not text
+web_app:ButtonLink? Opens this web app
+login_url:ButtonLink? Opens this address and logs in there with Telegram
+switch_inline_query:str? Asks for a chat and puts the name of the bot and this text into it
+switch_inline_query_current_chat:str? The same in this chat
+copy_text:ButtonText? Copies this text
+callback_game:Object? Starts a game
+pay:bool? Pays
+disabled:Object? It cannot be pressed
+
+FormattedText: A text, and what is bold or a link in it
+text:str The text
+entities:MessageEntity[]? Bold words, links and so on in it
+
+[feed Newsfeed and search]
+Posts of all channels in one list, recommendations, advertisements and effects.
+
+Newsfeed: A part of the newsfeed, the newest first
+messages:Message[] The posts
+first_position:FeedPosition? Where this part begins
+next_position:FeedPosition? Give this as `position` to get older posts
+read_position:FeedPosition? Up to here everything was read
+
+FeedPosition: A place in the newsfeed
+date:int When the post was written
+chat_id:int The channel
+message_id:int The post
+
+RecommendedNewsfeed: Posts Telegram recommends
+items:FeedItem[] The posts
+recommendation_id:str? Number of this recommendation
+
+FeedItem: One recommendation
+type:str `message`, `album` or `categories` (Telegram asks what you like)
+message:Message? The post
+messages:Message[]? The parts of an album
+
+NewsfeedCategories: What the recommendations can be about
+categories:NewsfeedCategory[] All there are
+selected_category_ids:int[] Those that were chosen
+
+NewsfeedCategory: Something the recommendations can be about
+id:int Its number
+title:str Its name
+emoji:str? The emoji for it
+custom_emoji_id:str? The custom emoji for it
+
+SponsoredMessages: Advertisements
+messages:SponsoredMessage[] The advertisements
+messages_between:int? How many posts shall be between two of them
+first_after_messages:int? After how many posts the first one shall come
+start_delay:int? After how many seconds the first one shall come, in a video
+between_delay:int? How many seconds shall be between two of them, in a video
+
+SponsoredMessage: An advertisement
+sponsored_message_id:str Its number, for `viewSponsoredMessage`
+url:str Where it leads
+title:str The headline
+text:str The text
+entities:MessageEntity[]? Bold words, links and so on in it
+button_text:str What stands on the button
+sponsor_photo:PhotoSize[]? The picture of who has paid for it
+sponsor_info:str? Who has paid for it
+additional_info:str? What else has to be said about it
+min_display_duration:int? How many seconds it is shown at least
+max_display_duration:int? How many seconds it is shown at most
+is_recommended:bool? It is a recommendation, nobody has paid for it
+can_be_reported:bool? It can be reported
+media_type:str? `photo`, `live_photo`, `video` or `animation`
+photo:PhotoSize[]? The photo in all its sizes
+live_photo:LivePhoto? A photo that moves
+video:Video? The video
+animation:Animation? The GIF
+document:Document? The same as a file
+has_media_spoiler:bool? It is covered until it is tapped
+
+SponsoredReport: What came out of reporting an advertisement
+status:str `reported`, `option_required` or `ads_hidden` (you see none any more)
+title:str? The question, for `option_required`
+options:ReportOption[]? The answers to choose from
+
+ReportOption: One answer
+id:str Give this to `reportSponsoredMessage` as `option_id`
+text:str What it says
+
+MessageEffect: An animation that can be sent with a message
+id:str Its number, for `message_effect_id`
+emoji:str The emoji it stands for
+is_premium:bool Only with Telegram Premium
+static_icon:Sticker? A small picture of it
+sticker:Sticker? The sticker
+animation:Sticker? The animation
+
+ProfileAudios: The music in a profile
+total_count:int How many pieces there are
+audios:Audio[] This page
+
+ViewCount: How often a post was seen
+views:int? How often it was seen
+forwards:int? How often it was forwarded
+reply_count:int? How many comments it has
 
 [updates Updates]
 What a program is told without asking. Which kinds there are and how to get them: [Updates](../updates.md) and [Handlers](../handlers.md).
@@ -958,15 +2584,49 @@ draft_message:DraftMessage? A draft was changed on another device
 user_status:UserStatus? Somebody came online or went offline
 user_updated:UserUpdated? Somebody has changed the profile
 user_blocked:UserBlocked? This account has blocked or unblocked somebody
+scheduled_message:Message? A message was planned, see [Later](../user-methods.md#later)
+deleted_scheduled_messages:DeletedScheduledMessages? Planned messages were deleted or sent
+star_balance:StarAmount? The balance of Telegram Stars has changed
+wallet:WalletUpdate? Something has happened in the [wallet](wallet.md)
+gift_auction:GiftAuctionUpdate? Something has happened in an auction
+gift_craft_failed:GiftCraftFailed? A gift could not be made out of others
 call:Call? A phone call
 video_chat:VideoChat? A video chat has started, changed or ended
 new_login:NewLogin? Somebody has logged in to this account
 connection:Connection? The connection to Telegram was lost or is there again
+-- Only for bots
+callback_query:CallbackQuery? A button was pressed
+inline_query:InlineQuery? Somebody asks in inline mode
+chosen_inline_result:ChosenInlineResult? Somebody has sent a result of the inline mode
+my_chat_member:ChatMemberUpdated? The bot was added, removed, promoted or blocked
+chat_member:ChatMemberUpdated? The same for another member. The bot has to be an administrator
+pre_checkout_query:PreCheckoutQuery? Somebody wants to pay. Answer within 10 seconds
+shipping_query:ShippingQuery? Somebody has entered an address
+purchased_paid_media:PurchasedPaidMedia? Somebody has bought photos or videos
+subscription:BotSubscription? A subscription has changed
+chat_boost:ChatBoostUpdated? A chat was boosted
+removed_chat_boost:ChatBoostRemoved? A boost has ended
+business_connection:BusinessConnection? A business account has connected the bot or ended that
+business_message:Message? A new message in a chat of a business account
+edited_business_message:Message? A changed one
+deleted_business_messages:DeletedBusinessMessages? Messages of such a chat were deleted
+guest_message:Message? The bot was called in a chat it is not in. `answerGuestQuery` answers
+managed_bot:ManagedBotUpdated? A bot this bot manages was made or changed
+widget_query:WidgetQuery? A widget asks for data
+shared_widget_query:WidgetQuery? A shared widget is put into a chat
+stopped_message_generation:StoppedGeneration? Somebody does not want to see the rest of a message that is being written
+-- For everybody
 raw:Object? What Telegram has sent, unchanged
 
 DeletedMessages: Messages were deleted
 message_ids:int[] Their numbers
 chat:Chat? Where they were. Telegram only says that for channels and supergroups
+ephemeral_message_ids:int[]? Numbers of messages only one person has seen
+
+DeletedScheduledMessages: Planned messages were deleted or sent
+chat:Chat Where
+message_ids:int[] Their numbers among the planned messages
+sent_message_ids:int[]? Their new numbers, if they were sent
 
 Album: Photos or files that were sent together, once for all of them
 media_group_id:str The number they have in common
@@ -990,7 +2650,7 @@ message_id:int To which message
 date:int When
 user:User? Who, if it was a person
 actor_chat:Chat? Who, if it was a channel
-old_reaction:ReactionType[] Always empty, Telegram does not say what was there before
+old_reaction:ReactionType[] The reactions before. Always empty for a person, Telegram only says it to bots
 new_reaction:ReactionType[] The reactions
 
 MessageReactionCount: The reactions to a message have changed
@@ -1030,7 +2690,10 @@ chat:Chat Which chat
 from:User Who
 user_chat_id:int Write to them with this `chat_id`
 date:int When
-pending_count:int How many requests are open
+pending_count:int? How many requests are open. Not for bots
+bio:str? What they write about themselves. Only for bots
+invite_link:ChatInviteLink? The link they have used. Only for bots
+query_id:str? Give this to `answerChatJoinRequestQuery`. Only for bots
 
 ChatUpdated: This account has joined or left a chat, or the chat has changed
 chat:Chat The chat
@@ -1094,6 +2757,26 @@ location:str? From where
 Connection: The connection to Telegram was lost or is there again
 is_connected:bool It is there
 date:int When
+
+ChatMemberUpdated: Somebody has joined, left, was promoted or restricted
+chat:Chat Where
+from:User Who has done it
+date:int When
+old_chat_member:ChatMember What they were before
+new_chat_member:ChatMember What they are now
+invite_link:ChatInviteLink? The link they have used
+via_join_request:bool? An administrator has let them in
+via_chat_folder_invite_link:bool? They came with a link to a folder
+
+ChatBoostUpdated: A chat was boosted
+chat:Chat Which chat
+boost:ChatBoost The boost
+
+ChatBoostRemoved: A boost has ended
+chat:Chat Which chat
+boost_id:str Its number
+remove_date:int When
+source:ChatBoostSource Where it came from
 
 WebhookInfo: Where updates are sent to
 url:str The address, empty if there is none

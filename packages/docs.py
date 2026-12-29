@@ -10,7 +10,7 @@ import build
 
 WORDS = {"str": "text", "int": "number", "float": "decimal number", "bool": "true or false", "Any": "any value", "Object": "object"}
 MANY = {"str": "texts", "int": "numbers"}
-GUIDES = ["bot-methods.md", "user-methods.md", "updates.md"]
+GUIDES = ["bot-methods.md", "user-methods.md", "bots.md", "money.md", "rich.md", "proxies.md", "updates.md"]
 SHOWN = {
     "Message": "from text", "Chat": "title username", "User": "last_name username", "Story": "date expire_date media_type caption", "Clicked": "button text", "Messages": "", "Chats": "next_offset",
     "ChatInfo": "last_message", "ChatMember": "user custom_title", "ChatInviteLink": "name member_limit member_count", "ForumTopic": "icon_color", "Peer": "access_hash", "Poll": "question", "Album": "from caption",
@@ -34,7 +34,7 @@ VALUES = {
     "missing_user_ids": [1234567], "invite_link": "https://t.me/+AbCdEfGhIjKlMnOp", "is_primary": False, "is_revoked": False, "creates_join_request": False, "ChatInviteLink.name": "Newsletter", "member_limit": 500, "bio": "Likes cats",
     "message_thread_id": 17, "ForumTopic.name": "Ideas", "icon_color": 7322096, "event_id": "918273645546372819", "ChatEvent.type": "change_title", "old_value": "Group", "new_value": "Team", "boost_id": "5e1f…", "add_date": 1798416000,
     "expiration_date": 1801008000, "ChatBoostSource.source": "premium", "video_chat_id": "6172839405162738495", "session_id": "8172635445362718293", "is_current": False, "is_official_app": True, "is_unconfirmed": False, "device": "Pixel 9",
-    "platform": "Android", "system_version": "SDK 36", "app_name": "Telegram Android", "app_version": "12.2.0", "ip": "203.0.113.5", "country": "Germany", "last_active_date": 1798419600, "location": "Berlin, Germany", "setting": "last_seen",
+    "platform": "Android", "system_version": "SDK 36", "app_name": "Telegram Android", "app_version": "12.2.0", "ip": "203.0.113.5", "country": "Germany", "region": "Berlin", "api_id": 12345, "last_active_date": 1798419600, "location": "Berlin, Germany", "setting": "last_seen",
     "privacy": "contacts", "forbidden_chats": [], "amount": 250, "MyName.name": "Anna Smith", "MyDescription.description": "Likes cats", "short_description": "Likes cats", "limits": {"requests_per_second": 0, "messages_per_minute": 0, "updates": 100000},
     "updates": 12, "updates_bytes": 4821, "requests_at_once": 1, "known_people": 860, "known_chats": 94, "disk_bytes": 1236992, "update_id": 512346, "user_chat_id": 1234567, "pending_count": 1, "action": "typing",
     "UserStatus.status": "offline", "last_online_date": 1798416000, "ChatUpdated.status": "member", "changed": "name", "call_id": "4152637485960718293", "state": "ringing", "is_active": True, "VideoChat.title": "Weekly call", "old_reaction": [],
@@ -44,6 +44,33 @@ VALUES = {
     "has_custom_certificate": False, "is_member": False, "is_shared": False, "needs_premium": False, "is_blocked": True, "is_premium": False, "is_marked_as_unread": False, "is_muted": False, "is_closed": False,
 }
 YES = {"is_connected", "outgoing"}
+MORE = {
+    "StickerSetName.name": "animals_by_anna", "FolderLink.name": "Work", "ShareBackdrop.name": "Lavender", "ShareBackdrop.id": 3, "UniqueGift.name": "PlushPepe-1024", "UniqueGift.base_name": "Plush Pepe", "UniqueGift.number": 1024, "UniqueGift.gift_id": "5936013938331222567",
+    "GiftCollection.name": "Favourites", "GiftAttribute.name": "Raindrops", "rarity_per_mille": 15, "Nft.name": "Plush Pepe #1024", "Nft.description": "A unique gift from Telegram", "topic_id": 1234567, "invite_link_count": 3, "revoked_invite_link_count": 1,
+    "center_color": 7258622, "edge_color": 4362133, "symbol_color": 15792383, "text_color": 16777215, "slot": 1, "level": 4, "boost_count": 57, "current_level_boost_count": 40, "next_level_boost_count": 60, "boost_url": "https://t.me/boost/team_room",
+    "remaining_count": 2, "days": 365, "custom_emoji_id": "5368324170671202286", "scheme": "socks5", "hostname": "10.0.0.1", "port": 1080, "current": "socks5://10.0.0.1:1080", "transport": "abridged", "is_working": True, "seconds": 0.041, "ProxyState.is_own": True,
+    "CallbackQuery.id": "5302118238427489021", "InlineQuery.id": "5302118238427489022", "PreCheckoutQuery.id": "5302118238427489023", "ShippingQuery.id": "5302118238427489024", "WidgetQuery.id": "5302118238427489025", "chat_instance": "-3012473829103847562",
+    "CallbackQuery.data": "yes", "query": "weather berlin", "ChosenInlineResult.query": "weather berlin", "InlineQuery.offset": "", "result_id": "0", "inline_message_id": "AgAAAL4SAAAB2wQABWx5", "PreCheckoutQuery.currency": "XTR", "SuccessfulPayment.currency": "XTR", "total_amount": 50,
+    "invoice_payload": "coffee-17", "telegram_payment_charge_id": "stxE7hT…", "country_code": "DE", "ShippingAddress.state": "Berlin", "city": "Berlin", "street_line1": "Hauptstraße 1", "street_line2": "", "post_code": "10827", "paid_media_payload": "holiday-photos",
+    "BotSubscription.state": "active", "command": "start", "BotCommand.description": "Begin", "MenuButton.type": "commands", "score": 420, "GameHighScore.position": 1, "PreparedInlineMessage.id": "BQADAgAD…", "PreparedKeyboardButton.id": "BQADAgAE…", "draft_id": 7,
+    "WidgetQuery.type": {"type": "data"}, "WidgetQuery.data": "{\"page\":2}", "WidgetAnswer.data": "{\"rows\":[]}", "BusinessConnection.id": "Kx3mQ9…", "business_connection_id": "Kx3mQ9…", "business_chat_link": "https://t.me/m/AbCdEfGh", "BusinessChatLink.text": "Hello, I have a question",
+    "view_count": 12, "payment_form_id": "7293847562019283746", "PaymentForm.type": "stars", "PaymentForm.title": "Coffee", "PaymentForm.description": "One cup", "PaymentForm.currency": "XTR", "Price.currency": "XTR", "label": "Coffee", "PricePart.amount": 50,
+    "star_count": 50, "StarSubscriptions.star_count": 250, "subscription_id": "stsub8Kq…", "subscription_period": 2592000, "StarTransaction.id": "stxE7hT…", "TransactionPartner.type": "user", "WalletPartner.type": "user", "creation_date": 1798416000, "day_count": 90,
+    "is_from_giveaway": True, "Gift.id": "5170145012310081615", "gift_id": "5936013938331222567", "OwnedGift.type": "regular", "OwnedGift.gift": {"id": "5170145012310081615", "star_count": 15, "sticker": {"file_id": "CAACAgIAAxkB…", "emoji": "💝"}}, "owned_gift_id": "42", "send_date": 1798416000,
+    "collection_id": 3, "gift_count": 8, "GiftValue.currency": "USD", "GiftValue.value": 1850, "initial_sale_date": 1735689600, "initial_sale_star_count": 200, "initial_sale_price": 260, "can_send": True, "acquired_count": 0, "round": 2, "AcquiredGift.position": 17,
+    "TonAmount.currency": "TON", "TonAmount.amount": "1500000000", "Wallet.amount": "1500000000", "WalletCard.amount": "1500000000", "WalletTransactions.amount": "1500000000", "WalletTransaction.amount": "250000000", "StakeMessage.amount": "1000000000", "exists": True, "address": "UQDx…7Kf",
+    "public_key": "a1b2c3…", "WalletTransaction.id": "57823910000001:1", "fee": "2100000", "is_incoming": True, "owner_address": "UQDx…7Kf", "Nft.index": "1023", "x_percentage": 30.0, "y_percentage": 55.0, "width_percentage": 20.0, "height_percentage": 20.0,
+    "rotation_angle": 0.0, "corner_radius_percentage": 12.0, "is_available": True, "left_count": 3, "min_amount": "10000000", "ProofChallenge.payload": "8f3a…", "ProofChallenge.domain": "telegram.org", "annual_rate": 3.4, "staked_amount": "5000000000", "available_amount": "1200000000",
+    "pending_amount": "0", "body": "te6cckEBAQEA…", "WalletUpdate.type": "gasless_info", "GiftCraftFailed.date": 1798416000, "NewsfeedCategory.id": 4, "NewsfeedCategory.title": "Science", "selected_category_ids": [4], "FeedItem.type": "message", "MessageEffect.id": "5104841245755180586",
+    "sponsored_message_id": "AbC…", "SponsoredMessage.title": "Coffee to go", "SponsoredMessage.text": "Around the corner", "button_text": "Open", "SponsoredReport.status": "reported", "remove_date": 1798502400, "RichBlock.type": "paragraph", "RichBlock.text": ["All ", {"type": "bold", "text": "good"}, "."],
+    "has_password": True, "has_recovery_email": False, "archive_and_mute_new_chats": False, "show_read_date": True, "allow_new_chats_from_unknown_users": True, "is_enabled": True, "backdrop_id": 12, "FolderLinkInfo.name": "Work", "price": {"currency": "XTR", "amount": 500},
+}
+VALUES |= MORE
+SHOWN |= {
+    "CallbackQuery": "data", "ChosenInlineResult": "inline_message_id", "DirectMessagesTopic": "user", "BoostSlot": "chat", "ChatBoostStatus": "next_level_boost_count", "ProxyState": "current", "Proxy": "hostname port", "ProxyCheck": "seconds", "FolderLinkInfo": "name", "SentInlineMessage": "inline_message_id",
+    "WidgetAnswer": "data", "StarTransaction": "source", "GiftCode": "day_count", "OwnedGift": "owned_gift_id", "Wallet": "address amount", "WalletUpdate": "gasless_info", "FeedItem": "message", "LinkOwner": "", "CanSendGift": "", "GiftAuctionUpdate": "",
+}
+INNER |= {"StarTransaction": "source", "TransactionPartner": "user", "OwnedGift": "owned_gift_id", "WalletPartner": "user", "FeedItem": "message", "DirectMessagesTopic": "user", "Proxy": "hostname port", "BusinessConnection": ""}
 
 
 def anchor(title):
@@ -70,7 +97,7 @@ class Docs:
 
     def places_of_methods(self):
         out = {}
-        for guide in GUIDES[:2]:
+        for guide in GUIDES[:-1]:
             for title, line in self.rows(guide):
                 for name in re.findall(r"`(\w+)`", line):
                     if name in self.answers and title != "Differences":
@@ -184,7 +211,7 @@ class Docs:
                 known = {(page, anchor(name)) for name, page in self.page.items()}
                 wrong += [f"{guide}: there is no type {page}.md#{there}" for page, there in named if (page, there) not in known]
                 first = line.split("|")[1] if line.startswith("|") else line
-                methods = [name for name in re.findall(r"`(\w+)`", first if guide == "user-methods.md" else line) if name in self.answers]
+                methods = [name for name in re.findall(r"`(\w+)`", line if guide == "bot-methods.md" else first) if name in self.answers]
                 wanted = {anchor(self.answers[name].replace("[]", "")) for name in methods} & {anchor(name) for name in self.page}
                 if guide != "updates.md" and title != "Differences" and methods and {there for _, there in named} != wanted:
                     wrong.append(f"{guide}: {', '.join(methods[:4])} answer with {', '.join(sorted(wanted)) or 'no type'}, but the line names {', '.join(sorted({there for _, there in named})) or 'none'}")

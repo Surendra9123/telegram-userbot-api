@@ -32,7 +32,7 @@ def look(value, kind, place):
             return
         for name, one in value.items():
             if name not in fields[kind]:
-                wrong[f"{kind}.{name} is not described: {json.dumps(one)[:80]}"] += 1
+                wrong[f"{kind}.{name} (in {place}) is not described: {json.dumps(one)[:80]}"] += 1
             elif one is not None:
                 seen[f"{kind}.{name}"] += 1
                 look(one, fields[kind][name][0], f"{kind}.{name}")
@@ -47,6 +47,8 @@ def answer(method, value):
     kind = answers.get(method.lower())
     if kind == "Translation" and isinstance(value, list):
         kind = "Translation[]"
+    if kind == "MessageId[]" and value and "chat" in value[0]:
+        kind = "Message[]"
     if kind:
         look(value, kind, method)
 
@@ -59,4 +61,4 @@ def problems():
     if os.environ.get("SEEN"):
         with open(os.path.join(HERE, "out", f"seen-{os.getpid()}-{sys.argv[1]}.json"), "w") as file:
             json.dump([seen, wrong], file)
-    return "\n".join(f"packages/types.txt: {text} ({count} times)" for text, count in wrong.most_common(20))
+    return "\n".join(f"packages/types.txt: {text} ({count} times)" for text, count in wrong.most_common(int(os.environ.get("MOST", "20"))))

@@ -81,6 +81,25 @@ def read():
     return kinds, objects, methods, shortcuts, {name: (names.split(), shape) for name, (names, shape) in updates.items()}
 
 
+def write_raw():
+    spaces, rows, kind = {"t": {}, "f": {}}, [], "t"
+    with open(os.path.join(ROOT, "source", "schema", "api.tl"), encoding="utf-8") as file:
+        layer, *lines = file.read().splitlines()
+    for line in lines:
+        kind = "f" if line.startswith("---functions") else "t" if line.startswith("---types") else kind
+        found = re.fullmatch(r"([\w.]+)#\w+ (.*?)= ?[^=]*;", line.strip())
+        if not found:
+            continue
+        name, fields = found.groups()
+        if "." in name:
+            spaces[kind][name.split(".")[0]] = True
+        marks = [(field, "?" if shape.endswith("?true") else "!" if re.search(r"\bbytes>?$", shape) else "") for field, shape in (word.split(":") for word in fields.split() if ":" in word and word[0] != "{") if shape != "#"]
+        rows.append(f"{kind} {name} {' '.join(field + mark for field, mark in marks)}".rstrip() + " ")
+    head = [layer.split()[-1], *(f"{kind}: {' '.join(sorted(names))}" for kind, names in spaces.items())]
+    with open(os.path.join(PYTHON, "telegram_userbot_api", "compat", "tables", "raw.txt"), "w", encoding="utf-8") as file:
+        file.write("\n".join(head + rows) + "\n")
+
+
 def snake(name):
     return re.sub(r"([A-Z])", lambda m: "_" + m[1].lower(), name)
 
@@ -134,7 +153,7 @@ def python_heads(method, bound, kind):
 def python_call(kinds, name, method, given, bound):
     needed, loose, others, gives = method
     heads = python_heads(method, bound, lambda p: IN_PYTHON[kinds[p]])
-    where = {p: "self." + re.sub(r"^from\b", "from_user", path) for p, path in bound.items()}
+    where = {p: ("self.message and " if path.startswith("message.") else "") + "self." + re.sub(r"^from\b", "from_user", path) for p, path in bound.items()}
     values = [f"{p}={where.get(p, p)}" for p in needed + loose + others]
     client = "self._client" if bound else "self"
     return "\n".join([wrapped(f"    def {given}(", heads, f") -> {python_result(gives)}:"), wrapped(f"        return {client}._run(", [f'"{name}"', f'"{gives}"', "more", *values], ")")]) + "\n"
@@ -244,6 +263,7 @@ def generate():
     about = read()
     write_python(*about)
     write_script(*about)
+    write_raw()
 
 
 def check():
@@ -253,10 +273,20 @@ def check():
             with open(os.path.join(place, name)) as file:
                 code += file.read()
     kinds, _, methods, _, updates = read()
+    known = lambda name: re.search(rf'"(?:[^"\n]* )?\??{name}(?:"|[>:=][^"\n]*(?:"|\\\\))', code)
     unknown = [kind for names, _ in updates.values() for kind in names if f'"{kind}"' not in code]
-    unknown += [name for name in methods if not any(f'"{one}"' in code for one in (name.lower(), snake(name).removeprefix("send_")))] + [name for name in kinds if f'"{name}"' not in code]
+    unknown += [name for name in methods if not any(f'"{one}"' in code for one in (name.lower(), snake(name).removeprefix("send_")))] + [name for name in kinds if not known(name)]
     if unknown:
         sys.exit(f"packages/methods.txt: the program does not know {', '.join(unknown)}")
+    rows = {name: re.findall(r"(?:^| )(\??)(\w+)(?=[>:])", words) for name, words in re.findall(r'Row\("(\w+)", "[^"]+", "((?:[^"\\]|\\.)*)"', code)}
+    wrong = []
+    for name, (needed, loose, others, _) in methods.items():
+        if name.lower() in rows:
+            row = rows[name.lower()]
+            given, there = {*needed, *loose, *others}, {word for _, word in row}
+            wrong += [f"{name}: {word} is missing" for word in sorted(there - given)] + [f"{name}: {word} must be there" for mark, word in row if not mark and word in others]
+    if wrong:
+        sys.exit("packages/methods.txt: " + "\n".join(wrong))
     print(f"packages: {len(methods)} methods fit the program")
 
 
@@ -275,6 +305,8 @@ def wheel(program, place, out):
     inside = os.path.join(PYTHON, "telegram_userbot_api")
     exe = "userbot_api.exe" if place.startswith("win32") else "userbot_api"
     files = [(f"telegram_userbot_api/{n}", text_of(os.path.join(inside, n)), 0o644) for n in files_of(inside, (".py", ".typed"))]
+    for part, endings in (("compat", ".py"), ("compat/tables", ".txt")):
+        files += [(f"telegram_userbot_api/{part}/{n}", text_of(os.path.join(inside, part, n)), 0o644) for n in files_of(os.path.join(inside, part), endings)]
     files.append((f"telegram_userbot_api/bin/{exe}", text_of(program), 0o755))
     meta = [
         "Metadata-Version: 2.4", "Name: telegram-userbot-api", f"Version: {version()}", f"Summary: {ABOUT}", f"Keywords: {','.join(WORDS)}", "License-Expression: MIT",

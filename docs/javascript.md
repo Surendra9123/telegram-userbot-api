@@ -9,7 +9,7 @@ nav_order: 1.2
 The package brings the finished program along. There is nothing to compile, no server to start and no other package to install. It works on Linux, Windows and macOS with Node.js 20.19 or newer. Types for TypeScript are included.
 
 ```bash
-npm install https://github.com/Surendra9123/telegram-userbot-api/releases/download/v0.2.1/telegram-userbot-api-0.2.1.tgz
+npm install https://github.com/Surendra9123/telegram-userbot-api/releases/download/v0.3.0/telegram-userbot-api-0.3.0.tgz
 ```
 
 ## The first program
@@ -148,8 +148,11 @@ An error in a handler is printed and the program goes on. After an outage it con
 | Setting | Usual value | |
 |---|---|---|
 | `apiId`, `apiHash` | asked for at the first start | also from the environment as `API_ID` and `API_HASH` |
+| `botToken` | | logs in a [bot](bots.md) |
 | `phoneNumber`, `password` | asked for | for a login without questions, only the code is still needed |
 | `sessionString` | | go on with a session of Pyrogram, Kurigram or Telethon. Stop the old program first |
+| `proxy`, `transport` | those in the settings | one [proxy](proxies.md) or several |
+| `testMode` | `false` | log in on Telegram's test servers |
 | `parseMode` | plain text | `"HTML"` or `"MarkdownV2"` |
 | `skipUpdates` | `false` | leave out what arrived while the program was not running |
 | `sleepThreshold` | `60` | the longest break in seconds that is waited for by itself |

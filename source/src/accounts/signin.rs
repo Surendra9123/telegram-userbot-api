@@ -3,31 +3,33 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
+use super::network::wanted;
 use super::password::prove;
 use super::peers::Peers;
 use super::{ApiError, App, LIMIT};
-use crate::engine::crypt::Key;
+use crate::engine::crypto::Key;
 use crate::engine::keys::{new_key, secret};
+use crate::engine::network::Network;
 use crate::engine::pool::Pool;
 use crate::engine::session::Event;
-use crate::engine::{pause, Failure};
-use crate::methods::Params;
+use crate::engine::{beside, pause, Failure, TEST};
+use crate::methods::params::Params;
 use crate::schema::decode::base64_of;
 use crate::schema::encode::from_base64;
-use crate::store::Saved;
-use crate::util;
+use crate::storage::{Change, Saved};
+use crate::utils;
 use base64::Engine;
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use tokio::sync::{mpsc, Notify};
 
-const FIRST_DC: i32 = 2;
+pub const FIRST_DC: i32 = 2;
 const MOVES: usize = 3;
 const LIFE: f64 = 600.0;
 const SETTLE_LIMIT: f64 = 5.0;
 const LONGEST_WAIT: f64 = 50.0;
-const HOW: &str = "give phone_number, qr=true or session to begin, then login with code or password to go on";
+const HOW: &str = "give phone_number, bot_token, qr=true or session to begin, then login with code or password to go on";
 
 #[derive(Clone)]
 enum Step {
@@ -43,6 +45,11 @@ pub struct Login {
     id: String,
     app: Rc<App>,
     phone: String,
+    bot: Option<String>,
+    api: (i32, String),
+    hello: Rc<Vec<u8>>,
+    own_net: Value,
+    net: Rc<Network>,
     used: Cell<f64>,
     dc: Cell<i32>,
     key: RefCell<Option<Rc<Key>>>,
@@ -70,14 +77,14 @@ fn read_session(text: &str) -> Result<SessionText, ApiError> {
         263 | 267 => (data[1], 2, data[data.len() - 1]),
         _ => return Err(wrong()),
     };
-    if test != 0 || !(1..=5).contains(&data[0]) {
-        return Err(ApiError::bad("this session belongs to Telegram's test servers"));
+    if !(1..=if test != 0 { 3 } else { 5 }).contains(&data[0]) {
+        return Err(wrong());
     }
     if bot != 0 {
-        return Err(ApiError::bad("this session belongs to a bot, use its token with the Bot API"));
+        return Err(ApiError::bad("this session belongs to a bot, log in with bot_token instead"));
     }
     let key = data[from..from + 256].try_into().map_err(|_| wrong())?;
-    Ok(SessionText { dc: data[0] as i32, key })
+    Ok(SessionText { dc: data[0] as i32 + if test != 0 { TEST } else { 0 }, key })
 }
 
 fn how_sent(code: &Value) -> Value {
@@ -98,7 +105,7 @@ pub async fn handle(app: &Rc<App>, params: &Params) -> Result<Value, ApiError> {
     let Some(id) = params.text("login") else { return begin(app, params).await };
     let found = app.logins.borrow().get(&id).cloned();
     let login = found.ok_or_else(|| ApiError::bad("this login is unknown or has expired, start again"))?;
-    login.used.set(util::now());
+    login.used.set(utils::now());
     if let Some(code) = params.text("code") {
         let _turn = login.turn.lock().await;
         login.give_code(&code).await?;
@@ -117,25 +124,41 @@ pub async fn handle(app: &Rc<App>, params: &Params) -> Result<Value, ApiError> {
 async fn begin(app: &Rc<App>, params: &Params) -> Result<Value, ApiError> {
     let (phone, session, qr) = (params.text("phone_number"), params.text("session"), params.flag("qr"));
     let session = session.map(|s| read_session(&s)).transpose()?;
-    if phone.is_none() && session.is_none() && !qr {
+    let bot = params.text("bot_token").map(bot_token).transpose()?;
+    if let Some(account) = bot.as_ref().and_then(|token| app.accounts.borrow().get(token).cloned()).filter(|a| a.gone.borrow().is_none()) {
+        let user = account.peers.borrow().user(account.id);
+        return Ok(json!({ "login": "", "state": "ready", "token": bot, "user": user }));
+    }
+    if phone.is_none() && session.is_none() && bot.is_none() && !qr {
         return Err(ApiError::bad(HOW));
     }
     let cfg = app.cfg();
-    if !cfg.login_key.is_empty() && !util::same_secret(&params.text("key").unwrap_or_default(), &cfg.login_key) {
+    if !cfg.login_key.is_empty() && !utils::same_secret(&params.text("key").unwrap_or_default(), &cfg.login_key) {
         return Err(ApiError::new(403, "Forbidden: logins on this server need the right key"));
     }
     if app.logins.borrow().values().filter(|l| l.is_open()).count() as u64 >= cfg.logins_at_once {
         return Err(ApiError::new(429, "Too Many Requests: too many logins are open, they expire after 10 minutes"));
     }
     app.login_rate.borrow_mut().take(1, cfg.logins_per_hour, 3600.0)?;
+    let api = match (params.int("api_id"), params.text("api_hash")) {
+        (Some(id), Some(hash)) => (i32::try_from(id).map_err(|_| ApiError::bad("api_id is wrong"))?, hash),
+        (None, None) => (cfg.api_id, cfg.api_hash.clone()),
+        _ => return Err(ApiError::bad("api_id and api_hash belong together")),
+    };
+    let own_net = wanted(&Value::Null, params)?;
     let (tx, rx) = mpsc::unbounded_channel();
     let digits: String = phone.unwrap_or_default().chars().filter(char::is_ascii_digit).collect();
     let login = Rc::new(Login {
-        id: util::secret_name(32),
+        id: utils::secret_name(32),
         app: app.clone(),
         phone: digits,
-        used: Cell::new(util::now()),
-        dc: Cell::new(FIRST_DC),
+        bot,
+        hello: app.hello(api.0),
+        net: app.network(&own_net),
+        own_net,
+        api,
+        used: Cell::new(utils::now()),
+        dc: Cell::new(if params.flag("test_mode") { TEST + FIRST_DC } else { FIRST_DC }),
         key: RefCell::new(None),
         pool: RefCell::new(None),
         events: tx,
@@ -148,6 +171,7 @@ async fn begin(app: &Rc<App>, params: &Params) -> Result<Value, ApiError> {
     tokio::task::spawn_local(expire(login.clone()));
     let done = match session {
         Some(session) => login.import(session).await,
+        None if login.bot.is_some() => login.enter_bot().await,
         None if qr => login.show_qr().await,
         None => login.send_code().await,
     };
@@ -160,7 +184,7 @@ async fn begin(app: &Rc<App>, params: &Params) -> Result<Value, ApiError> {
 }
 
 async fn expire(login: Rc<Login>) {
-    while util::now() - login.used.get() < LIFE && login.app.logins.borrow().contains_key(&login.id) {
+    while utils::now() - login.used.get() < LIFE && login.app.logins.borrow().contains_key(&login.id) {
         pause(5.0).await;
     }
     login.end();
@@ -169,7 +193,7 @@ async fn expire(login: Rc<Login>) {
 async fn watch(login: Rc<Login>, mut events: mpsc::UnboundedReceiver<Event>) {
     loop {
         let left = match &*login.step.borrow() {
-            Step::Qr { expires, .. } => (expires - util::wall()).max(1.0),
+            Step::Qr { expires, .. } => (expires - utils::wall()).max(1.0),
             _ => return,
         };
         let scanned = tokio::select! {
@@ -190,6 +214,14 @@ async fn watch(login: Rc<Login>, mut events: mpsc::UnboundedReceiver<Event>) {
             }
         }
     }
+}
+
+pub async fn proof(about: Value, password: String) -> Result<Value, ApiError> {
+    let ours = secret::<256>().map_err(plain)?;
+    let id = about["srp_id"].clone();
+    let work = tokio::task::spawn_blocking(move || prove(&password, &about["current_algo"], &about["srp_B"], ours));
+    let proof = work.await.map_err(|_| ApiError::new(500, "Internal Server Error: the password could not be checked"))?.map_err(ApiError::bad)?;
+    Ok(json!({ "_": "inputCheckPasswordSRP", "srp_id": id, "A": base64_of(&proof.ours), "M1": base64_of(&proof.check) }))
 }
 
 impl Login {
@@ -234,7 +266,7 @@ impl Login {
     }
 
     fn connect(&self, dc: i32, key: Rc<Key>, salt: i64) {
-        let pool = Pool::start(self.app.plan(dc, key.clone(), salt, "help.getNearestDc", 1), self.events.clone());
+        let pool = Pool::start(self.app.plan(self.net.clone(), self.hello.clone(), dc, key.clone(), salt, "help.getNearestDc", 1), self.events.clone());
         self.dc.set(dc);
         *self.key.borrow_mut() = Some(key);
         if let Some(old) = self.pool.borrow_mut().replace(Rc::new(pool)) {
@@ -243,7 +275,7 @@ impl Login {
     }
 
     async fn move_to(&self, dc: i32) -> Result<(), Failure> {
-        let made = new_key(dc).await?;
+        let made = new_key(&self.net, dc).await?;
         self.connect(dc, Rc::new(Key::new(made.key)), made.salt);
         Ok(())
     }
@@ -259,7 +291,7 @@ impl Login {
             match pool.ask(body.clone(), schema.kind_of(&def), LIMIT).await {
                 Ok(data) => return schema.read(&def.gives, &data).map_err(Failure::down),
                 Err(e) => match e.other_dc() {
-                    Some(dc) => self.move_to(dc).await?,
+                    Some(dc) => self.move_to(beside(self.dc.get(), dc)).await?,
                     None => return Err(e),
                 },
             }
@@ -267,9 +299,14 @@ impl Login {
         Err(Failure::down("Telegram sends this login from one data center to the next"))
     }
 
+    async fn enter_bot(&self) -> Result<(), ApiError> {
+        let ask = json!({ "flags": 0, "api_id": self.api.0, "api_hash": self.api.1, "bot_auth_token": self.bot });
+        let answer = self.ask("auth.importBotAuthorization", ask).await.map_err(plain)?;
+        self.finish(&answer).await
+    }
+
     async fn send_code(&self) -> Result<(), ApiError> {
-        let cfg = self.app.cfg();
-        let ask = json!({ "phone_number": self.phone, "api_id": cfg.api_id, "api_hash": cfg.api_hash, "settings": { "_": "codeSettings" } });
+        let ask = json!({ "phone_number": self.phone, "api_id": self.api.0, "api_hash": self.api.1, "settings": { "_": "codeSettings" } });
         let sent = self.ask("auth.sendCode", ask).await.map_err(plain)?;
         self.sent(sent).await
     }
@@ -319,11 +356,7 @@ impl Login {
         }
         for again in [true, false] {
             let about = self.ask("account.getPassword", json!({})).await.map_err(plain)?;
-            let ours = secret::<256>().map_err(plain)?;
-            let (text, question) = (password.clone(), about.clone());
-            let work = tokio::task::spawn_blocking(move || prove(&text, &question["current_algo"], &question["srp_B"], ours));
-            let proof = work.await.map_err(|_| ApiError::new(500, "Internal Server Error: the password could not be checked"))?.map_err(ApiError::bad)?;
-            let check = json!({ "_": "inputCheckPasswordSRP", "srp_id": about["srp_id"], "A": base64_of(&proof.ours), "M1": base64_of(&proof.check) });
+            let check = proof(about, password.clone()).await?;
             match self.ask("auth.checkPassword", json!({ "password": check })).await {
                 Err(e) if e.is("SRP_ID_INVALID") && again => {}
                 other => return self.finish(&other.map_err(plain)?).await,
@@ -333,14 +366,13 @@ impl Login {
     }
 
     async fn show_qr(&self) -> Result<(), ApiError> {
-        let cfg = self.app.cfg();
         let known: Vec<i64> = self.app.accounts.borrow().values().filter(|a| a.gone.borrow().is_none()).map(|a| a.id).collect();
-        let mut answer = self.ask("auth.exportLoginToken", json!({ "api_id": cfg.api_id, "api_hash": cfg.api_hash, "except_ids": known })).await;
+        let mut answer = self.ask("auth.exportLoginToken", json!({ "api_id": self.api.0, "api_hash": self.api.1, "except_ids": known })).await;
         if let Ok(moved) = &answer {
             if moved["_"] == "auth.loginTokenMigrateTo" {
                 let dc = moved["dc_id"].as_i64().unwrap_or(0) as i32;
                 let token = moved["token"].clone();
-                self.move_to(dc).await.map_err(plain)?;
+                self.move_to(beside(self.dc.get(), dc)).await.map_err(plain)?;
                 answer = self.ask("auth.importLoginToken", json!({ "token": token })).await;
             }
         }
@@ -381,22 +413,35 @@ impl Login {
             let why = if cfg.new_accounts { "this server is full" } else { "this server takes no new accounts" };
             return Err(ApiError::new(403, format!("Forbidden: {why}")));
         }
-        let token = old.as_ref().map_or_else(|| format!("{id}:{}", util::secret_name(35)), |a| a.token.clone());
+        let own = self.bot.clone().or(old.as_ref().map(|a| a.token.borrow().clone()));
+        let token = own.unwrap_or_else(|| format!("{id}:{}", utils::secret_name(35)));
         let dc = self.dc.get();
-        let new = Saved { id, token: token.clone(), dc, key: key.bytes().to_vec(), me: user.clone(), ..Saved::default() };
+        let limits = if self.own_net.is_null() { Value::Null } else { json!({ "network": self.own_net }) };
+        let new = Saved { id, token: token.clone(), dc, api_id: self.api.0, key: key.bytes().to_vec(), me: user.clone(), limits, ..Saved::default() };
         let created = match &old {
             Some(_) => None,
             None => Some(self.app.vault.create(id).map_err(|e| ApiError::new(500, format!("Internal Server Error: the login cannot be saved ({e})")))?),
         };
         if let Some(store) = old.as_ref().map(|a| &a.store).or(created.as_ref()) {
             store.save(new.login());
+            if old.is_none() && !new.limits.is_null() {
+                store.save(Change::Limits(new.limits.to_string()));
+            }
             store.flush().await;
         }
         if let Some(pool) = self.pool.borrow_mut().take() {
             pool.close();
         }
         if let Some(account) = &old {
+            let before = account.token.replace(token.clone());
+            if before != token {
+                self.app.accounts.borrow_mut().remove(&before);
+                self.app.accounts.borrow_mut().insert(token.clone(), account.clone());
+            }
             account.learn(&json!([user]));
+            if !self.own_net.is_null() {
+                account.keep_network(self.own_net.clone());
+            }
             account.renew(dc, key);
         } else if let Some(store) = created {
             if let Some(account) = self.app.add_account(new, store) {
@@ -410,8 +455,17 @@ impl Login {
     }
 }
 
+fn bot_token(text: String) -> Result<String, ApiError> {
+    let good = text.split_once(':').is_some_and(|(id, secret)| {
+        id.parse::<i64>().is_ok_and(|n| n > 0) && secret.len() >= 20 && secret.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    });
+    if good { Ok(text) } else { Err(ApiError { raw: "400 ACCESS_TOKEN_INVALID".into(), ..ApiError::bad("the bot token is wrong") }) }
+}
+
 fn plain(e: Failure) -> ApiError {
     let known = [
+        ("ACCESS_TOKEN_INVALID", "the bot token is wrong"),
+        ("ACCESS_TOKEN_EXPIRED", "the bot token is no longer valid, @BotFather gives a new one"),
         ("PHONE_NUMBER_INVALID", "the phone number is wrong, give it with the country code"),
         ("PHONE_NUMBER_BANNED", "Telegram has banned this phone number"),
         ("PHONE_NUMBER_UNOCCUPIED", "this phone number has no Telegram account"),
@@ -430,8 +484,7 @@ fn plain(e: Failure) -> ApiError {
     if let Failure::KeyLost(_) = e {
         return ApiError::bad("Telegram does not know this session");
     }
-    match known.iter().find(|(name, _)| e.is(name)) {
-        Some((_, text)) => ApiError::bad(text),
-        None => e.into(),
-    }
+    let text = known.iter().find(|(name, _)| e.is(name)).map(|k| k.1);
+    let e = ApiError::from(e);
+    text.map_or(e.clone(), |text| ApiError::bad(text).like(&e))
 }

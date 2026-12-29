@@ -10,7 +10,31 @@ All programs are in the folder [examples](https://github.com/Surendra9123/telegr
 
 ## With the packages
 
-[easy.py](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/python/easy.py) and [easy.mjs](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/javascript/easy.mjs) are the easiest start. [handlers.py](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/python/handlers.py) and [handlers.mjs](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/javascript/handlers.mjs) show [handlers](handlers.md) for reactions, deleted messages and new logins, questions, and actions without a function. All others below work with the server.
+[easy.py](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/python/easy.py) and [easy.mjs](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/javascript/easy.mjs) are the easiest start. [handlers.py](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/python/handlers.py) and [handlers.mjs](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/javascript/handlers.mjs) show [handlers](handlers.md) for reactions, deleted messages and new logins, questions, and actions without a function.
+
+[buttons.py](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/python/buttons.py) and [buttons.mjs](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/javascript/buttons.mjs) are [bots](bots.md) with buttons, inline mode and payment in Telegram Stars. [pyrogram_bot.py](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/python/pyrogram_bot.py) is a bot [written for Pyrogram](pyrogram.md), only its import is another one.
+
+## Without a server
+
+Each of these starts the [program itself](pipe.md), sends a text and a file to Saved Messages, then waits for messages and answers your own `.ping` with "pong":
+
+* [Bash](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/bash/solo.sh)
+* [C#](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/csharp/solo.cs)
+* [Go](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/go/solo.go)
+* [Java](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/java/Solo.java)
+* [JavaScript](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/javascript/solo.mjs)
+* [PHP](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/php/solo.php)
+* [Python](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/python/solo.py)
+* [Ruby](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/ruby/solo.rb)
+* [Rust](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/rust/src/bin/solo.rs)
+
+A single request from the shell:
+
+```bash
+./userbot_api call my_data sendMessage chat_id=me text=Hello
+```
+
+All others below work with the [server](start.md).
 
 ## Send a message
 
@@ -46,7 +70,7 @@ curl -s "http://127.0.0.1:8090/user$TOKEN/sendMessage" -d chat_id=me -d text=Hel
 
 ## Answer messages
 
-Each of these sends a text and a file to Saved Messages, then waits for messages and answers your own `.ping` with "pong":
+Each of these does the same through the server:
 
 * [Python](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/python/bot.py)
 * [JavaScript](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/javascript/bot.mjs)
@@ -85,10 +109,6 @@ Every method of this API is there: `getChatHistory` is `app.get_chat_history(…
 [advanced.py](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/python/advanced.py) and [advanced.mjs](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/javascript/advanced.mjs) use them for commands you write in any chat, such as `.translate en`, `.remind 20m drink water` or `.id @name`.
 
 [raw.py](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/python/raw.py) calls [methods of Telegram itself](raw.md).
-
-## Without a server
-
-[solo.py](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/python/solo.py) and [solo.mjs](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/javascript/solo.mjs) start the program themselves and talk to it without HTTP, see [Without a server](pipe.md).
 
 ## Bot API libraries
 

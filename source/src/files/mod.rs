@@ -9,13 +9,13 @@ pub mod source;
 pub mod upload;
 
 use crate::accounts::{Account, ApiError};
-use crate::engine::crypt::Key;
+use crate::engine::crypto::Key;
 use crate::engine::keys::new_key;
 use crate::engine::pool::{Plan, Pool};
-use crate::engine::{pause, Failure};
+use crate::engine::{beside, pause, Failure, TEST};
 use crate::schema::encode::from_base64;
-use crate::store::Change;
-use crate::util;
+use crate::storage::Change;
+use crate::utils;
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -93,15 +93,15 @@ async fn door(me: &Rc<Account>, dc: i32) -> Result<Rc<Door>, Failure> {
         (true, _) => (me.key(), 0, 1),
         (false, Some(key)) => (key, 0, 1),
         (false, None) => {
-            let made = new_key(dc).await?;
+            let made = new_key(&me.net(), dc).await?;
             (Rc::new(Key::new(made.key)), made.salt, 0)
         }
     };
     let schema = &me.app.schema;
     let greeting = schema.method("help.getNearestDc").map_or(Vec::new(), |d| quiet(&d.id.to_le_bytes()));
-    let plan = Plan { key: key.clone(), dc, salt, hello: me.app.hello.clone(), greeting, links: LINKS, bulk: true };
+    let plan = Plan { key: key.clone(), net: me.net(), dc, salt, hello: me.hello.clone(), greeting, links: LINKS, bulk: true };
     let (events, _) = mpsc::unbounded_channel();
-    let door = Rc::new(Door { dc, key: key.id, pool: Pool::start(plan, events), places: Semaphore::new(AT_ONCE), used: Cell::new(util::now()), entered: Mutex::new(entered) });
+    let door = Rc::new(Door { dc, key: key.id, pool: Pool::start(plan, events), places: Semaphore::new(AT_ONCE), used: Cell::new(utils::now()), entered: Mutex::new(entered) });
     if entered == 0 {
         if let Err(e) = enter(me, &door, 0).await {
             door.pool.close();
@@ -120,7 +120,7 @@ async fn door(me: &Rc<Account>, dc: i32) -> Result<Rc<Door>, Failure> {
 }
 
 async fn close_when_idle(me: Rc<Account>, door: Rc<Door>) {
-    while util::now() - door.used.get() < IDLE || door.places.available_permits() < AT_ONCE {
+    while utils::now() - door.used.get() < IDLE || door.places.available_permits() < AT_ONCE {
         pause(LOOK_EVERY).await;
         if !me.files.doors.borrow().get(&door.dc).is_some_and(|d| Rc::ptr_eq(d, &door)) {
             return;
@@ -135,7 +135,7 @@ async fn enter(me: &Rc<Account>, door: &Door, seen: u64) -> Result<(), Failure> 
         return Ok(());
     }
     let unclear = |e: ApiError| Failure::down(format!("no access to data center {}: {}", door.dc, e.text));
-    let ticket = me.call("auth.exportAuthorization", &json!({ "dc_id": door.dc })).await.map_err(unclear)?;
+    let ticket = me.call("auth.exportAuthorization", &json!({ "dc_id": door.dc % TEST })).await.map_err(unclear)?;
     let ask = json!({ "id": ticket["id"], "bytes": ticket["bytes"] });
     let (_, body) = me.app.schema.write_method("auth.importAuthorization", &ask, &*me.peers.borrow()).map_err(|e| Failure::down(format!("{e:?}")))?;
     door.pool.carry(Rc::new(quiet(&body)), ONE_TRY).await?;
@@ -155,7 +155,8 @@ fn begin(me: &Account, method: &str) -> Vec<u8> {
 }
 
 async fn ask(me: &Rc<Account>, dc: i32, body: Rc<Vec<u8>>) -> Result<Vec<u8>, Failure> {
-    let (mut end, mut fails) = (util::now() + GIVE_UP_AFTER, 0);
+    let dc = beside(me.home(), dc);
+    let (mut end, mut fails) = (utils::now() + GIVE_UP_AFTER, 0);
     loop {
         if let Some((_, why)) = me.refusal() {
             return Err(Failure::KeyLost(why));
@@ -164,10 +165,10 @@ async fn ask(me: &Rc<Account>, dc: i32, body: Rc<Vec<u8>>) -> Result<Vec<u8>, Fa
             Err(e) => (e, None),
             Ok(door) => {
                 let place = door.places.acquire().await;
-                door.used.set(util::now());
+                door.used.set(utils::now());
                 let seen = *door.entered.lock().await;
                 let answer = door.pool.carry(body.clone(), ONE_TRY).await;
-                door.used.set(util::now());
+                door.used.set(utils::now());
                 drop(place);
                 match answer {
                     Ok(data) => return Ok(data),
@@ -175,7 +176,7 @@ async fn ask(me: &Rc<Account>, dc: i32, body: Rc<Vec<u8>>) -> Result<Vec<u8>, Fa
                 }
             }
         };
-        if me.closed.get() || util::now() > end {
+        if me.closed.get() || utils::now() > end {
             return Err(e);
         }
         let wait = e.wait();
@@ -204,6 +205,36 @@ async fn ask(me: &Rc<Account>, dc: i32, body: Rc<Vec<u8>>) -> Result<Vec<u8>, Fa
         }
         fails += 1;
         pause((PAUSE * 2f64.powi(fails.min(6) - 1)).min(PAUSE_MAX)).await;
+    }
+}
+
+pub async fn elsewhere(me: &Rc<Account>, dc: i32, method: &str, params: &Value) -> Result<Value, ApiError> {
+    let dc = beside(me.home(), dc);
+    if dc == me.home() {
+        return me.call(method, params).await;
+    }
+    let (def, body) = me.app.schema.write_method(method, params, &*me.peers.borrow()).map_err(|e| ApiError::bad(format!("{e:?}")))?;
+    let data = through(me, dc, Rc::new(quiet(&body))).await?;
+    me.app.schema.read(&def.gives, &data).map_err(|e| ApiError::new(500, format!("Internal Server Error: {e}")))
+}
+
+pub async fn through(me: &Rc<Account>, dc: i32, body: Rc<Vec<u8>>) -> Result<Vec<u8>, ApiError> {
+    let dc = beside(me.home(), dc);
+    let mut again = true;
+    loop {
+        let door = door(me, dc).await?;
+        door.used.set(utils::now());
+        let seen = *door.entered.lock().await;
+        match door.pool.carry(body.clone(), ONE_TRY).await {
+            Ok(data) => return Ok(data),
+            Err(Failure::Refused(401, _)) if again => enter(me, &door, seen).await?,
+            Err(Failure::KeyLost(_)) if again => {
+                me.files.shut(&door);
+                me.files.keys.borrow_mut().remove(&dc);
+            }
+            Err(e) => return Err(e.into()),
+        }
+        again = false;
     }
 }
 

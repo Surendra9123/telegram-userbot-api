@@ -5,18 +5,19 @@
 
 use crate::accounts::password::prove;
 use crate::accounts::peers::Peers;
-use crate::methods::message::{convert, Recent};
-use crate::methods::text;
-use crate::pack::{pack, unpack};
 use crate::schema::decode::base64_of;
 use crate::schema::encode::{from_base64, Book, Side, Trouble};
 use crate::schema::{Def, Kind, Schema};
-use crate::util;
+use crate::shapes::message::convert;
+use crate::shapes::recent::Recent;
+use crate::storage::pack::{pack, unpack};
+use crate::text::{self, html, markdown};
+use crate::utils;
 use serde_json::{json, Map, Value};
 use std::io::{Read, Write};
 
 fn dice(n: u64) -> u64 {
-    u64::from_le_bytes(util::random()) % n
+    u64::from_le_bytes(utils::random()) % n
 }
 
 fn blob(most: u64) -> Vec<u8> {
@@ -29,8 +30,8 @@ fn make(schema: &Schema, types: &[std::rc::Rc<Def>], kind: &Kind, depth: usize) 
         Kind::Flags => Value::Null,
         Kind::True => true.into(),
         Kind::Bool => (dice(2) == 0).into(),
-        Kind::Int => (i64::from_le_bytes(util::random()) as i32).into(),
-        Kind::Long => i64::from_le_bytes(util::random()).into(),
+        Kind::Int => (i64::from_le_bytes(utils::random()) as i32).into(),
+        Kind::Long => i64::from_le_bytes(utils::random()).into(),
         Kind::Double => (dice(1 << 40) as f64 / 1024.0 - 1e6).into(),
         Kind::Text => blob(12).iter().map(|b| if b % 9 == 0 { '🏟' } else { (b'a' + b % 26) as char }).collect::<String>().into(),
         Kind::Bytes => base64_of(&blob(12)).into(),
@@ -155,18 +156,40 @@ pub fn run(what: &str) {
         "convert" => convert_check(5000),
         #[cfg(target_arch = "x86_64")]
         "crypt" => {
-            assert!(crate::engine::crypt::both_ways_agree());
+            assert!(crate::engine::crypto::both_ways_agree());
             println!("both ways to encrypt give the same");
+        }
+        "proxy" => {
+            use crate::engine::network::proxy::{link, read, Entry};
+            let show = |entries: Result<Vec<Entry>, String>| match entries.ok().and_then(|e| e.into_iter().next()).flatten() {
+                Some(p) => json!([
+                    format!("{:?}", p.kind).to_lowercase(),
+                    p.host,
+                    p.port,
+                    p.login.as_ref().map(|l| json!([l.0, l.1])),
+                    p.secret.as_ref().map(|s| s.key.iter().map(|b| format!("{b:02x}")).collect::<String>()),
+                    p.secret.as_ref().is_some_and(|s| s.padded),
+                    p.domain,
+                    p.path
+                ]),
+                None => Value::Null,
+            };
+            let one = |case: &Value| {
+                let found = read(case);
+                let again = found.as_ref().map(|all| all.iter().map(link).collect::<Vec<_>>().join(" ")).unwrap_or_default();
+                json!([show(found), show(read(&again.into()))])
+            };
+            println!("{}", given().as_array().expect("a list").iter().map(one).collect::<Value>());
         }
         "examples" => examples_check(&given()),
         "text" => {
             let one = |case: &Value| {
                 let words = case[1].as_str().unwrap_or("");
                 let parsed = match case[0].as_str().unwrap_or("") {
-                    "html" => text::html(words),
-                    "markdown" => text::markdown(words),
+                    "html" => html::html(words),
+                    "markdown" => markdown::markdown(words),
                     "trim" => Ok(text::trim((words.to_string(), text::given(&case[2])))),
-                    _ => text::markdown_v2(words),
+                    _ => markdown::markdown_v2(words),
                 };
                 match parsed {
                     Ok((words, spans)) => json!([words, spans.iter().map(|s| json!([s.kind, s.at, s.size, s.arg])).collect::<Vec<_>>()]),
@@ -183,10 +206,10 @@ pub fn run(what: &str) {
         }
         "log" => {
             let number = |place: usize| std::env::args().nth(place).and_then(|n| n.parse::<u64>().ok()).unwrap_or(1);
-            crate::log::set(crate::log::NOTICE, number(2) << 20, number(3) as u32, true);
-            crate::log::start("userbot_api.log");
+            crate::utils::log::set(crate::utils::log::NOTICE, number(2) << 20, number(3) as u32, true);
+            crate::utils::log::start("userbot_api.log");
             (0..number(4)).for_each(|n| crate::notice!("{} line {n}", "some words ".repeat(5)));
-            crate::log::finish();
+            crate::utils::log::finish();
         }
         "pack" => {
             let old: Vec<(String, String)> = serde_json::from_value(given()).expect("pairs");
@@ -215,4 +238,28 @@ pub fn run(what: &str) {
         "packed" => println!("{}", given().as_array().into_iter().flatten().map(|u| json!([u.to_string(), base64_of(&pack(&u.to_string()))])).collect::<Value>()),
         other => panic!("unknown check {other}"),
     }
+}
+
+tokio::task_local! {
+    static READ: std::cell::RefCell<std::collections::HashSet<String>>;
+}
+
+pub fn read(name: &str) {
+    let _ = READ.try_with(|all| all.borrow_mut().insert(name.to_string()));
+}
+
+pub async fn unread<T>(method: &str, given: Vec<String>, work: impl std::future::Future<Output = Result<T, crate::accounts::ApiError>>) -> Result<T, crate::accounts::ApiError> {
+    let Some(file) = std::env::var_os("UNREAD") else { return work.await };
+    let (out, names) = READ
+        .scope(Default::default(), async {
+            let out = work.await;
+            let names: Vec<String> = READ.with(|all| given.into_iter().filter(|n| !all.borrow().contains(n)).collect());
+            (out, names)
+        })
+        .await;
+    let state = out.as_ref().map_or_else(|e| e.text.clone(), |_| "ok".into());
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
+        let _ = file.write_all(format!("{method}\t{}\t{state}\n", names.join(" ")).as_bytes());
+    }
+    out
 }

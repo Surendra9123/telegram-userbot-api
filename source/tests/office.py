@@ -61,6 +61,10 @@ class Office:
             return self.staff[room.id, person.id]
         return {"_": "channelParticipant", "user_id": person.id, "date": 5} if room.id in person.rooms else None
 
+    def others(self, person, seats):
+        named = dict.fromkeys(s[n] for s in seats for n in ("promoted_by", "kicked_by", "inviter_id") if n in s)
+        return [self.w.people[n].user(person) for n in named if n in self.w.people]
+
     def media(self, person, q):
         kind = q["_"]
         geo = lambda p: {"_": "geoPoint", "long": p["long"], "lat": p["lat"], "access_hash": 0, **({"accuracy_radius": p["accuracy_radius"]} if "accuracy_radius" in p else {})}
@@ -121,7 +125,10 @@ class Office:
                 new["message"] = q["message"]
             for field in ("entities", "invert_media"):
                 if q.get(field):
-                    new[field] = q[field]
+                    new[field] = w.marks(person, q[field]) if field == "entities" else q[field]
+            if w.counter and old.get("reply_markup") != q.get("reply_markup"):
+                new.pop("reply_markup", None)
+                new.update({n: q[n] for n in ("reply_markup",) if n in q})
             if new == old and not media:
                 raise Refusal(400, "MESSAGE_NOT_MODIFIED")
             new["edit_date"] = now
@@ -207,6 +214,8 @@ class Office:
             rows = [{"_": "pollAnswerVoters", "option": a["option"], "voters": int(a["option"] in q["options"]), "recent_voters": [], **({"chosen": True} if a["option"] in q["options"] else {})} for a in m["media"]["poll"]["answers"]]
             m["media"]["results"] = {"_": "pollResults", "results": rows, "total_voters": 1}
             return w.wrap(person, [{"_": "updateMessagePoll", "poll_id": m["media"]["poll"]["id"], "poll": m["media"]["poll"], "results": m["media"]["results"]}])
+        if name == "channels.getChannels":
+            return {"_": "messages.chats", "chats": [w.find(one, person).chat(person) for one in q["id"]]}
         if name in ("channels.getFullChannel", "messages.getFullChat"):
             thing = w.find(q["channel"], person) if "channel" in q else w.groups[q["chat_id"]]
             pin = self.pins.get(id(thing), [])[-1:]
@@ -228,7 +237,7 @@ class Office:
             seat = self.seat(room, who)
             if not seat:
                 raise Refusal(400, "USER_NOT_PARTICIPANT")
-            return {"_": "channels.channelParticipant", "participant": seat, "chats": [], "users": [who.user(person)]}
+            return {"_": "channels.channelParticipant", "participant": seat, "chats": [], "users": [who.user(person), *self.others(person, [seat])]}
         if name == "channels.getParticipants":
             room, kind = w.find(q["channel"], person), q["filter"]["_"]
             seats = [(p, self.seat(room, p)) for p in w.people.values()]
@@ -237,7 +246,7 @@ class Office:
                     "channelParticipantsBanned": lambda p, s: "Banned" in s["_"] and not s["banned_rights"].get("view_messages")}[kind]
             found = [(p, s) for p, s in seats if s and fits(p, s)]
             page = found[q["offset"]:q["offset"] + q["limit"]]
-            return {"_": "channels.channelParticipants", "count": len(found), "participants": [s for _, s in page], "chats": [], "users": [p.user(person) for p, _ in page]}
+            return {"_": "channels.channelParticipants", "count": len(found), "participants": [s for _, s in page], "chats": [], "users": [p.user(person) for p, _ in page] + self.others(person, [s for _, s in page])}
         if name == "channels.editBanned":
             room, who, rights = w.find(q["channel"], person), w.find(q["participant"], person), q["banned_rights"]
             self.boss(room, person)
@@ -453,6 +462,8 @@ class Office:
                 rows = [m for m in rows if q["q"].lower() in m.get("message", "").lower()]
             if q.get("filter", {}).get("_") == "inputMessagesFilterPhotos":
                 rows = [m for m in rows if isinstance(m.get("media"), Shown) and m["media"].file.kind == "photo"]
+            if q.get("filter", {}).get("_") == "inputMessagesFilterChatPhotos":
+                rows = [m for m in rows if m.get("action", {}).get("_") == "messageActionChatEditPhoto"]
             if "from_id" in q:
                 rows = [m for m in rows if m.get("from_id", {}).get("user_id") == w.find(q["from_id"], person).id]
             if name == "messages.getReplies":
@@ -462,7 +473,7 @@ class Office:
                 rows = [m for m in rows if m["id"] < q["offset_id"]]
             if q.get("min_id"):
                 rows = [m for m in rows if m["id"] > q["min_id"]]
-            page = rows[:q["limit"]]
+            page = rows[max(0, q.get("add_offset", 0)):][:q["limit"]]
             rate = {"next_rate": 5} if name == "messages.searchGlobal" and len(page) < len(rows) else {}
             return {"_": "messages.messagesSlice", "count": total, **rate, "messages": page, "topics": [], "chats": [r.chat(person) for r in w.rooms.values()], "users": [p.user(person) for p in w.people.values()]}
         if name in ("messages.readHistory", "channels.readHistory", "messages.readDiscussion"):

@@ -1,0 +1,310 @@
+add_profile_audio audio duration=0 performer? title? thumb? file_name? progress? progress_args=() | addProfileAudio | bool
+get_account_ttl | getAccountLifetime <days | int
+get_global_privacy_settings | getGlobalPrivacySettings | GlobalPrivacySettings
+remove_profile_audio file_id | removeProfileAudio file_id>audio | bool
+set_account_ttl days | setAccountLifetime | bool
+set_global_privacy_settings archive_and_mute_new_chats? keep_unmuted_chats_archived? keep_chats_from_folders_archived? show_read_date? allow_new_chats_from_unknown_users? incoming_paid_message_star_count? show_gift_button? accepted_gift_types? | setGlobalPrivacySettings | GlobalPrivacySettings
+set_inactive_session_ttl inactive_session_ttl_days | setSessionLifetime inactive_session_ttl_days>days | bool
+set_profile_audio_position file_id after_file_id? | setProfileAudioPosition file_id>audio after_file_id>after_audio | bool
+get_app_config | getAppConfig | dict
+reset_session id | terminateSession id>session_id | bool
+reset_sessions | terminateOtherSessions | bool
+answer_callback_query callback_query_id text? show_alert? url? cache_time=0 | answerCallbackQuery | bool
+answer_chat_join_request_query chat_join_request_query_id result | answerChatJoinRequestQuery | bool
+answer_guest_query guest_query_id result | answerGuestQuery | SentGuestMessage
+answer_inline_query inline_query_id results cache_time=300 is_gallery=False is_personal=False next_offset='' switch_pm_text='' switch_pm_parameter='' | answerInlineQuery | bool
+answer_shipping_query shipping_query_id ok shipping_options? error_message? | answerShippingQuery | bool
+answer_web_app_query web_app_query_id result | answerWebAppQuery | SentWebAppMessage
+answer_widget_query widget_query_id data? | answerWidgetQuery | bool
+check_bot_username username | checkBotUsername <is_free | bool
+create_bot manager_bot_user_id name username via_link? | createBot manager_bot_user_id>manager_bot_id | User
+create_invoice_link title description payload currency prices provider_token? subscription_period? max_tip_amount? suggested_tip_amounts? start_parameter? provider_data? photo_url? photo_size? photo_width? photo_height? need_name? need_phone_number? need_email? need_shipping_address? send_phone_number_to_provider? send_email_to_provider? is_flexible? | createInvoiceLink | str
+delete_bot_commands scope? language_code='' | deleteMyCommands | bool
+delete_ephemeral_message chat_id receiver_user_id ephemeral_message_id | deleteEphemeralMessage | bool
+edit_bot_profile_widget_chat_data user_id chat_data | setBotProfileWidgetChatData | bool
+edit_bot_profile_widget_data public_data cache_time? | setBotProfileWidgetData | bool
+edit_ephemeral_message_caption chat_id receiver_user_id ephemeral_message_id caption='' parse_mode? caption_entities? show_caption_above_media? reply_markup? | editEphemeralMessageCaption | Message
+edit_ephemeral_message_media chat_id receiver_user_id ephemeral_message_id media reply_markup? | editEphemeralMessageMedia | Message
+edit_ephemeral_message_reply_markup chat_id receiver_user_id ephemeral_message_id reply_markup? | editEphemeralMessageReplyMarkup | Message
+edit_ephemeral_message_text chat_id receiver_user_id ephemeral_message_id text? parse_mode? entities? rich_message? link_preview_options? reply_markup? | editEphemeralMessageText | Message
+edit_user_star_subscription user_id telegram_payment_charge_id is_canceled | editUserStarSubscription | bool
+get_bot_commands scope? language_code='' | getMyCommands | [BotCommand]
+get_bot_default_privileges for_channels? | getMyDefaultAdministratorRights | ChatAdministratorRights
+get_bot_profile_widget_public_data bot_user_id | getBotProfileWidgetData bot_user_id>user_id | WidgetPublicData
+get_bot_profile_widget_query_answer bot_user_id query_type data | getBotProfileWidgetQueryAnswer bot_user_id>user_id <data | str
+get_chat_menu_button chat_id? | getChatMenuButton | MenuButton
+get_game_high_scores user_id chat_id message_id | getGameHighScores | [GameHighScore]
+get_managed_bot_access_settings user_id | getManagedBotAccessSettings | BotAccessSettings
+get_managed_bot_token user_id | getManagedBotToken | str
+get_owned_bots | getMyBots | [User]
+refund_star_payment user_id telegram_payment_charge_id | refundStarPayment | bool
+replace_managed_bot_token user_id | replaceManagedBotToken | str
+send_chat_join_request_web_app chat_join_request_query_id web_app_url | sendChatJoinRequestWebApp | bool
+send_game chat_id game_short_name disable_notification? message_thread_id? effect_id? reply_parameters? protect_content? allow_paid_broadcast? reply_markup? reply_to_message_id? reply_to_chat_id? | sendGame | Message
+send_inline_bot_result chat_id query_id result_id disable_notification? message_thread_id? direct_messages_topic_id? reply_parameters? paid_message_star_count? schedule_date? reply_to_message_id? reply_to_chat_id? reply_to_story_id? quote_text? parse_mode? quote_entities? quote_offset? | sendInlineBotResult | Message
+send_invoice chat_id title description payload currency prices message_thread_id? provider_token? max_tip_amount? suggested_tip_amounts? start_parameter? provider_data? photo_url? photo_size? photo_width? photo_height? need_name? need_phone_number? need_email? need_shipping_address? send_phone_number_to_provider? send_email_to_provider? is_flexible? disable_notification? protect_content? message_effect_id? reply_parameters? allow_paid_broadcast? direct_messages_topic_id? suggested_post_parameters? subscription_expiration_date? reply_markup? caption='' parse_mode? caption_entities? reply_to_message_id? | sendInvoice subscription_expiration_date>subscription_period | Message
+set_bot_commands commands scope? language_code='' | setMyCommands | bool
+set_bot_default_privileges privileges? for_channels? | setMyDefaultAdministratorRights privileges>rights | bool
+set_chat_menu_button chat_id? menu_button? | setChatMenuButton | bool
+set_managed_bot_access_settings user_id is_access_restricted added_user_ids? | setManagedBotAccessSettings | bool
+set_my_settings supports_inline_queries? inline_query_placeholder? needs_inline_query_location? inline_feedback_share_denominator? can_join_groups? can_read_all_group_messages? can_connect_to_business? can_manage_bots? supports_guest_queries? supports_join_request_queries? has_topics_enabled? allows_users_to_create_topics? has_topic_sidebar? can_communicate_with_bots? callback_query_mode? for_my_bot? | setBotSettings inline_query_placeholder>inline_placeholder needs_inline_query_location>supports_inline_location can_communicate_with_bots>can_message_bots callback_query_mode>callback_mode for_my_bot>user_id | bool
+delete_business_messages business_connection_id message_ids | deleteBusinessMessages | int
+get_business_account_star_balance business_connection_id | getBusinessAccountStarBalance <amount | int
+get_business_connection business_connection_id | getBusinessConnection | BusinessConnection
+transfer_business_account_stars business_connection_id star_count | transferBusinessAccountStars | bool
+add_chat_members chat_id user_ids forward_limit=100 | addChatMembers | [FailedToAddMember]
+close_forum_topic chat_id message_thread_id | closeForumTopic | bool
+close_general_forum_topic chat_id | closeGeneralForumTopic | bool
+create_channel title description='' | createChannel | Chat
+create_folder_invite_link chat_folder_id chat_ids name? | createChatFolderInviteLink chat_folder_id>folder_id | FolderInviteLink
+create_forum_topic chat_id name icon_color? icon_custom_emoji_id? | createForumTopic | ForumTopic
+create_group title users | createGroup users>user_ids | Chat
+create_supergroup title description='' is_forum? message_auto_delete_time? for_import? | createSupergroup | Chat
+delete_all_message_reactions chat_id user_id? actor_chat_id? | deleteAllMessageReactions | bool
+delete_channel chat_id | deleteChat | bool
+delete_chat_photo chat_id | deleteChatPhoto | bool
+delete_folder folder_id | deleteChatFolder | bool
+delete_folder_invite_link chat_folder_id invite_link | deleteChatFolderInviteLink chat_folder_id>folder_id | bool
+delete_forum_topic chat_id message_thread_id | deleteForumTopic | bool
+delete_message_reaction chat_id message_id user_id? actor_chat_id? | deleteMessageReaction | bool
+delete_supergroup chat_id | deleteChat | bool
+delete_user_history chat_id user_id | deleteUserHistory | bool
+edit_folder_invite_link chat_folder_id invite_link chat_ids? name? | editChatFolderInviteLink chat_folder_id>folder_id | FolderInviteLink
+edit_forum_topic chat_id message_thread_id name? icon_custom_emoji_id? | editForumTopic | bool
+edit_general_forum_topic chat_id name | editGeneralForumTopic | bool
+get_chat_member chat_id user_id | getChatMember | ChatMember
+get_chat_members_count chat_id | getChatMemberCount | int
+get_chat_online_count chat_id | getChatOnlineCount | int
+get_chat_settings chat_id | getChatSettings | ChatSettings
+get_chat_share_theme_backdrops | getChatShareThemeBackdrops <backdrops | [ChatShareThemeBackdrop]
+get_chats_for_folder_invite_link chat_folder_id | getChatsToLeaveWithFolder chat_folder_id>folder_id | [Chat]
+get_folder_invite_links chat_folder_id | getChatFolderInviteLinks chat_folder_id>folder_id | [FolderInviteLink]
+get_folders | getChatFolders | [Folder]
+get_personal_channels | getMyPublicChats +for_personal_channel=true | [Chat]
+get_send_as_chats chat_id for_paid_reactions? | getSendAsChats | [Chat]
+get_similar_channels chat_id | getSimilarChats <chats | [Chat]
+get_suitable_discussion_chats | getSuitableDiscussionChats | [Chat]
+hide_general_forum_topic chat_id | hideGeneralForumTopic | bool
+mark_chat_unread chat_id | markChatUnread | bool
+pin_forum_topic chat_id message_thread_id | pinForumTopic | bool
+process_chat_has_protected_content_disable_request chat_id request_message_id approve | answerChatProtectedContentRequest request_message_id>message_id | Message
+reopen_forum_topic chat_id message_thread_id | reopenForumTopic | bool
+reopen_general_forum_topic chat_id | reopenGeneralForumTopic | bool
+set_administrator_title chat_id user_id title | setChatAdministratorCustomTitle title>custom_title | bool
+set_chat_description chat_id description | setChatDescription | bool
+set_chat_direct_messages_group chat_id paid_message_star_count=0 is_enabled? | setChatDirectMessages | bool
+set_chat_discussion_group chat_id? discussion_chat_id? | setChatDiscussionGroup discussion_chat_id>linked_chat_id | bool
+set_chat_member_tag chat_id user_id tag? | setChatMemberTag | bool
+set_chat_protected_content chat_id enabled | setChatProtectedContent enabled>has_protected_content | Message
+set_chat_title chat_id title | setChatTitle +return_message=true | Message
+set_chat_ttl chat_id ttl_seconds | setChatMessageAutoDeleteTime ttl_seconds>message_auto_delete_time | Message
+set_chat_username chat_id username | setChatUsername | bool
+set_send_as_chat chat_id send_as_chat_id | setSendAsChat send_as_chat_id>sender_chat_id | bool
+set_slow_mode chat_id seconds | setSlowMode seconds>slow_mode_delay | bool
+toggle_folder_tags are_tags_enabled | setChatFolderTags | bool
+toggle_forum_topics chat_id is_forum=False has_forum_tabs=False has_forum_sidebar=False | setChatForumTopics has_forum_tabs>has_topic_tabs has_forum_sidebar>has_topic_sidebar | bool
+toggle_join_to_send chat_id enabled=False | setChatOptions enabled>join_to_send_messages! | bool
+transfer_chat_ownership chat_id user_id password | transferChatOwnership | bool
+unban_chat_member chat_id user_id | unbanChatMember +only_if_banned=true | bool
+unhide_general_forum_topic chat_id | unhideGeneralForumTopic | bool
+unpin_all_chat_messages chat_id | unpinAllChatMessages | bool
+unpin_all_forum_topic_messages chat_id message_thread_id | unpinAllForumTopicMessages | bool
+unpin_all_general_forum_topic_messages chat_id | unpinAllGeneralForumTopicMessages | bool
+unpin_chat_message chat_id message_id? business_connection_id? | unpinChatMessage | bool
+unpin_forum_topic chat_id message_thread_id | unpinForumTopic | bool
+get_contacts | getContacts | [User]
+search_contacts query limit=0 | searchChats | FoundContacts
+check_chat_folder_invite_link invite_link | getChatFolderInviteLinkInfo | ChatFolderInviteLinkInfo
+approve_all_chat_join_requests chat_id invite_link? | approveAllChatJoinRequests | bool
+approve_chat_join_request chat_id user_id | approveChatJoinRequest | bool
+create_chat_invite_link chat_id name? expire_date? member_limit? creates_join_request? | createChatInviteLink | ChatInviteLink
+decline_all_chat_join_requests chat_id invite_link? | declineAllChatJoinRequests | bool
+decline_chat_join_request chat_id user_id | declineChatJoinRequest | bool
+delete_chat_invite_link chat_id invite_link | deleteChatInviteLink | bool
+edit_chat_invite_link chat_id invite_link name? expire_date? member_limit? creates_join_request? | editChatInviteLink +keep_unchanged=true | ChatInviteLink
+export_chat_invite_link chat_id | exportChatInviteLink | str
+get_chat_admins_with_invite_links chat_id | getChatAdministratorsWithInviteLinks | [ChatAdminWithInviteLinks]
+get_chat_invite_link chat_id invite_link | getChatInviteLink | ChatInviteLink
+revoke_chat_invite_link chat_id invite_link | revokeChatInviteLink | ChatInviteLink
+add_checklist_tasks chat_id message_id tasks | addChecklistTasks | int
+add_poll_option chat_id message_id option | addPollOption | Message
+approve_suggested_post chat_id message_id send_date? | approveSuggestedPost | bool
+decline_suggested_post chat_id message_id comment? | declineSuggestedPost | bool
+edit_inline_caption inline_message_id caption parse_mode? reply_markup? | editMessageCaption | bool
+edit_inline_media inline_message_id media reply_markup? | editMessageMedia | bool
+edit_inline_reply_markup inline_message_id reply_markup? | editMessageReplyMarkup | bool
+edit_inline_text inline_message_id text? parse_mode? link_preview_options? entities? rich_message? reply_markup? disable_web_page_preview? | editMessageText | bool
+edit_message_caption chat_id message_id caption parse_mode? caption_entities? schedule_date? business_connection_id? show_caption_above_media? reply_markup? | editMessageCaption | Message
+edit_message_checklist chat_id message_id checklist business_connection_id? reply_markup? | editMessageChecklist | Message
+edit_message_media chat_id message_id media show_caption_above_media? schedule_date? business_connection_id? reply_markup? | editMessageMedia | Message
+edit_message_reply_markup chat_id message_id schedule_date? reply_markup? | editMessageReplyMarkup | Message
+edit_message_text chat_id message_id text? parse_mode? entities? link_preview_options? schedule_date? business_connection_id? rich_message? reply_markup? show_caption_above_media? disable_web_page_preview? | editMessageText | Message
+edit_message_widget_data chat_id? message_id? inline_message_id? public_data? chat_data? | editMessageWidgetData | bool
+edit_shared_widget_data widget_id public_data cache_time? | editSharedWidgetData | bool
+get_available_effects | getAvailableEffects | [AvailableEffect]
+get_discussion_message chat_id message_id | getDiscussionMessage | Message
+get_scheduled_messages chat_id | getScheduledMessages | [Message]
+mark_checklist_tasks_as_done chat_id message_id marked_as_done_task_ids? marked_as_not_done_task_ids? | markChecklistTasks marked_as_done_task_ids>done_task_ids marked_as_not_done_task_ids>open_task_ids | int
+read_chat_history chat_id max_id=0 | readChatHistory max_id>message_id | bool
+read_mentions chat_id topic_id? | readMentions topic_id>message_thread_id | bool
+read_reactions chat_id topic_id? | readReactions topic_id>message_thread_id | bool
+send_animation chat_id animation caption='' unsave=False parse_mode? caption_entities? has_spoiler? duration=0 width=0 height=0 thumb? file_name? disable_notification? message_thread_id? direct_messages_topic_id? ephemeral_message_parameters? effect_id? show_caption_above_media? reply_parameters? schedule_date? repeat_period? protect_content? business_connection_id? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? progress? progress_args=() reply_to_message_id? reply_to_chat_id? reply_to_story_id? quote_text? quote_entities? quote_offset? | sendAnimation | Message
+send_audio chat_id audio caption='' parse_mode? caption_entities? duration=0 performer? title? thumb? file_name? disable_notification? message_thread_id? direct_messages_topic_id? ephemeral_message_parameters? effect_id? reply_parameters? schedule_date? repeat_period? protect_content? business_connection_id? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? progress? progress_args=() reply_to_message_id? reply_to_chat_id? reply_to_story_id? quote_text? quote_entities? quote_offset? | sendAudio | Message
+send_chat_action chat_id action business_connection_id? | sendChatAction | bool
+send_checklist chat_id checklist disable_notification? protect_content? message_thread_id? effect_id? reply_parameters? schedule_date? repeat_period? business_connection_id? paid_message_star_count? reply_markup? | sendChecklist | Message
+send_contact chat_id phone_number first_name last_name? vcard? disable_notification? message_thread_id? direct_messages_topic_id? ephemeral_message_parameters? effect_id? reply_parameters? suggested_post_parameters? schedule_date? protect_content? business_connection_id? allow_paid_broadcast? paid_message_star_count? reply_markup? reply_to_message_id? reply_to_chat_id? quote_text? parse_mode? quote_entities? quote_offset? | sendContact | Message
+send_dice chat_id emoji='🎲' disable_notification? message_thread_id? direct_messages_topic_id? effect_id? reply_parameters? suggested_post_parameters? schedule_date? protect_content? business_connection_id? allow_paid_broadcast? paid_message_star_count? reply_markup? reply_to_message_id? reply_to_chat_id? reply_to_story_id? quote_text? parse_mode? quote_entities? quote_offset? | sendDice | Message
+send_document chat_id document thumb? caption='' parse_mode? caption_entities? file_name? force_document? disable_notification? message_thread_id? direct_messages_topic_id? ephemeral_message_parameters? effect_id? reply_parameters? schedule_date? repeat_period? protect_content? business_connection_id? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? progress? progress_args=() reply_to_message_id? reply_to_chat_id? reply_to_story_id? quote_text? quote_entities? quote_offset? | sendDocument force_document>disable_content_type_detection | Message
+send_live_photo chat_id live_photo photo caption='' parse_mode? caption_entities? has_spoiler? width=0 height=0 disable_notification? message_thread_id? direct_messages_topic_id? ephemeral_message_parameters? effect_id? show_caption_above_media? reply_parameters? schedule_date? repeat_period? protect_content? business_connection_id? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? progress? progress_args=() | sendLivePhoto | Message
+send_location chat_id latitude longitude horizontal_accuracy? live_period? heading? proximity_alert_radius? disable_notification? message_thread_id? direct_messages_topic_id? ephemeral_message_parameters? effect_id? reply_parameters? suggested_post_parameters? schedule_date? protect_content? business_connection_id? allow_paid_broadcast? paid_message_star_count? reply_markup? reply_to_message_id? reply_to_chat_id? quote_text? parse_mode? quote_entities? quote_offset? | sendLocation | Message
+send_media_group chat_id media disable_notification? message_thread_id? direct_messages_topic_id? effect_id? reply_parameters? schedule_date? protect_content? show_caption_above_media? business_connection_id? allow_paid_broadcast? paid_message_star_count? | sendMediaGroup | [Message]
+send_message chat_id text parse_mode? entities? link_preview_options? disable_notification? message_thread_id? direct_messages_topic_id? ephemeral_message_parameters? effect_id? reply_parameters? schedule_date? repeat_period? protect_content? business_connection_id? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? show_caption_above_media? reply_to_message_id? reply_to_chat_id? reply_to_story_id? quote_text? quote_entities? quote_offset? disable_web_page_preview? | sendMessage | Message
+send_message_draft chat_id draft_id text='' message_thread_id? parse_mode? entities? can_stop? keep_on_stop? | sendMessageDraft | bool
+send_paid_media chat_id stars_amount media caption='' payload? parse_mode? caption_entities? disable_notification? direct_messages_topic_id? reply_parameters? suggested_post_parameters? schedule_date? protect_content? show_caption_above_media? business_connection_id? reply_to_message_id? quote_text? quote_entities? quote_offset? | sendPaidMedia stars_amount>star_count | [Message]
+send_photo chat_id photo caption='' parse_mode? caption_entities? has_spoiler? ttl_seconds? disable_notification? message_thread_id? direct_messages_topic_id? ephemeral_message_parameters? effect_id? show_caption_above_media? reply_parameters? schedule_date? repeat_period? protect_content? view_once? business_connection_id? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? progress? progress_args=() reply_to_message_id? reply_to_chat_id? reply_to_story_id? quote_text? quote_entities? quote_offset? | sendPhoto | Message
+send_rich_message chat_id rich_message disable_notification? message_thread_id? direct_messages_topic_id? ephemeral_message_parameters? effect_id? reply_parameters? protect_content? business_connection_id? allow_paid_broadcast? suggested_post_parameters? reply_markup? | sendRichMessage | Message
+send_rich_message_draft chat_id draft_id rich_message message_thread_id? can_stop? keep_on_stop? | sendRichMessageDraft | bool
+send_shared_widget chat_id widget_id message_thread_id? chat_data? caption='' parse_mode? caption_entities? show_caption_above_media? disable_notification? protect_content? allow_paid_broadcast? effect_id? reply_parameters? reply_markup? | sendSharedWidget | Message
+send_sticker chat_id sticker emoji='' caption='' parse_mode? caption_entities? disable_notification? message_thread_id? direct_messages_topic_id? ephemeral_message_parameters? effect_id? reply_parameters? schedule_date? repeat_period? protect_content? business_connection_id? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? progress? progress_args=() reply_to_message_id? reply_to_chat_id? reply_to_story_id? quote_text? quote_entities? quote_offset? | sendSticker | Message
+send_venue chat_id latitude longitude title address foursquare_id='' foursquare_type='' disable_notification? message_thread_id? direct_messages_topic_id? ephemeral_message_parameters? effect_id? reply_parameters? suggested_post_parameters? schedule_date? protect_content? business_connection_id? allow_paid_broadcast? paid_message_star_count? reply_markup? reply_to_message_id? reply_to_chat_id? quote_text? parse_mode? quote_entities? quote_offset? | sendVenue | Message
+send_video chat_id video caption='' parse_mode? caption_entities? has_spoiler? ttl_seconds? view_once? duration=0 width=0 height=0 video_start_timestamp? video_cover? thumb? file_name? supports_streaming=True disable_notification? message_thread_id? direct_messages_topic_id? ephemeral_message_parameters? effect_id? show_caption_above_media? reply_parameters? schedule_date? repeat_period? protect_content? no_sound=True business_connection_id? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? progress? progress_args=() reply_to_message_id? reply_to_chat_id? reply_to_story_id? quote_text? quote_entities? quote_offset? | sendVideo | Message
+send_video_note chat_id video_note duration=0 length=1 thumb? disable_notification? message_thread_id? direct_messages_topic_id? ephemeral_message_parameters? effect_id? reply_parameters? schedule_date? repeat_period? protect_content? view_once? business_connection_id? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? progress? progress_args=() reply_to_message_id? reply_to_chat_id? reply_to_story_id? quote_text? parse_mode? quote_entities? quote_offset? | sendVideoNote | Message
+send_voice chat_id voice caption='' parse_mode? caption_entities? duration=0 waveform? disable_notification? message_thread_id? direct_messages_topic_id? ephemeral_message_parameters? effect_id? reply_parameters? schedule_date? repeat_period? protect_content? view_once? business_connection_id? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? progress? progress_args=() reply_to_message_id? reply_to_chat_id? reply_to_story_id? quote_text? quote_entities? quote_offset? | sendVoice | Message
+send_widget chat_id html message_thread_id? width? height? public_data? chat_data? caption='' parse_mode? caption_entities? show_caption_above_media? allow_queries? is_shared? disable_notification? protect_content? allow_paid_broadcast? effect_id? reply_parameters? reply_markup? | sendWidget | Message
+stop_poll chat_id message_id reply_markup? | stopPoll | Poll
+click_newsfeed_sponsored_message message_id is_media_click=False from_fullscreen=False | clickSponsoredMessage message_id>sponsored_message_id | bool
+get_newsfeed_interest_categories | getNewsfeedCategories | NewsfeedInterestCategories
+get_newsfeed_sponsored_messages for_recommendations=False | getNewsfeedSponsoredMessages | NewsfeedSponsoredMessages
+get_recommended_newsfeed limit=100 refresh=False | getRecommendedNewsfeed | NewsfeedRecommendations
+read_newsfeed position chat_folder_id=0 | readNewsfeed chat_folder_id>folder_id | bool
+search_recommended_newsfeed query limit=100 | getRecommendedNewsfeed | NewsfeedRecommendations
+set_newsfeed_interest_categories category_ids | setNewsfeedCategories | bool
+set_newsfeed_message_interest chat_id message_id is_interesting | setNewsfeedMessageInterest | bool
+view_newsfeed_sponsored_message message_id | viewSponsoredMessage message_id>sponsored_message_id | bool
+change_cloud_password current_password new_password new_hint? | setMyPassword current_password>old_password new_hint>hint | bool
+enable_cloud_password password hint='' email? | setMyPassword password>new_password email>recovery_email | bool
+remove_cloud_password password | setMyPassword password>old_password | bool
+apply_gift_code link | applyGiftCode link>code | bool
+buy_gift_upgrade owner_id prepaid_upgrade_hash star_count | buyGiftUpgrade owner_id>chat_id +return_message=true | bool
+check_gift_code link | getGiftCodeInfo link>code | CheckedGiftCode
+convert_gift_to_stars owned_gift_id business_connection_id? | convertGiftToStars | bool
+delete_gift owned_gift_id business_connection_id? | deleteGift | bool
+drop_gift_original_details owned_gift_id star_count? | dropGiftOriginalDetails +return_message=true | bool
+get_available_gifts | getAvailableGifts <gifts | [Gift]
+get_gift_collections owner_id | getGiftCollections owner_id>chat_id | [GiftCollection]
+get_gift_upgrade_preview gift_id | getGiftUpgradePreview | GiftUpgradePreview
+get_gift_upgrade_variants gift_id | getGiftUpgradeVariants | GiftUpgradeVariants
+get_stars_balance chat_id? | getMyStarBalance <amount | float
+get_ton_balance | getMyTonBalance <amount | float
+get_upgraded_gift link | getUniqueGift link>gift_name | Gift
+get_upgraded_gift_value_info link | getUniqueGiftValue link>gift_name | UpgradedGiftValueInfo
+gift_premium_with_stars user_id month_count text? parse_mode? entities? star_count? | giftPremiumSubscription +return_message=true | Message
+hide_gift owned_gift_id | hideGift | bool
+increase_gift_auction_bid gift_id star_count | placeGiftAuctionBid +is_increase=true +return_message=true | bool
+place_gift_auction_bid gift_id star_count user_id? text? is_private=False | placeGiftAuctionBid +return_message=true | bool
+process_gift_purchase_offer message_id accept | answerGiftPurchaseOffer +return_message=true | Message
+send_gift chat_id gift_id text? parse_mode? entities? is_private? pay_for_upgrade? | sendGift +return_message=true | Message
+show_gift owned_gift_id | showGift | bool
+suggest_birthday chat_id birthday | suggestBirthday chat_id>user_id | bool
+transfer_gift owned_gift_id new_owner_chat_id business_connection_id? | transferGift +return_message=true | Message
+upgrade_gift owned_gift_id keep_original_details? star_count? business_connection_id? | upgradeGift +return_message=true | Message
+get_boosts | getMyBoosts | [MyBoost]
+get_boosts_status chat_id | getChatBoostStatus | BoostsStatus
+add_favorite_sticker sticker | addFavoriteSticker | bool
+add_recent_sticker sticker is_attached? | addRecentSticker | bool
+add_sticker_to_set user_id name sticker | addStickerToSet | StickerSet
+clear_recent_stickers is_attached? | clearRecentStickers | bool
+create_new_sticker_set user_id name title stickers sticker_type=StickerType.REGULAR needs_repainting? | createNewStickerSet | StickerSet
+delete_sticker_from_set sticker | deleteStickerFromSet | StickerSet
+delete_sticker_set name | deleteStickerSet | bool
+get_custom_emoji_stickers custom_emoji_ids | getCustomEmojiStickers | [Sticker]
+get_favorite_stickers | getFavoriteStickers | [Sticker]
+get_recent_stickers is_attached? | getRecentStickers | [Sticker]
+get_sticker_set name | getStickerSet | StickerSet
+get_suggested_sticker_set_name title | getSuggestedStickerSetName <name | str
+remove_favorite_sticker sticker | removeFavoriteSticker | bool
+remove_recent_sticker sticker is_attached? | removeRecentSticker | bool
+reorder_installed_sticker_sets sticker_type sticker_set_ids | setStickerSetOrder | bool
+replace_sticker_in_set user_id old_sticker sticker | replaceStickerInSet | StickerSet
+search_sticker_sets sticker_type query | searchStickerSets | [StickerSet]
+set_custom_emoji_sticker_set_thumbnail name custom_emoji_id='' | setCustomEmojiStickerSetThumbnail | StickerSet
+set_sticker_emoji_list sticker emoji_list | setStickerEmojiList | StickerSet
+set_sticker_position_in_set sticker position | setStickerPositionInSet | StickerSet
+set_sticker_set_thumbnail user_id name format thumbnail? | setStickerSetThumbnail | StickerSet
+set_sticker_set_title name title | setStickerSetTitle | StickerSet
+upload_sticker_file user_id sticker sticker_format | uploadStickerFile | File
+can_post_stories chat_id | getStoryLimit <remaining_count | int
+enable_stealth_mode past? future? | setStoryStealthMode | StoriesStealthMode
+hide_chat_stories chat_id | hideChatStories | bool
+show_chat_stories chat_id | showChatStories | bool
+view_stories chat_id story_id | viewStories story_id>story_ids | bool
+block_user user_id | blockUser | bool
+check_username chat_id username | checkUsername | bool
+delete_profile_photos photo_ids | deleteProfilePhotos photo_ids>photos | bool
+get_common_chats user_id | getCommonChats | [Chat]
+get_default_emoji_statuses | getDefaultEmojiStatuses | [EmojiStatus]
+set_personal_channel chat_id? | setMyPersonalChannel | bool
+set_username username | setMyUsername | bool
+unblock_user user_id | unblockUser | bool
+update_birthday day? month? year? | setMyBirthday | bool
+get_ton_wallet_ownership_proof_challenge | getWalletProofChallenge | TonWalletOwnershipProofChallenge
+get_ton_wallet_staking_info | getWalletStakingInfo | TonWalletStakingInfo
+Message.reply_animation animation caption='' unsave=False parse_mode? caption_entities? has_spoiler? show_caption_above_media? duration=0 width=0 height=0 thumb? file_name? disable_notification? effect_id? schedule_date? repeat_period? protect_content? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? progress? progress_args=() | send_animation
+Message.answer_animation animation caption='' unsave=False parse_mode? caption_entities? has_spoiler? show_caption_above_media? duration=0 width=0 height=0 thumb? file_name? disable_notification? effect_id? reply_parameters? schedule_date? repeat_period? protect_content? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? progress? progress_args=() | send_animation
+Message.reply_audio audio caption='' parse_mode? caption_entities? duration=0 performer? title? thumb? file_name? disable_notification? effect_id? schedule_date? repeat_period? protect_content? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? progress? progress_args=() | send_audio
+Message.answer_audio audio caption='' parse_mode? caption_entities? duration=0 performer? title? thumb? file_name? disable_notification? effect_id? reply_parameters? schedule_date? repeat_period? protect_content? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? progress? progress_args=() | send_audio
+Message.reply_contact phone_number first_name last_name? vcard? disable_notification? effect_id? schedule_date? protect_content? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? | send_contact
+Message.answer_contact phone_number first_name last_name? vcard? disable_notification? effect_id? reply_parameters? schedule_date? protect_content? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? | send_contact
+Message.reply_document document thumb? caption='' parse_mode? caption_entities? file_name? force_document? disable_notification? effect_id? schedule_date? repeat_period? protect_content? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? progress? progress_args=() | send_document
+Message.answer_document document thumb? caption='' parse_mode? caption_entities? file_name? force_document? disable_notification? effect_id? reply_parameters? schedule_date? repeat_period? protect_content? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? progress? progress_args=() | send_document
+Message.reply_game game_short_name disable_notification? effect_id? protect_content? allow_paid_broadcast? reply_markup? | send_game
+Message.answer_game game_short_name disable_notification? effect_id? reply_parameters? protect_content? allow_paid_broadcast? reply_markup? | send_game
+Message.reply_invoice title description payload currency prices provider_token? max_tip_amount? suggested_tip_amounts? start_parameter? provider_data? photo_url? photo_size? photo_width? photo_height? need_name? need_phone_number? need_email? need_shipping_address? send_phone_number_to_provider? send_email_to_provider? is_flexible? disable_notification? protect_content? message_effect_id? allow_paid_broadcast? suggested_post_parameters? subscription_expiration_date? reply_markup? caption='' parse_mode? caption_entities? | send_invoice
+Message.answer_invoice title description payload currency prices provider_token? max_tip_amount? suggested_tip_amounts? start_parameter? provider_data? photo_url? photo_size? photo_width? photo_height? need_name? need_phone_number? need_email? need_shipping_address? send_phone_number_to_provider? send_email_to_provider? is_flexible? disable_notification? protect_content? message_effect_id? reply_parameters? allow_paid_broadcast? suggested_post_parameters? subscription_expiration_date? reply_markup? caption='' parse_mode? caption_entities? | send_invoice
+Message.reply_location latitude longitude horizontal_accuracy? live_period? heading? proximity_alert_radius? disable_notification? effect_id? schedule_date? protect_content? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? | send_location
+Message.answer_location latitude longitude horizontal_accuracy? live_period? heading? proximity_alert_radius? disable_notification? effect_id? reply_parameters? schedule_date? protect_content? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? | send_location
+Message.reply_media_group media disable_notification? effect_id? schedule_date? protect_content? show_caption_above_media? allow_paid_broadcast? paid_message_star_count? | send_media_group
+Message.answer_media_group media disable_notification? effect_id? reply_parameters? schedule_date? protect_content? show_caption_above_media? allow_paid_broadcast? paid_message_star_count? | send_media_group
+Message.reply text parse_mode? entities? link_preview_options? disable_notification? effect_id? schedule_date? repeat_period? protect_content? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? | send_message
+Message.reply_text text parse_mode? entities? link_preview_options? disable_notification? effect_id? schedule_date? repeat_period? protect_content? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? | send_message
+Message.answer text parse_mode? entities? link_preview_options? disable_notification? effect_id? reply_parameters? schedule_date? repeat_period? protect_content? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? | send_message
+Message.reply_photo photo caption='' parse_mode? caption_entities? has_spoiler? show_caption_above_media? ttl_seconds? disable_notification? effect_id? schedule_date? repeat_period? view_once? protect_content? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? progress? progress_args=() | send_photo
+Message.answer_photo photo caption='' parse_mode? caption_entities? has_spoiler? show_caption_above_media? ttl_seconds? disable_notification? effect_id? reply_parameters? schedule_date? repeat_period? view_once? protect_content? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? progress? progress_args=() | send_photo
+Message.reply_live_photo live_photo photo caption='' parse_mode? caption_entities? has_spoiler? width=0 height=0 disable_notification? effect_id? show_caption_above_media? schedule_date? repeat_period? protect_content? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? progress? progress_args=() | send_live_photo
+Message.answer_live_photo live_photo photo caption='' parse_mode? caption_entities? has_spoiler? width=0 height=0 disable_notification? effect_id? show_caption_above_media? reply_parameters? schedule_date? repeat_period? protect_content? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? progress? progress_args=() | send_live_photo
+Message.reply_poll question options description? description_media? is_anonymous=True type=PollType.REGULAR allows_multiple_answers? allows_revoting? members_only? country_codes? shuffle_options? allow_adding_options? hide_results_until_closes? correct_option_ids? explanation? explanation_media? open_period? close_date? is_closed? disable_notification? protect_content? allow_paid_broadcast? effect_id? schedule_date? repeat_period? paid_message_star_count? reply_markup? | send_poll
+Message.answer_poll question options description? description_media? is_anonymous=True type=PollType.REGULAR allows_multiple_answers? allows_revoting? members_only? country_codes? shuffle_options? allow_adding_options? hide_results_until_closes? correct_option_ids? explanation? explanation_media? open_period? close_date? is_closed? disable_notification? protect_content? allow_paid_broadcast? effect_id? reply_parameters? schedule_date? repeat_period? paid_message_star_count? reply_markup? | send_poll
+Message.reply_dice emoji='🎲' disable_notification? effect_id? suggested_post_parameters? schedule_date? protect_content? allow_paid_broadcast? paid_message_star_count? reply_markup? | send_dice
+Message.answer_dice emoji='🎲' disable_notification? effect_id? reply_parameters? suggested_post_parameters? schedule_date? protect_content? allow_paid_broadcast? paid_message_star_count? reply_markup? | send_dice
+Message.reply_sticker sticker emoji='' caption='' parse_mode? caption_entities? disable_notification? effect_id? schedule_date? repeat_period? protect_content? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? progress? progress_args=() | send_sticker
+Message.answer_sticker sticker emoji='' caption='' parse_mode? caption_entities? disable_notification? effect_id? reply_parameters? schedule_date? repeat_period? protect_content? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? progress? progress_args=() | send_sticker
+Message.reply_venue latitude longitude title address foursquare_id='' foursquare_type='' disable_notification? effect_id? schedule_date? protect_content? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? | send_venue
+Message.answer_venue latitude longitude title address foursquare_id='' foursquare_type='' disable_notification? effect_id? reply_parameters? schedule_date? protect_content? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? | send_venue
+Message.reply_video video caption='' parse_mode? caption_entities? has_spoiler? show_caption_above_media? ttl_seconds? view_once? duration=0 width=0 height=0 video_start_timestamp? video_cover? thumb? file_name? supports_streaming=True disable_notification? effect_id? schedule_date? repeat_period? protect_content? no_sound? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? progress? progress_args=() | send_video
+Message.answer_video video caption='' parse_mode? caption_entities? has_spoiler? show_caption_above_media? ttl_seconds? view_once? duration=0 width=0 height=0 video_start_timestamp? video_cover? thumb? file_name? supports_streaming=True disable_notification? effect_id? reply_parameters? schedule_date? repeat_period? protect_content? no_sound? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? progress? progress_args=() | send_video
+Message.reply_video_note video_note duration=0 length=1 thumb? disable_notification? effect_id? schedule_date? repeat_period? protect_content? view_once? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? progress? progress_args=() | send_video_note
+Message.answer_video_note video_note duration=0 length=1 thumb? disable_notification? effect_id? reply_parameters? schedule_date? repeat_period? protect_content? view_once? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? progress? progress_args=() | send_video_note
+Message.reply_voice voice caption='' parse_mode? caption_entities? duration=0 waveform? disable_notification? effect_id? schedule_date? repeat_period? protect_content? view_once? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? progress? progress_args=() | send_voice
+Message.answer_voice voice caption='' parse_mode? caption_entities? duration=0 waveform? disable_notification? effect_id? reply_parameters? schedule_date? repeat_period? protect_content? view_once? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? progress? progress_args=() | send_voice
+Message.reply_paid_media stars_amount media caption='' payload? parse_mode? caption_entities? disable_notification? suggested_post_parameters? schedule_date? protect_content? show_caption_above_media? | send_paid_media
+Message.answer_paid_media stars_amount media caption='' payload? parse_mode? caption_entities? disable_notification? reply_parameters? suggested_post_parameters? schedule_date? protect_content? show_caption_above_media? | send_paid_media
+Message.reply_cached_media file_id caption='' parse_mode? caption_entities? disable_notification? schedule_date? protect_content? has_spoiler? effect_id? show_caption_above_media? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? | send_cached_media
+Message.answer_cached_media file_id caption='' parse_mode? caption_entities? disable_notification? reply_parameters? schedule_date? protect_content? has_spoiler? effect_id? show_caption_above_media? allow_paid_broadcast? paid_message_star_count? suggested_post_parameters? reply_markup? | send_cached_media
+Message.reply_chat_action action | send_chat_action
+Message.reply_inline_bot_result query_id result_id disable_notification? paid_message_star_count? schedule_date? | send_inline_bot_result
+Message.answer_inline_bot_result query_id result_id disable_notification? reply_parameters? paid_message_star_count? schedule_date? | send_inline_bot_result
+Message.reply_checklist checklist disable_notification? protect_content? effect_id? schedule_date? repeat_period? paid_message_star_count? reply_markup? | send_checklist
+Message.answer_checklist checklist disable_notification? protect_content? effect_id? reply_parameters? schedule_date? repeat_period? paid_message_star_count? reply_markup? | send_checklist
+Message.reply_rich rich_message disable_notification? protect_content? allow_paid_broadcast? effect_id? suggested_post_parameters? reply_markup? | send_rich_message
+Message.answer_rich rich_message disable_notification? protect_content? allow_paid_broadcast? effect_id? reply_parameters? suggested_post_parameters? reply_markup? | send_rich_message
+Story.reply_text text parse_mode? entities? link_preview_options? disable_notification? schedule_date? repeat_period? protect_content? paid_message_star_count? reply_markup? disable_web_page_preview? | send_message
+Story.reply text parse_mode? entities? link_preview_options? disable_notification? schedule_date? repeat_period? protect_content? paid_message_star_count? reply_markup? disable_web_page_preview? | send_message
+Story.reply_animation animation caption='' parse_mode? caption_entities? has_spoiler? duration=0 width=0 height=0 thumb? file_name? disable_notification? schedule_date? repeat_period? paid_message_star_count? reply_markup? progress? progress_args=() | send_animation
+Story.reply_audio audio caption='' parse_mode? caption_entities? duration=0 performer? title? thumb? file_name? disable_notification? schedule_date? repeat_period? paid_message_star_count? reply_markup? progress? progress_args=() | send_audio
+Story.reply_cached_media file_id caption='' parse_mode? caption_entities? disable_notification? paid_message_star_count? reply_markup? | send_cached_media
+Story.reply_media_group media paid_message_star_count? disable_notification? | send_media_group
+Story.reply_photo photo caption='' parse_mode? caption_entities? has_spoiler? ttl_seconds? view_once? disable_notification? schedule_date? repeat_period? paid_message_star_count? reply_markup? progress? progress_args=() | send_photo
+Story.reply_sticker sticker disable_notification? paid_message_star_count? schedule_date? repeat_period? reply_markup? progress? progress_args=() | send_sticker
+Story.reply_video video caption='' parse_mode? caption_entities? has_spoiler? ttl_seconds? view_once? duration=0 width=0 height=0 video_start_timestamp? video_cover? thumb? file_name? supports_streaming=True disable_notification? schedule_date? repeat_period? no_sound? paid_message_star_count? reply_markup? progress? progress_args=() | send_video
+Story.reply_video_note video_note duration=0 length=1 thumb? disable_notification? schedule_date? repeat_period? view_once? paid_message_star_count? reply_markup? progress? progress_args=() | send_video_note
+Story.reply_voice voice caption='' parse_mode? caption_entities? duration=0 disable_notification? schedule_date? repeat_period? view_once? paid_message_star_count? reply_markup? progress? progress_args=() | send_voice

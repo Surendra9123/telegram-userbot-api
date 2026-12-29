@@ -3,7 +3,7 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
-use super::{Kind, Schema, FLAG_FIELDS, NO, VECTOR, YES};
+use super::{FLAG_FIELDS, Kind, NO, Schema, VECTOR, YES};
 use base64::Engine;
 use serde_json::{Map, Number, Value};
 

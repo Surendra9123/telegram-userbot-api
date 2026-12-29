@@ -6,8 +6,8 @@
 const SPACE = /(?:[^\S\ufeff]|[\x1c-\x1f\x85])+/u;
 
 const list = (given) => (typeof given === "string" || !given?.[Symbol.iterator] ? [given] : [...given]);
-const words = (what) => what.text ?? what.caption ?? "";
-const at = (what, path) => path.reduce((found, name) => (name === "from" ? (found?.from ?? found?.user) : found?.[name]), what);
+const words = (what) => what.text ?? what.caption ?? what.data ?? what.query ?? what.invoice_payload ?? "";
+const at = (what, path) => path.reduce((found, name) => (name === "from" ? (found?.from ?? found?.user) : found?.[name]), path[0] === "chat" && !what.chat ? what.message : what);
 const waits = (found) => typeof found?.then === "function";
 const same = (one, other) => one === other;
 const keep = (what, name, value) => Object.defineProperty(what, name, { value, configurable: true });

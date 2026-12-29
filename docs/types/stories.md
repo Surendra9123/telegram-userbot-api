@@ -1,6 +1,6 @@
 ---
 title: Stories
-description: "Stories of this account and of others: Story, ChatStories, ActiveStories, StoryViewers, StoryViewer, …"
+description: "Stories of this account and of others: Story, StoryLimit, StealthMode, ChatStories, ActiveStories, StoryViewers, …"
 parent: Types
 nav_order: 6
 generated: true
@@ -11,6 +11,8 @@ generated: true
 Stories of this account and of others. A `?` means: the field is only there if there is something to say.
 
 * [Story](#story)
+* [StoryLimit](#storylimit)
+* [StealthMode](#stealthmode)
 * [ChatStories](#chatstories)
 * [ActiveStories](#activestories)
 * [StoryViewers](#storyviewers)
@@ -60,7 +62,7 @@ A story.
 | `my_reaction`? | [ReactionType](messages.md#reactiontype) | The reaction of this account |
 {: .fields }
 
-**Answer of** [`sendStory`](../user-methods.md#stories), [`editStory`](../user-methods.md#stories), [`getStories`](../user-methods.md#stories) (a list)
+**Answer of** [`sendStory`](../user-methods.md#stories), [`editStory`](../user-methods.md#stories), [`getStories`](../user-methods.md#stories) (a list), [`postStory`](../bots.md#business-accounts), [`repostStory`](../bots.md#business-accounts)
 
 **Update** `story`
 
@@ -74,6 +76,41 @@ A story.
   "expire_date": 1798502400,
   "media_type": "photo",
   "caption": "Good morning"
+}
+```
+
+## StoryLimit
+
+How many stories can still be posted.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `remaining_count` | number | How many |
+{: .fields }
+
+**Answer of** [`getStoryLimit`](../user-methods.md#stories)
+
+```json
+{
+  "remaining_count": 2
+}
+```
+
+## StealthMode
+
+Stories can be watched without being seen.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `active_until_date`? | number | Until when that works |
+| `cooldown_until_date`? | number | Before this date it cannot be switched on again |
+{: .fields }
+
+**Answer of** [`setStoryStealthMode`](../user-methods.md#stories)
+
+```json
+{
+
 }
 ```
 

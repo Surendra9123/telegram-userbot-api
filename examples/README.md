@@ -28,6 +28,41 @@ Photos that others send you privately are saved in the folder `downloads`.
 
 They also tell you in Saved Messages when somebody reacts to one of your messages, and print deleted messages and new logins.
 
+`python/buttons.py` and `javascript/buttons.mjs` are not for a user account but for a [bot](../docs/bots.md): coloured buttons, inline mode and payment in Telegram Stars. `python/pyrogram_bot.py` is a small bot written for [Pyrogram](../docs/pyrogram.md), only its import is another one. All three take the token of the bot from [@BotFather](https://t.me/BotFather) and your `api_id` and `api_hash`:
+
+    export API_ID=12345 API_HASH=0123456789abcdef0123456789abcdef
+    read -rsp "Token: " BOT_TOKEN; export BOT_TOKEN
+    python3 python/buttons.py
+
+## Without a server
+
+One program in each language, without a running API: it starts `userbot_api` itself and talks to it directly, see [Any language, no server](../docs/pipe.md). Take the finished program from the [releases](https://github.com/Surendra9123/telegram-userbot-api/releases/latest) or build it with `bash source/setup build`, and log in once:
+
+    export PROGRAM=/path/to/userbot_api FOLDER=/path/to/my_data
+    "$PROGRAM" login "$FOLDER"
+
+Then start one of these. They send a text and a small file to your Saved Messages and answer `.ping` with "pong", but only if you wrote it yourself, in any chat. Ctrl+C ends them.
+
+| Language | Start | Needs |
+|---|---|---|
+| Bash | `bash bash/solo.sh` | Bash 4, jq |
+| C# | `dotnet run csharp/solo.cs` | .NET 10 |
+| Go | `go run go/solo.go` | Go 1.18 |
+| Java | `java -cp java/gson.jar java/Solo.java` | Java 19, and Gson as [below](#programs) |
+| JavaScript | `node javascript/solo.mjs` | Node.js 18 |
+| PHP | `php php/solo.php` | PHP 8.1 |
+| Python | `python3 python/solo.py` | Python 3.8 |
+| Ruby | `ruby ruby/solo.rb` | Ruby 3 |
+| Rust | `cargo run --manifest-path rust/Cargo.toml --bin solo` | Rust 1.88 |
+
+Each is short enough to copy into your own project. Those in Python and JavaScript can also do the login themselves.
+
+A single request needs no program at all:
+
+    "$PROGRAM" call "$FOLDER" sendMessage chat_id=me text=Hello
+
+The login in `my_data` is a login of its own: do not use the folder `data` of a running API.
+
 ## With the server
 
 Every program of the first table does the same:
@@ -101,16 +136,6 @@ Every method of this API is there: `getChatHistory` is `app.get_chat_history(…
 | `.clean 10` | deletes your last messages in the chat, for everyone | ✓ | |
 
 `python3 python/raw.py` calls [methods of Telegram itself](../docs/raw.md): it reads the last messages in Saved Messages, sends one there, changes it and deletes it again.
-
-### Without a server
-
-`python/solo.py` and `javascript/solo.mjs` need no running API: they start the program themselves and talk to it directly, see [Without a server](../docs/pipe.md). Each is a small client to copy into your own project, and a complete program too:
-
-    export API_ID=12345 API_HASH=0123456789abcdef0123456789abcdef
-    python3 python/solo.py
-    node javascript/solo.mjs
-
-The first start asks for phone number, code and password. The login stays in the folder `solo_data` (`FOLDER` changes it). It is a login of its own: do not use the folder `data` of a running API.
 
 ### With a Bot API library
 

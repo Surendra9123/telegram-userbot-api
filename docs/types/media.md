@@ -1,6 +1,6 @@
 ---
 title: Files and media
-description: "What a message or a story can carry. A `file_id` can be sent again without uploading, and [downloaded](../files.md): PhotoSize, Video, Animation, Audio, Document, Voice, …"
+description: "What a message or a story can carry. A `file_id` can be sent again without uploading, and [downloaded](../files.md): PhotoSize, LivePhoto, Video, Animation, Audio, Document, …"
 parent: Types
 nav_order: 3
 generated: true
@@ -11,6 +11,7 @@ generated: true
 What a message or a story can carry. A `file_id` can be sent again without uploading, and [downloaded](../files.md). A `?` means: the field is only there if there is something to say.
 
 * [PhotoSize](#photosize)
+* [LivePhoto](#livephoto)
 * [Video](#video)
 * [Animation](#animation)
 * [Audio](#audio)
@@ -20,6 +21,9 @@ What a message or a story can carry. A `file_id` can be sent again without uploa
 * [Sticker](#sticker)
 * [StickerSet](#stickerset)
 * [StickerSetInfo](#stickersetinfo)
+* [StickerSets](#stickersets)
+* [FoundStickers](#foundstickers)
+* [StickerSetName](#stickersetname)
 * [File](#file)
 * [Location](#location)
 * [Venue](#venue)
@@ -46,7 +50,25 @@ A photo in one size, or a small picture of another file.
 | `file_size`? | number | Size in bytes |
 {: .fields }
 
-**Part of** [Message](messages.md#message), [ExternalReply](messages.md#externalreply), [Video](#video), [Animation](#animation), [Audio](#audio), [Document](#document), [VideoNote](#videonote), [Sticker](#sticker), [PaidMedia](#paidmedia), [UserProfilePhotos](chats.md#userprofilephotos), [ChatEvent](members.md#chatevent), [Story](stories.md#story)
+**Part of** [Message](messages.md#message), [ExternalReply](messages.md#externalreply), [LivePhoto](#livephoto), [Video](#video), [Animation](#animation), [Audio](#audio), [Document](#document), [VideoNote](#videonote), [Sticker](#sticker), [PaidMedia](#paidmedia), [UserProfilePhotos](chats.md#userprofilephotos), [ChatEvent](members.md#chatevent), [Story](stories.md#story), [WebPage](service.md#webpage), [Game](service.md#game), [RichBlock](rich.md#richblock), [SponsoredMessage](feed.md#sponsoredmessage)
+
+## LivePhoto
+
+A photo that moves.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `photo` | list of [PhotoSize](#photosize) | The photo in all its sizes |
+| `file_id` | text | Sends or downloads the video |
+| `file_unique_id` | text | Always the same for the same file |
+| `width` | number | Width in pixels |
+| `height` | number | Height in pixels |
+| `duration` | number | Length in seconds |
+| `mime_type`? | text | The kind of file |
+| `file_size`? | number | Size in bytes |
+{: .fields }
+
+**Part of** [Message](messages.md#message), [ExternalReply](messages.md#externalreply), [SponsoredMessage](feed.md#sponsoredmessage)
 
 ## Video
 
@@ -67,7 +89,7 @@ A video.
 | `start_timestamp`? | number | The second at which it starts |
 {: .fields }
 
-**Part of** [Message](messages.md#message), [ExternalReply](messages.md#externalreply), [PaidMedia](#paidmedia), [Story](stories.md#story)
+**Part of** [Message](messages.md#message), [ExternalReply](messages.md#externalreply), [PaidMedia](#paidmedia), [Story](stories.md#story), [WebPage](service.md#webpage), [RichBlock](rich.md#richblock), [SponsoredMessage](feed.md#sponsoredmessage)
 
 ## Animation
 
@@ -86,7 +108,19 @@ A GIF or a video without sound.
 | `thumbnail`? | [PhotoSize](#photosize) | A small picture of it |
 {: .fields }
 
-**Part of** [Message](messages.md#message), [ExternalReply](messages.md#externalreply)
+**Answer of** [`getGifs`](../user-methods.md#people-and-messages) (a list)
+
+**Part of** [Message](messages.md#message), [ExternalReply](messages.md#externalreply), [WebPage](service.md#webpage), [Game](service.md#game), [RichBlock](rich.md#richblock), [SponsoredMessage](feed.md#sponsoredmessage)
+
+```json
+{
+  "file_id": "AgACAgIAAxkB…",
+  "file_unique_id": "AQADuL0xG8",
+  "width": 1280,
+  "height": 720,
+  "duration": 12
+}
+```
 
 ## Audio
 
@@ -105,7 +139,7 @@ A piece of music.
 | `thumbnail`? | [PhotoSize](#photosize) | The cover of the album |
 {: .fields }
 
-**Part of** [Message](messages.md#message), [ExternalReply](messages.md#externalreply)
+**Part of** [Message](messages.md#message), [ExternalReply](messages.md#externalreply), [Chat](chats.md#chat), [WebPage](service.md#webpage), [RichBlock](rich.md#richblock), [ProfileAudios](feed.md#profileaudios)
 
 ## Document
 
@@ -124,7 +158,7 @@ Any other file.
 | `height`? | number | Height in pixels, only for an animation |
 {: .fields }
 
-**Part of** [Message](messages.md#message), [ExternalReply](messages.md#externalreply)
+**Part of** [Message](messages.md#message), [ExternalReply](messages.md#externalreply), [Background](service.md#background), [WebPage](service.md#webpage), [RichBlock](rich.md#richblock), [SponsoredMessage](feed.md#sponsoredmessage)
 
 ## Voice
 
@@ -139,7 +173,7 @@ A voice message.
 | `file_size`? | number | Size in bytes |
 {: .fields }
 
-**Part of** [Message](messages.md#message), [ExternalReply](messages.md#externalreply)
+**Part of** [Message](messages.md#message), [ExternalReply](messages.md#externalreply), [WebPage](service.md#webpage), [RichBlock](rich.md#richblock)
 
 ## VideoNote
 
@@ -155,7 +189,7 @@ A round video message.
 | `thumbnail`? | [PhotoSize](#photosize) | A small picture of it |
 {: .fields }
 
-**Part of** [Message](messages.md#message), [ExternalReply](messages.md#externalreply)
+**Part of** [Message](messages.md#message), [ExternalReply](messages.md#externalreply), [WebPage](service.md#webpage)
 
 ## Sticker
 
@@ -177,9 +211,9 @@ A sticker or a custom emoji.
 | `thumbnail`? | [PhotoSize](#photosize) | A small picture of it |
 {: .fields }
 
-**Answer of** [`getForumTopicIconStickers`](../bot-methods.md#everything-else) (a list), [`getCustomEmojiStickers`](../bot-methods.md#everything-else) (a list)
+**Answer of** [`getForumTopicIconStickers`](../bot-methods.md#everything-else) (a list), [`getCustomEmojiStickers`](../bot-methods.md#everything-else) (a list), [`getFavoriteStickers`](../user-methods.md#stickers) (a list), [`getRecentStickers`](../user-methods.md#stickers) (a list)
 
-**Part of** [Message](messages.md#message), [ExternalReply](messages.md#externalreply), [StickerSet](#stickerset)
+**Part of** [Message](messages.md#message), [ExternalReply](messages.md#externalreply), [StickerSet](#stickerset), [FoundStickers](#foundstickers), [WebPage](service.md#webpage), [BusinessIntro](business.md#businessintro), [Gift](money.md#gift), [GiftAttribute](money.md#giftattribute), [GiftCollection](money.md#giftcollection), [MessageEffect](feed.md#messageeffect)
 
 ```json
 {
@@ -228,9 +262,12 @@ A set of stickers of this account.
 | `title` | text | What it is called |
 | `sticker_type` | text | `regular`, `mask` or `custom_emoji` |
 | `sticker_count` | number | How many stickers it has |
+| `sticker_set_id`? | text | Its number, for `setStickerSetOrder`. Not from `getMyStickerSets` |
 {: .fields }
 
-**Answer of** [`getMyStickerSets`](../user-methods.md#your-account) (a list)
+**Answer of** [`getMyStickerSets`](../user-methods.md#stickers) (a list), [`searchStickerSets`](../user-methods.md#stickers) (a list), [`searchEmojiStickerSets`](../user-methods.md#stickers) (a list), [`getFeaturedStickerSets`](../user-methods.md#stickers) (a list)
+
+**Part of** [StickerSets](#stickersets)
 
 ```json
 {
@@ -238,6 +275,62 @@ A set of stickers of this account.
   "title": "Animals",
   "sticker_type": "regular",
   "sticker_count": 40
+}
+```
+
+## StickerSets
+
+The sticker sets this account has made.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `total_count` | number | How many there are altogether |
+| `sticker_sets` | list of [StickerSetInfo](#stickersetinfo) | This page |
+{: .fields }
+
+**Answer of** [`getOwnedStickerSets`](../user-methods.md#stickers)
+
+```json
+{
+  "total_count": 128,
+  "sticker_sets": [{"name": "Animals", "title": "Animals", "sticker_type": "regular", "sticker_count": 40}]
+}
+```
+
+## FoundStickers
+
+What a search for stickers has found.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `stickers` | list of [Sticker](#sticker) | This page |
+| `next_offset`? | number | Give this as `offset` to get the next page |
+{: .fields }
+
+**Answer of** [`searchStickers`](../user-methods.md#stickers)
+
+```json
+{
+  "stickers": [
+    {"file_id": "AgACAgIAAxkB…", "file_unique_id": "AQADuL0xG8", "type": "regular", "width": 1280, "height": 720, "is_animated": false, "is_video": false}
+  ]
+}
+```
+
+## StickerSetName
+
+A name for a sticker set that is still free.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | text | The name |
+{: .fields }
+
+**Answer of** [`getSuggestedStickerSetName`](../user-methods.md#stickers)
+
+```json
+{
+  "name": "animals_by_anna"
 }
 ```
 
@@ -249,17 +342,16 @@ A file that is ready for download. How to get it: [Files](../files.md)
 |---|---|---|
 | `file_id` | text | Sends or downloads the file |
 | `file_unique_id` | text | Always the same for the same file |
-| `file_path` | text | Goes behind `/file/user<token>/` in the address of the download |
+| `file_path`? | text | Goes behind `/file/user<token>/` in the address of the download, only from `getFile` |
 | `file_size`? | number | Size in bytes |
 {: .fields }
 
-**Answer of** [`getFile`](../bot-methods.md#sending-files-and-updates)
+**Answer of** [`uploadStickerFile`](../user-methods.md#stickers), [`getFile`](../bot-methods.md#sending-files-and-updates)
 
 ```json
 {
   "file_id": "AgACAgIAAxkB…",
   "file_unique_id": "AQADuL0xG8",
-  "file_path": "photos/file_7.jpg",
   "file_size": 84213
 }
 ```
@@ -278,7 +370,7 @@ A place on the map.
 | `proximity_alert_radius`? | number | Telegram says when somebody else is closer than this, in metres |
 {: .fields }
 
-**Part of** [Message](messages.md#message), [ExternalReply](messages.md#externalreply), [Venue](#venue), [ChatLocation](chats.md#chatlocation)
+**Part of** [Message](messages.md#message), [ExternalReply](messages.md#externalreply), [Venue](#venue), [ChatLocation](chats.md#chatlocation), [InlineQuery](bots.md#inlinequery), [ChosenInlineResult](bots.md#choseninlineresult), [BusinessLocation](business.md#businesslocation), [RichBlock](rich.md#richblock)
 
 ## Venue
 
@@ -410,7 +502,7 @@ One task of a list.
 | `completion_date`? | number | When it was done |
 {: .fields }
 
-**Part of** [Checklist](#checklist)
+**Part of** [Checklist](#checklist), [ChecklistTasksAdded](service.md#checklisttasksadded)
 
 ## PaidMediaInfo
 

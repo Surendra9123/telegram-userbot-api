@@ -3,10 +3,11 @@
 # Licensed under the MIT License, see the file LICENSE
 # SPDX-License-Identifier: MIT
 
-import asyncio, base64, collections, json, os, random, struct, time, zlib
+import asyncio, base64, collections, json, os, random, struct, subprocess, time, zlib
 from hashlib import sha1, sha256
 from pyrogram.crypto import aes
 import check_password, tl
+from proxies import Wire
 
 MTPROTO = """
 resPQ#05162463 nonce:int128 server_nonce:int128 pq:bytes server_public_key_fingerprints:Vector<long> = ResPQ;
@@ -27,6 +28,7 @@ msgs_ack#62d6b459 msg_ids:Vector<long> = MsgsAck;
 msgs_state_req#da69fb52 msg_ids:Vector<long> = MsgsStateReq;
 msgs_state_info#04deb57d req_msg_id:long info:bytes = MsgsStateInfo;
 msg_resend_req#7d861a08 msg_ids:Vector<long> = MsgResendReq;
+ping#7abe77ec ping_id:long = Pong;
 ping_delay_disconnect#f3427b8c ping_id:long disconnect_delay:int = Pong;
 get_future_salts#b921bd04 num:int = FutureSalts;
 """
@@ -73,22 +75,24 @@ class Session:
 
 
 class Person:
-    def __init__(self, number, phone="", dc=2, password=None, name=None, username=None):
-        self.id, self.phone, self.dc = number, phone, dc
+    def __init__(self, number, phone="", dc=2, password=None, name=None, username=None, token=None):
+        self.id, self.phone, self.dc, self.token = number, phone, dc, token
         self.lock = check_password.Lock(password) if password else None
         self.name, self.username = name or f"User{number}", username
         self.pts, self.log, self.next_id = 100, [], 1
-        self.rooms, self.more, self.shy = set(), {}, False
+        self.rooms, self.more, self.shy = set(), {"bot": True, "bot_info_version": 1} if token else {}, False
 
     def user(self, viewer=None, minimal=False):
-        out = {"_": "user", "id": self.id, "access_hash": self.id * 7 + (viewer.id if viewer else 0), "first_name": self.name, "phone": self.phone}
+        out = {"_": "user", "id": self.id, "access_hash": self.id * 7 + (viewer.id if viewer else 0), "first_name": self.name}
+        if self.phone:
+            out["phone"] = self.phone
         if self.username:
             out["username"] = self.username
         if viewer is self:
             out["self"] = True
         if minimal or self.shy and viewer is not self:
             out.update(min=True, access_hash=1)
-            out.pop("phone")
+            out.pop("phone", None)
         return {**out, **self.more}
 
 
@@ -162,18 +166,19 @@ class World:
         self.calls = collections.Counter()
         self.sent, self.seen, self.codes, self.asked = [], {}, {}, []
         self.tokens, self.log, self.unknown = {}, [], collections.Counter()
-        self.refuse, self.flood = {}, None
+        self.refuse, self.flood, self.ways = {}, None, set()
         self.ready, self.heard = {}, []
         self.rtt, self.push_delay = 0.002, 0.0
         self.lost_pushes = self.late_pushes = self.lost_answers = self.zipped = 0.0
-        self.slow_dialogs = 0
+        self.slow_dialogs, self.lost_most = 0, float("inf")
         self.salt, self.ahead, self.order = 77, 0, []
         self.slice, self.too_long, self.muted = 100, False, False
-        self.servers = []
+        self.servers, self.told_proxies, self.homes = [], set(), HOMES
         self.parts, self.files, self.tickets, self.photo_dc, self.trouble = {}, {}, {}, None, {}
         self.next_file, self.next_album = 5000, 900
+        self.places, self.config_for, self.twice, self.media_knows = [], 3600, 0.0, True
         from office import Office
-        self.office = Office(self)
+        self.office, self.counter = Office(self), None
 
     def time(self):
         return time.time() + self.ahead
@@ -183,6 +188,40 @@ class World:
         for dc, ip in [*HOMES.items(), *SIX.items()]:
             for port in PORTS:
                 self.servers.append(await loop.create_server(lambda dc=dc: Conn(self, dc), ip, port, backlog=512, reuse_address=True))
+        for place in self.places:
+            await self.open_place(place)
+
+    async def open_place(self, place):
+        bits = 128 if ":" in place["ip"] else 32
+        subprocess.run(["ip", "addr", "replace", f"{place['ip']}/{bits}", "dev", "lo"], check=True)
+        make = lambda: Conn(self, place["dc"], place)
+        self.servers.append(await asyncio.get_running_loop().create_server(make, place["ip"], place.get("port", 443), backlog=512, reuse_address=True))
+
+    def shut(self, *ips):
+        for server in [s for s in self.servers if s.sockets and s.sockets[0].getsockname()[0] in ips]:
+            self.servers.remove(server)
+            server.close()
+        for conn in [c for c in self.conns if c.here() in ips]:
+            conn.transport.abort()
+
+    def options(self):
+        flags = {"media": "media_only", "hidden": "tcpo_only", "fixed": "static", "cdn": "cdn"}
+        out = []
+        for place in self.places:
+            option = {"_": "dcOption", "id": place["dc"], "ip_address": place["ip"], "port": place.get("port", 443)}
+            option.update({there: True for here, there in flags.items() if place.get(here)})
+            if ":" in place["ip"]:
+                option["ipv6"] = True
+            if place.get("secret"):
+                option["secret"] = b64(place["secret"])
+            out.append(option)
+        return out
+
+    def config(self, dc):
+        now = int(self.time())
+        numbers = {field: 0 for field, kind, flag in SCHEMA.by_name["config"][2] if kind == "int" and not flag}
+        out = {"_": "config", **numbers, "date": now, "expires": now + self.config_for, "test_mode": False, "this_dc": dc, "dc_options": self.options(), "dc_txt_domain_name": "x", "me_url_prefix": "https://t.me/"}
+        return out
 
     async def stop(self):
         for server in self.servers:
@@ -203,9 +242,10 @@ class World:
         kind = peer["_"]
         if kind in ("inputPeerSelf", "inputUserSelf"):
             return viewer
-        if kind in ("inputPeerUser", "inputUser") and (p := self.people.get(peer["user_id"])) and peer["access_hash"] == p.user(viewer)["access_hash"]:
+        fits = lambda known: peer["access_hash"] == known["access_hash"] or viewer.token and not peer["access_hash"]
+        if kind in ("inputPeerUser", "inputUser") and (p := self.people.get(peer["user_id"])) and fits(p.user(viewer)):
             return p
-        if kind in ("inputPeerChannel", "inputChannel") and (r := self.rooms.get(peer["channel_id"])) and peer["access_hash"] == r.chat(viewer)["access_hash"]:
+        if kind in ("inputPeerChannel", "inputChannel") and (r := self.rooms.get(peer["channel_id"])) and fits(r.chat(viewer)):
             if r.private:
                 raise Refusal(400, "CHANNEL_PRIVATE")
             return r
@@ -298,9 +338,11 @@ class World:
                 continue
             if many and item["media"]["_"].startswith("inputMediaUploaded"):
                 raise Refusal(400, "MEDIA_INVALID")
-            more = {"media": self.media(person, item["media"])}
+            more = {"media": self.counter and self.counter.media(person, item["media"]) or self.media(person, item["media"])}
+            if self.counter:
+                more.update(self.counter.extra(person, to, q))
             if "entities" in item:
-                more["entities"] = item["entities"]
+                more["entities"] = self.marks(person, item["entities"])
             if q.get("invert_media"):
                 more["invert_media"] = True
             if many:
@@ -350,7 +392,17 @@ class World:
         latest = {u["message"]["id"]: u["message"] for u in place.log if "message" in u and u["message"]["id"] in wanted and (id(place), u["message"]["id"]) not in self.office.gone}
         return {"_": "messages.messages", "messages": [latest.get(i["id"], {"_": "messageEmpty", "id": i["id"]}) for i in q["id"]], "topics": [], "chats": [r.chat(person) for r in self.rooms.values()], "users": [p.user(person) for p in self.people.values()]}
 
+    def marks(self, person, entities):
+        mine = lambda e: {"_": "messageEntityMentionName", "offset": e["offset"], "length": e["length"], "user_id": self.find(e["user_id"], person).id}
+        return [mine(e) if e["_"] == "inputMessageEntityMentionName" else e for e in entities]
+
+    def named(self, updates):
+        marks = [e for u in updates for e in (u.get("message") or {}).get("entities", ()) if isinstance(u.get("message"), dict)]
+        return [self.people[e["user_id"]] for e in marks if e.get("user_id") in self.people]
+
     def wrap(self, person, updates, users=(), chats=()):
+        updates = list(updates)
+        users = list(dict.fromkeys([*users, *self.named(updates)]))
         return {"_": "updates", "updates": list(updates), "users": [u.user(person) for u in users], "chats": [c.chat(person) for c in chats], "date": int(self.time()), "seq": 0}
 
     def all_of(self, person):
@@ -455,6 +507,8 @@ class World:
             if times > 0:
                 rule[2] -= 1
                 raise Refusal(code, text)
+        if name == "help.getConfig":
+            return self.config(key.dc)
         if name == "help.getNearestDc":
             return {"_": "nearestDc", "country": "XX", "this_dc": key.dc, "nearest_dc": key.dc}
         if name == "auth.sendCode":
@@ -480,6 +534,13 @@ class World:
             if person.lock:
                 key.half = person
                 raise Refusal(401, "SESSION_PASSWORD_NEEDED")
+            return self.logged_in(key, person)
+        if name == "auth.importBotAuthorization":
+            person = next((p for p in self.people.values() if p.token and p.token == q["bot_auth_token"]), None)
+            if person is None:
+                raise Refusal(400, "ACCESS_TOKEN_INVALID")
+            if person.dc != key.dc:
+                raise Refusal(303, f"USER_MIGRATE_{person.dc}")
             return self.logged_in(key, person)
         if name == "auth.exportLoginToken":
             token = getattr(key, "token", None)
@@ -546,11 +607,15 @@ class World:
             return self.media(person, q["media"])
         if name in ("messages.getMessages", "channels.getMessages"):
             return self.messages(person, q)
-        if not session.quiet:
+        if not session.quiet and (not self.counter or name.startswith("updates.")):
             session.listening = True
         if name == "auth.logOut":
             key.person = None
             return {"_": "auth.loggedOut"}
+        if self.counter:
+            done = self.counter.answer(session, person, q)
+            if done is not None:
+                return done
         if name == "users.getUsers":
             return [self.find(u, person).user(person) for u in q["id"]]
         if name == "contacts.resolveUsername":
@@ -562,7 +627,7 @@ class World:
                     return {"_": "contacts.resolvedPeer", "peer": peer, "users": [] if is_room else [thing.user(person)], "chats": [thing.chat(person)] if is_room else []}
             raise Refusal(400, "USERNAME_NOT_OCCUPIED")
         if name == "updates.getState":
-            return {"_": "updates.state", "pts": person.pts, "qts": 0, "date": now, "seq": 0, "unread_count": 0}
+            return {"_": "updates.state", "pts": person.pts, "qts": self.counter.qts.get(person.id, 0) if self.counter else 0, "date": now, "seq": 0, "unread_count": 0}
         if name == "updates.getDifference":
             return self.difference(person, q, now)
         if name == "updates.getChannelDifference":
@@ -625,7 +690,7 @@ class World:
         new, others = self.split(part)
         text = str(new)
         people = [p.user(person) for p in self.people.values() if not getattr(self, "only_named", False) or f"'user_id': {p.id}" in text]
-        state = {"_": "updates.state", "pts": part[-1]["pts"] if part else max(person.pts, q["pts"]), "qts": 0, "date": now, "seq": 0, "unread_count": 0}
+        state = {"_": "updates.state", "pts": part[-1]["pts"] if part else max(person.pts, q["pts"]), "qts": q["qts"], "date": now, "seq": 0, "unread_count": 0}
         last = len(part) == len(missed)
         body = {"new_messages": new, "new_encrypted_messages": [], "other_updates": others + (behind if last else []), "chats": [g.chat() for g in self.groups.values()] + [r.chat(person) for r in self.rooms.values()], "users": people}
         return {"_": "updates.difference", "state": state, **body} if last else {"_": "updates.differenceSlice", "intermediate_state": state, **body}
@@ -661,7 +726,9 @@ class World:
             self.calls["twice"] += 1
             return again
         self.sent.append((to, q))
-        more = {k: q[k] for k in ("entities",) if k in q}
+        more = {"entities": self.marks(person, q["entities"])} if "entities" in q else {}
+        if self.counter:
+            more.update(self.counter.extra(person, to, q))
         named = {"_": "updateMessageID", "random_id": q["random_id"]}
         if isinstance(to, Room):
             number, update = self.post(to, person, q["message"], but=session, **more)
@@ -675,7 +742,10 @@ class World:
             for owner, m, update in pair:
                 self.push(owner, self.wrap(owner, [update], [person, to]), session)
             _, m, update = pair[0]
-            out = {"_": "updateShortSentMessage", "out": True, "id": m["id"], "pts": update["pts"], "pts_count": 1, "date": m["date"], **more}
+            if set(more) <= {"entities"}:
+                out = {"_": "updateShortSentMessage", "out": True, "id": m["id"], "pts": update["pts"], "pts_count": 1, "date": m["date"], **more}
+            else:
+                out = self.wrap(person, [dict(named, id=m["id"]), update], [person, to])
         self.seen[(person.id, q["random_id"])] = out
         return out
 
@@ -692,8 +762,10 @@ def new_keys(server, new):
 
 
 class Conn(asyncio.Protocol):
-    def __init__(self, world, dc):
-        self.world, self.dc, self.buf, self.begun, self.session = world, dc, b"", False, None
+    def __init__(self, world, dc, place=None):
+        self.world, self.dc, self.place, self.session = world, dc, place or {}, None
+        self.wire = Wire(self.place.get("secret"))
+        self.late = b""
         self.nonces, self.due = {}, 0.0
 
     def connection_made(self, transport):
@@ -707,43 +779,56 @@ class Conn(asyncio.Protocol):
             self.session.conn = None
 
     def data_received(self, data):
-        self.buf += data
+        self.late += data
         if self.world.muted:
             return
-        if not self.begun:
-            assert self.buf[:1] == b"\xef", "abridged transport expected"
-            self.begun, self.buf = True, self.buf[1:]
-        while self.buf:
-            n, at = self.buf[0], 1
-            if n == 127:
-                if len(self.buf) < 4:
-                    return
-                n, at = int.from_bytes(self.buf[1:4], "little"), 4
-            if len(self.buf) < at + n * 4:
-                return
-            packet, self.buf = self.buf[at:at + n * 4], self.buf[at + n * 4:]
+        data, self.late = self.late, b""
+        begun = self.wire.kind
+        try:
+            packets = self.wire.feed(data)
+        except AssertionError as e:
+            self.world.log.append(f"transport: {e}")
+            return self.transport.abort()
+        if not begun and self.wire.kind:
+            self.world.calls["transport " + self.wire.name()] += 1
+            hidden, media = self.wire.hidden, bool(self.place.get("media"))
+            if hidden and abs(hidden.dc) != self.dc or hidden and (hidden.dc < 0) != media:
+                self.world.log.append(f"data center {hidden.dc} was named at {self.here()}")
+            if self.place.get("hidden") and not hidden:
+                self.world.log.append(f"{self.here()} wants a hidden transport")
+        for packet in packets:
             self.packet(packet)
+
+    def here(self):
+        return self.transport.get_extra_info("sockname")[0]
 
     def six(self):
         return ":" in self.transport.get_extra_info("sockname")[0]
 
+    def exit(self):
+        there = self.transport.get_extra_info("peername")[0]
+        home = SIX if self.six() else HOMES
+        return home.get(self.dc, there) if there == self.here() else there
+
     def two_networks(self, key):
         self.used_at = time.monotonic()
+        self.world.ways.add((self.dc, self.exit()))
         key.conns = {c for c in getattr(key, "conns", ()) if not c.transport.is_closing() and self.used_at - c.used_at < 35} | {self}
-        if len({c.six() for c in key.conns}) > 1 and not getattr(key, "cancelled", False):
+        if len({c.exit() for c in key.conns}) > 1 and not getattr(key, "cancelled", False):
             key.cancelled = True
-            self.world.log.append("a login was used over IPv4 and IPv6 at the same time")
+            self.world.log.append("a login was used over two ways at the same time")
 
     def write(self, packet):
         if not self.transport.is_closing() and not self.world.muted:
-            n = len(packet) // 4
-            self.transport.write((bytes((n,)) if n < 127 else b"\x7f" + n.to_bytes(3, "little")) + packet)
+            self.transport.write(self.wire.wrap(packet))
 
     def packet(self, packet):
         if packet[:8] == bytes(8):
             return self.handshake(SCHEMA.read(packet[20:]))
         key = self.world.keys.get(packet[:8])
-        if key is None or key.dead or key.dc != self.dc:
+        if self.place.get("media"):
+            self.world.calls["media"] += 1
+        if key is None or key.dead or key.dc != self.dc or self.place.get("media") and not self.world.media_knows:
             self.world.calls["-404"] += 1
             return self.write(struct.pack("<i", -404))
         self.two_networks(key)
@@ -792,7 +877,7 @@ class Conn(asyncio.Protocol):
         for number, inner_seq, inner in self.parts(msg_id, seq, body):
             kind = struct.unpack_from("<I", inner)[0]
             name = SCHEMA.by_id[kind][0]
-            free = name in ("ping_delay_disconnect", "msgs_ack", "get_future_salts", "msgs_state_req", "msg_resend_req")
+            free = name in ("ping", "ping_delay_disconnect", "msgs_ack", "get_future_salts", "msgs_state_req", "msg_resend_req")
             if number & 3 or number > msg_id:
                 return 18
             if number in session.got:
@@ -839,7 +924,7 @@ class Conn(asyncio.Protocol):
         world = self.world
         value = SCHEMA.read(body)
         name = value["_"]
-        if name == "ping_delay_disconnect":
+        if name in ("ping", "ping_delay_disconnect"):
             return self.later({"_": "pong", "msg_id": msg_id, "ping_id": value["ping_id"]}, content=False)
         if name in ("msgs_ack", "msg_resend_req"):
             return
@@ -859,6 +944,9 @@ class Conn(asyncio.Protocol):
         quiet = False
         while name in ("invokeWithLayer", "initConnection", "invokeAfterMsg", "invokeWithoutUpdates"):
             quiet = quiet or name == "invokeWithoutUpdates"
+            if name == "initConnection":
+                proxy = value.get("proxy", {})
+                world.told_proxies.add((proxy.get("address"), proxy.get("port")))
             value = value["query"]
             name = value["_"]
         if greeted:
@@ -883,7 +971,8 @@ class Conn(asyncio.Protocol):
             data = struct.pack("<I", GZIP) + tl.text(packer.compress(data) + packer.flush())
         whole = struct.pack("<Iq", RESULT, msg_id) + data
         session.answers[msg_id] = whole
-        if world.rng.random() < world.lost_answers:
+        if world.lost_most > 0 and world.rng.random() < world.lost_answers:
+            world.lost_most -= 1
             world.calls["lost answer"] += 1
             return
         self.later(whole)
@@ -897,7 +986,7 @@ class Conn(asyncio.Protocol):
             self.due = max(self.due, at)
             loop.call_at(self.due, self.send, body, content)
 
-    def send(self, body, content):
+    def send(self, body, content, again=False):
         session = self.session
         if self.transport.is_closing() or session is None:
             return
@@ -913,4 +1002,12 @@ class Conn(asyncio.Protocol):
         plain += os.urandom(-(len(plain) + 12) % 16 + 12)
         key = session.key.whole
         msg_key = sha256(key[96:128] + plain).digest()[8:24]
-        self.write(session.key.id + msg_key + aes.ige256_encrypt(plain, *ige_keys(key, msg_key, False)))
+        packet = session.key.id + msg_key + aes.ige256_encrypt(plain, *ige_keys(key, msg_key, False))
+        self.write(packet)
+        if content and not again and self.world.rng.random() < self.world.twice:
+            self.world.calls["twice"] += 1
+            if self.world.rng.random() < 0.5:
+                self.write(packet)
+            else:
+                inner = struct.pack("<qii", number | (1 if answer else 3), seq, len(data)) + data
+                asyncio.get_running_loop().call_later(0.05, self.send, struct.pack("<Ii", CONTAINER, 1) + inner, 0, True)
