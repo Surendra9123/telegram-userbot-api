@@ -147,7 +147,7 @@ Inside `async def` never forget the `await`. In a plain `def` there is no `await
 
 ## All methods
 
-Every method of this API is there, written with underscores: [getChatHistory](user-methods.md) is `app.get_chat_history(…)`, [sendPoll](bot-methods.md) is `app.send_poll(…)`. Your editor shows them with all parameters. [Any other method of Telegram](raw.md) works with `invoke`:
+Every method of this API is there, written with underscores: [getChatHistory](user-methods.md) is `app.get_chat_history(…)`, [sendPoll](bot-methods.md) is `app.send_poll(…)`. Your editor shows them with all parameters. What comes back is explained under [Types](types.md), with the same names: `message.chat.title`. [Any other method of Telegram](raw.md) works with `invoke`:
 
 ```python
 app.invoke("messages.getHistory", peer="@telegram", limit=3)

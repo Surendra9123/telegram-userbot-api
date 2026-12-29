@@ -58,7 +58,7 @@ app.onUserStatus(filters.user("@friend"), (update) => console.log(update.user.fu
 | `on_raw_update` | `onRawUpdate` | everything exactly as Telegram sends it |
 | `on_update("name")` | `onUpdate("name")` | any kind by its [name](updates.md), several as a list |
 
-All fields are listed under [Updates](updates.md#what-is-in-them). They also have methods that fit: `update.approve()` for a join request, `call.decline()`, `album.forward("me")`, `story.react("👍")`, `login.terminate()`.
+What is in them is listed under [Types](types/updates.md), all fields of a message [here](types/messages.md#message). They also have methods that fit: `update.approve()` for a join request, `call.decline()`, `album.forward("me")`, `story.react("👍")`, `login.terminate()`.
 
 ## Filters
 

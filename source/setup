@@ -120,6 +120,7 @@ run_tests() {
     ./userbot_api pack < packed.json
     ./userbot_api crypt
     "$py" "$source/../packages/build.py" check
+    "$py" "$source/../packages/docs.py" check
     mapfile -t names < <("$py" run.py names)
   fi
   say "running ${#names[@]} tests, ${PARALLEL:-3} at a time, in a closed network with a fake Telegram"
@@ -143,7 +144,7 @@ packages() {
 }
 
 measured() {
-  (cd "$source/../packages/python/telegram_userbot_api" && sha256sum client.py engine.py events.py filters.py objects.py; cd "$source" && sha256sum ../packages/build.py ../packages/methods.txt; find src schema bench/run.py bench/clients.py tests/telegram.py Cargo.toml Cargo.lock setup -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+  (cd "$source/../packages/python/telegram_userbot_api" && sha256sum client.py engine.py events.py filters.py objects.py; cd "$source" && sha256sum ../packages/build.py ../packages/methods.txt ../packages/types.txt; find src schema bench/run.py bench/clients.py tests/telegram.py Cargo.toml Cargo.lock setup -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
 }
 
 speed() {

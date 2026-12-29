@@ -17,7 +17,7 @@ GET or POST; parameters as query, form, multipart or JSON. The answers look like
 {"ok":false,"error_code":429,"description":"Too Many Requests: retry after 17","parameters":{"retry_after":17}}
 ```
 
-Without HTTP the same requests go [directly to the program](pipe.md). All methods are under [Methods](methods.md), programs in nine languages under [Examples](examples.md).
+What `result` is depends on the method: [Types](types.md) explains every field. Without HTTP the same requests go [directly to the program](pipe.md). All methods are under [Methods](methods.md), programs in nine languages under [Examples](examples.md).
 
 ## Parameters
 

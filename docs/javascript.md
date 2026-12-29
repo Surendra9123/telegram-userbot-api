@@ -119,7 +119,7 @@ They fetch page by page. Without `limit` they go on to the end.
 
 ## All methods
 
-Every method of this API is there with its own name: [getChatHistory](user-methods.md) is `app.getChatHistory(…)`, [sendPoll](bot-methods.md) is `app.sendPoll(…)`. Your editor shows them with all parameters. [Any other method of Telegram](raw.md) works with `invoke`:
+Every method of this API is there with its own name: [getChatHistory](user-methods.md) is `app.getChatHistory(…)`, [sendPoll](bot-methods.md) is `app.sendPoll(…)`. Your editor shows them with all parameters. What comes back is explained under [Types](types.md), with the same names: `message.chat.title`. [Any other method of Telegram](raw.md) works with `invoke`:
 
 ```js
 await app.invoke("messages.getHistory", { peer: "@telegram", limit: 3 });

@@ -22,7 +22,7 @@ PLACES = {
 IN_PYTHON = {"chat": "Who", "chats": "Union[Who, Sequence[Who]]", "file": "InputFile", "str": "str", "int": "int", "float": "float", "bool": "bool", "ints": "Union[int, Sequence[int]]", "list": "Sequence[Any]", "any": "Any", "object": "Dict[str, Any]"}
 IN_SCRIPT = {"chat": "Who", "chats": "Who | Who[]", "file": "InputFile", "str": "string", "int": "number", "float": "number", "bool": "boolean", "ints": "number | number[]", "list": "any[]", "any": "any", "object": "Record<string, any>"}
 ANSWER_ONLY = ("get", "translate")
-SIMPLE = {"str": "string", "int": "number", "float": "number", "bool": "boolean", "Object": "TelegramObject"}
+SIMPLE = {"str": "string", "int": "number", "float": "number", "bool": "boolean", "Any": "any", "Object": "TelegramObject"}
 
 
 def version():
@@ -30,14 +30,42 @@ def version():
         return re.search(r'^version = "(.+)"', file.read(), re.M)[1]
 
 
+def server():
+    with open(os.path.join(HERE, "methods.txt"), encoding="utf-8") as file:
+        return dict(re.findall(r"^(\w+) > (\S+)$", file.read().split("\n[server]\n")[1].split("\n\n")[0], re.M))
+
+
+def pages():
+    with open(os.path.join(HERE, "types.txt"), encoding="utf-8") as file:
+        text = file.read()
+    out = []
+    for start, body in re.findall(r"^\[(\w+ [^\]\n]+)\]\n(.*?)(?=^\[\w+ [^\]\n]+\]\n|\Z)", text, re.S | re.M):
+        about, *blocks = body.strip().split("\n\n")
+        page = {"file": start.split()[0], "title": start.split(" ", 1)[1], "about": about, "types": []}
+        for block in blocks:
+            first, *lines = block.split("\n")
+            name, meaning = first.split(": ", 1)
+            parts = [["", []]]
+            for line in lines:
+                if line.startswith("-- "):
+                    parts.append([line[3:], []])
+                    continue
+                field, _, words = line.partition(" ")
+                field, kind = field.split(":")
+                parts[-1][1].append((field, kind.rstrip("?"), kind.endswith("?"), words))
+            page["types"].append({"name": name, "about": meaning, "parts": parts})
+        out.append(page)
+    return out
+
+
 def read():
-    with open(os.path.join(HERE, "methods.txt")) as file:
+    with open(os.path.join(HERE, "methods.txt"), encoding="utf-8") as file:
         text = file.read()
     parts = {name: body.strip().split("\n") for name, body in re.findall(r"\[(\w+)\]\n(.*?)(?=\n\[\w+\]\n|\Z)", text, re.S)}
     pairs = lambda name: [line.split(": ", 1) for line in parts[name]]
     kinds = {name: kind for kind, names in pairs("parameters") for name in names.split()}
     groups = {name: words.split() for name, words in pairs("groups")}
-    objects = {name: [(field.split(":")[0], field.split(":")[1].rstrip("?"), field.endswith("?")) for field in fields.split()] for name, fields in pairs("objects")}
+    objects = {one["name"]: [field[:3] for _, fields in one["parts"] for field in fields] for page in pages() for one in page["types"]}
     methods = {}
     for line in parts["methods"]:
         left, gives = line.split(" > ")
@@ -90,7 +118,7 @@ def wrapped(start, words, end):
 def python_type(kind):
     if kind.endswith("[]"):
         return f"Many[{python_type(kind[:-2])}]"
-    return kind if kind in ("str", "int", "float", "bool") else f'"{kind}"' if kind != "Object" else "Object"
+    return kind if kind in ("str", "int", "float", "bool", "Any", "Object") else f'"{kind}"'
 
 
 def python_result(kind):

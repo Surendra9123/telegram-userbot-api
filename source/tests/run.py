@@ -6,6 +6,7 @@
 import asyncio, collections, json, os, shutil, signal, sqlite3, struct, subprocess, sys, time
 import base64
 import httpx
+import shapes
 import telegram
 from telegram import Group, Person, Room, World, BASE
 
@@ -113,6 +114,8 @@ class Program:
         strict(path.split("/")[-1], answer)
         if good and not answer["ok"]:
             raise Wrong(f"{path} {str(more)[:200]}: {answer}")
+        if answer["ok"] and path.startswith(("/user", "/bot")) and "/raw/" not in path:
+            shapes.answer(path.split("/")[-1], answer["result"])
         return answer["result"] if good else answer
 
     async def login(self, person):
@@ -2576,7 +2579,7 @@ async def example(world, me, a, b, name, command):
     pongs = lambda: [(to, q) for to, q in world.sent if q.get("message") == "pong"]
     hellos, answers = len(saved()), len(pongs())
     out = open(os.path.join(HERE, "out", "example.log"), "w+")
-    process = subprocess.Popen(command, cwd=EXAMPLES, stdout=out, stderr=out, env={**os.environ, "TOKEN": me.token, "PYTHONUNBUFFERED": "1", "CARGO_HOME": os.environ.get("EXAMPLES_CARGO_HOME", "")}, start_new_session=True)
+    process = subprocess.Popen(command, cwd=EXAMPLES, stdout=out, stderr=out, env={**os.environ, "TOKEN": me.token, "PYTHONUNBUFFERED": "1", "CARGO_HOME": os.environ.get("EXAMPLES_CARGO_HOME", "")}, start_new_session=True, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
     said = lambda: open(out.name).read()
 
     async def until(true, what):
@@ -3389,11 +3392,12 @@ async def running_chats():
     await tried(world, me, "addChecklistTasks", {"chat_id": 1002, "message_id": 4, "tasks": ["one", {"id": 7, "text": "<b>two</b>", "parse_mode": "HTML"}]}, {"messages.appendTodoList": nothing}, {"msg_id": 4}, True)
     same([(t["id"], t["title"]["text"], len(t["title"]["entities"])) for t in world.heard[-1]["list"]], [(1, "one", 0), (7, "two", 1)])
     await tried(world, me, "markChecklistTasks", {"chat_id": 1002, "message_id": 4, "done_task_ids": [1], "open_task_ids": 7}, {"messages.toggleTodoCompleted": nothing}, {"completed": [1], "incompleted": [7]}, True)
-    asking = there("messages.chatInviteImporters", count=2, importers=[{"_": "chatInviteImporter", "user_id": 1002, "date": 5, "requested": True, "about": "me!"}, {"_": "chatInviteImporter", "user_id": 1003, "date": 6, "approved_by": 1001}])
-    asking.pop("chats")
+    asking = there("messages.chatInviteImporters", count=2, importers=[{"_": "chatInviteImporter", "user_id": 1002, "date": 5, "requested": True, "about": "me!"}, {"_": "chatInviteImporter", "user_id": 1003, "date": 6, "requested": True}])
+    joined = there("messages.chatInviteImporters", count=2, importers=[{"_": "chatInviteImporter", "user_id": 1002, "date": 5}, {"_": "chatInviteImporter", "user_id": 1003, "date": 6, "approved_by": 1001}])
+    asking.pop("chats"), joined.pop("chats")
     found = await tried(world, me, "getChatJoinRequests", {"chat_id": TEAM, "query": "b"}, {"messages.getChatInviteImporters": asking}, {"requested": True, "q": "b", "link": None}, {"total_count": 2})
     same([r["user"]["id"] for r in found["requests"]], [1002, 1003])
-    found = await tried(world, me, "getChatInviteLinkMembers", {"chat_id": TEAM, "invite_link": "https://t.me/+abc"}, {"messages.getChatInviteImporters": asking}, {"requested": None, "link": "https://t.me/+abc"}, {"total_count": 2})
+    found = await tried(world, me, "getChatInviteLinkMembers", {"chat_id": TEAM, "invite_link": "https://t.me/+abc"}, {"messages.getChatInviteImporters": joined}, {"requested": None, "link": "https://t.me/+abc"}, {"total_count": 2})
     has(found["members"][1], {"user": {"id": 1003}, "approved_by": {"id": 1001}})
     for method, params, name, asked in [
         ("approveAllChatJoinRequests", {}, "messages.hideAllChatJoinRequests", {"approved": True, "link": None}),
@@ -3650,6 +3654,7 @@ class Piped:
             line = json.loads(line)
             if "update" in line:
                 self.updates.append((line["account"], line["update"]))
+                shapes.update(line["update"])
                 self.told.append(line.get("for"))
             elif isinstance(line.get("id"), int) and line["id"] in self.answers:
                 self.answers.pop(line["id"]).set_result(line)
@@ -3666,6 +3671,8 @@ class Piped:
         answer = await asyncio.wait_for(answer, 60)
         if good and not answer["ok"]:
             raise Wrong(f"{method} {params}: {answer}")
+        if answer["ok"]:
+            shapes.answer(method, answer["result"])
         return answer["result"] if good else answer
 
     async def login(self, world, person):
@@ -4605,6 +4612,8 @@ async def run(name):
         if "panicked" in text:
             raise Wrong(text[text.index("thread"):][:600])
         await program.stop()
+        if shapes.problems():
+            raise Wrong(shapes.problems())
         print(f"GOOD {name} ({time.time() - began:.1f}s)")
         return True
     except Exception as e:

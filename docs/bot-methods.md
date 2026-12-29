@@ -7,37 +7,59 @@ nav_order: 1
 
 # Methods of the Bot API
 
+The column "Answer" leads to the [type](types.md) that comes back, with all its fields and an example.
+
 ## Sending, files and updates
 
-| Method | Notes |
-|---|---|
-| `getMe` | the account |
-| `sendMessage` | `chat_id` (number, `@username`, `t.me/…` link or `me`), `text`, `parse_mode` (HTML, MarkdownV2, Markdown), `entities`, `link_preview_options`, `disable_notification`, `protect_content`, `message_thread_id`, `reply_parameters`, `message_effect_id`, `schedule_date` |
-| `sendPhoto`, `sendVideo`, `sendDocument`, `sendAudio`, `sendVoice`, `sendAnimation`, `sendVideoNote`, `sendSticker` | the file under `photo`, `video`, …; `caption`, `parse_mode`, `caption_entities`, `show_caption_above_media`, `has_spoiler`, `thumbnail`, `duration`, `width`, `height`, `length`, `title`, `performer`, `supports_streaming`, `cover`, `start_timestamp`, `emoji`, `disable_content_type_detection`, and everything `sendMessage` knows about replies, topics, silence and `schedule_date` |
-| `sendMediaGroup` | `media` with 1 to 10 parts of type `photo`, `video`, `audio` or `document` |
-| `getFile` | `file_id`; the answer has `file_path` |
-| `getUpdates` | `offset`, `limit`, `timeout` (up to 50), `allowed_updates`: the [kinds](updates.md) you want |
-| `setWebhook` | `url`, `secret_token`, `max_connections` (40 if left out), `allowed_updates`, `drop_pending_updates`, `ip_address`, `certificate` |
-| `deleteWebhook`, `getWebhookInfo` | as in the Bot API |
-| `logOut` | ends the login at Telegram and deletes the account here |
-| `getLimits` | the [limits](settings.md) of this account and their use |
+| Method | Notes | Answer |
+|---|---|---|
+| `getMe` | the account | [User](types/chats.md#user) |
+| `sendMessage` | `chat_id` (number, `@username`, `t.me/…` link or `me`), `text`, `parse_mode` (HTML, MarkdownV2, Markdown), `entities`, `link_preview_options`, `disable_notification`, `protect_content`, `message_thread_id`, `reply_parameters`, `message_effect_id`, `schedule_date` | [Message](types/messages.md#message) |
+| `sendPhoto`, `sendVideo`, `sendDocument`, `sendAudio`, `sendVoice`, `sendAnimation`, `sendVideoNote`, `sendSticker` | the file under `photo`, `video`, …; `caption`, `parse_mode`, `caption_entities`, `show_caption_above_media`, `has_spoiler`, `thumbnail`, `duration`, `width`, `height`, `length`, `title`, `performer`, `supports_streaming`, `cover`, `start_timestamp`, `emoji`, `disable_content_type_detection`, and everything `sendMessage` knows about replies, topics, silence and `schedule_date` | [Message](types/messages.md#message) |
+| `sendMediaGroup` | `media` with 1 to 10 parts of type `photo`, `video`, `audio` or `document` | list of [Message](types/messages.md#message) |
+| `getFile` | `file_id` | [File](types/media.md#file). Its `file_path` leads to the [download](files.md) |
+| `getUpdates` | `offset`, `limit`, `timeout` (up to 50), `allowed_updates`: the [kinds](updates.md) you want | list of [Update](types/updates.md#update) |
+| `setWebhook` | `url`, `secret_token`, `max_connections` (40 if left out), `allowed_updates`, `drop_pending_updates`, `ip_address`, `certificate` | `true` |
+| `deleteWebhook` | `drop_pending_updates` | `true` |
+| `getWebhookInfo` | | [WebhookInfo](types/updates.md#webhookinfo) |
+| `logOut` | ends the login at Telegram and deletes the account here | `true` |
+| `getLimits` | the [limits](settings.md) of this account and their use | [Limits](types/account.md#limits) |
 
 ## Everything else
 
 These work as in the Bot API, with the same parameters:
 
-| About | Methods |
-|---|---|
-| other messages | `sendLocation` (also live), `sendVenue`, `sendContact`, `sendDice`, `sendPoll`, `sendChecklist`, `sendPaidMedia`, `sendChatAction` |
-| changing messages | `editMessageText`, `editMessageCaption`, `editMessageMedia`, `editMessageLiveLocation`, `stopMessageLiveLocation`, `editMessageChecklist`, `stopPoll`, `deleteMessage`, `deleteMessages` |
-| passing on | `forwardMessage`, `forwardMessages`, `copyMessage`, `copyMessages` |
-| pins and reactions | `pinChatMessage`, `unpinChatMessage`, `unpinAllChatMessages`, `setMessageReaction`, `deleteMessageReaction`, `deleteAllMessageReactions` |
-| chats | `getChat`, `leaveChat`, `setChatTitle`, `setChatDescription`, `setChatPhoto`, `deleteChatPhoto`, `setChatStickerSet`, `deleteChatStickerSet`, `getUserChatBoosts` |
-| members | `getChatMember`, `getChatMemberCount`, `getChatAdministrators`, `banChatMember`, `unbanChatMember`, `restrictChatMember`, `promoteChatMember`, `setChatAdministratorCustomTitle`, `setChatMemberTag`, `setChatPermissions`, `banChatSenderChat`, `unbanChatSenderChat` |
-| invite links | `exportChatInviteLink`, `createChatInviteLink`, `editChatInviteLink`, `createChatSubscriptionInviteLink`, `editChatSubscriptionInviteLink`, `revokeChatInviteLink`, `approveChatJoinRequest`, `declineChatJoinRequest` |
-| topics | `createForumTopic`, `editForumTopic`, `closeForumTopic`, `reopenForumTopic`, `deleteForumTopic`, `unpinAllForumTopicMessages`, the same for the general topic, `getForumTopicIconStickers` |
-| stickers and photos | `getStickerSet`, `getCustomEmojiStickers`, `getUserProfilePhotos` |
-| the own profile | `getMyName`, `setMyName`, `getMyDescription`, `setMyDescription`, `getMyShortDescription`, `setMyShortDescription` (a user has only one description, the bio), `setMyProfilePhoto`, `removeMyProfilePhoto` |
+| About | Methods | Answer |
+|---|---|---|
+| other messages | `sendLocation` (also live), `sendVenue`, `sendContact`, `sendDice`, `sendPoll`, `sendChecklist`, `sendPaidMedia` | [Message](types/messages.md#message) |
+| "is typing" | `sendChatAction` | `true` |
+| changing messages | `editMessageText`, `editMessageCaption`, `editMessageMedia`, `editMessageLiveLocation`, `stopMessageLiveLocation`, `editMessageChecklist` | [Message](types/messages.md#message), as it is now |
+| closing a poll | `stopPoll` | [Poll](types/media.md#poll) with the result |
+| deleting | `deleteMessage`, `deleteMessages` | `true` |
+| passing on | `forwardMessage` | [Message](types/messages.md#message) |
+| | `copyMessage` | [MessageId](types/messages.md#messageid) |
+| | `forwardMessages`, `copyMessages` | list of [MessageId](types/messages.md#messageid) |
+| pins and reactions | `pinChatMessage`, `unpinChatMessage`, `unpinAllChatMessages`, `setMessageReaction`, `deleteMessageReaction`, `deleteAllMessageReactions` | `true` |
+| chats | `getChat` | [Chat](types/chats.md#chat) with everything there is |
+| | `leaveChat`, `setChatTitle`, `setChatDescription`, `setChatPhoto`, `deleteChatPhoto`, `setChatStickerSet`, `deleteChatStickerSet` | `true` |
+| boosts | `getUserChatBoosts` | [UserChatBoosts](types/members.md#userchatboosts) |
+| members | `getChatMember` | [ChatMember](types/members.md#chatmember) |
+| | `getChatAdministrators` | list of [ChatMember](types/members.md#chatmember) |
+| | `getChatMemberCount` | a number |
+| | `banChatMember`, `unbanChatMember`, `restrictChatMember`, `promoteChatMember`, `setChatAdministratorCustomTitle`, `setChatMemberTag`, `setChatPermissions`, `banChatSenderChat`, `unbanChatSenderChat` | `true` |
+| invite links | `createChatInviteLink`, `editChatInviteLink`, `createChatSubscriptionInviteLink`, `editChatSubscriptionInviteLink`, `revokeChatInviteLink` | [ChatInviteLink](types/members.md#chatinvitelink) |
+| | `exportChatInviteLink` | text: the link |
+| | `approveChatJoinRequest`, `declineChatJoinRequest` | `true` |
+| topics | `createForumTopic` | [ForumTopic](types/members.md#forumtopic) |
+| | `editForumTopic`, `closeForumTopic`, `reopenForumTopic`, `deleteForumTopic`, `unpinAllForumTopicMessages` | `true` |
+| the topic "General" | `editGeneralForumTopic`, `closeGeneralForumTopic`, `reopenGeneralForumTopic`, `hideGeneralForumTopic`, `unhideGeneralForumTopic`, `unpinAllGeneralForumTopicMessages` | `true` |
+| stickers | `getStickerSet` | [StickerSet](types/media.md#stickerset) |
+| | `getCustomEmojiStickers`, `getForumTopicIconStickers` | list of [Sticker](types/media.md#sticker) |
+| profile photos | `getUserProfilePhotos` | [UserProfilePhotos](types/chats.md#userprofilephotos) |
+| the own profile | `getMyName` | [MyName](types/account.md#myname) |
+| | `getMyDescription` | [MyDescription](types/account.md#mydescription), for a user that is the bio |
+| | `getMyShortDescription` | [MyShortDescription](types/account.md#myshortdescription), the same bio |
+| | `setMyName`, `setMyDescription`, `setMyShortDescription`, `setMyProfilePhoto`, `removeMyProfilePhoto` | `true` |
 
 ## Differences
 

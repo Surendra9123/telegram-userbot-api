@@ -14,7 +14,8 @@ login                 logs an account in, or in again
 docs/                 the pages of this site
 examples/             programs in many languages that use the API
 packages/             the Python and the JavaScript package: `methods.txt` lists the methods with their parameters,
-                      `build.py` makes the code for both from it. GitHub builds them for all systems
+                      `types.txt` every type they answer with, `build.py` makes the code for both from them.
+                      `docs.py` makes the pages about the types. GitHub builds the packages for all systems
 .env.example          every setting with its usual value, for a new data/.env
 data/.env             settings, `start` creates it
 data/accounts/        one encrypted database per account: login, known chats, waiting updates
@@ -56,7 +57,7 @@ The files alone are useless without `data/accounts.key`. Whoever can read the wh
 bash source/setup test
 ```
 
-They run in a closed network against a fake Telegram and never touch real accounts.
+They run in a closed network against a fake Telegram and never touch real accounts. Every answer in them is compared with the [types](types.md): a field that is not explained there, or is missing, is an error.
 The examples are tested along with it, as far as their languages are installed on the computer.
 
 ## Speed

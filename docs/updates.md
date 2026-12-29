@@ -6,56 +6,42 @@ nav_order: 8
 
 # Updates
 
-| Kind | When |
-|---|---|
-| `message`, `edited_message`, `channel_post`, `edited_channel_post` | always, unless `allowed_updates` says otherwise |
-| `deleted_messages` | on request: `message_ids`, and `chat` for channels and supergroups |
-| `album` | on request: messages sent together as one group, once for all of them. The messages also come one by one |
-| `message_reaction` | on request: somebody reacted to a message of this account |
-| `message_reaction_count` | on request: the reactions to a message changed |
-| `message_views` | on request: a post was seen or forwarded more often |
-| `messages_read` | on request: messages were read, up to this one |
-| `pinned_messages` | on request: messages were pinned or unpinned |
-| `poll` | on request: new votes in a poll this account has seen |
-| `story` | on request: a new, changed or deleted story |
-| `chat_action` | on request: somebody is typing, recording, sending a file, … |
-| `chat_join_request` | on request: somebody wants to join a chat this account manages |
-| `chat_updated` | on request: this account joined or left a chat, or its rights or the chat changed |
-| `draft_message` | on request: a draft was changed on another device |
-| `user_status` | on request: somebody came online or went offline |
-| `user_updated` | on request: somebody changed name, username, phone number or emoji status |
-| `user_blocked` | on request: this account blocked or unblocked somebody |
-| `call` | on request: a phone call rings, was accepted or has ended |
-| `video_chat` | on request: a video chat started, changed or ended |
-| `new_login` | on request: somebody logged in to this account |
-| `connection` | on request: the connection to Telegram was lost or is there again, `is_connected` |
-| `raw` | on request: everything as Telegram sends it |
+| Kind | When | What is in it |
+|---|---|---|
+| `message`, `edited_message`, `channel_post`, `edited_channel_post` | always, unless `allowed_updates` says otherwise | [Message](types/messages.md#message) |
+| `deleted_messages` | on request: messages were deleted | [DeletedMessages](types/updates.md#deletedmessages) |
+| `album` | on request: messages sent together as one group, once for all of them. The messages also come one by one | [Album](types/updates.md#album) |
+| `message_reaction` | on request: somebody reacted to a message of this account | [MessageReaction](types/updates.md#messagereaction) |
+| `message_reaction_count` | on request: the reactions to a message changed | [MessageReactionCount](types/updates.md#messagereactioncount) |
+| `message_views` | on request: a post was seen or forwarded more often | [MessageViews](types/updates.md#messageviews) |
+| `messages_read` | on request: messages were read, up to this one | [MessagesRead](types/updates.md#messagesread) |
+| `pinned_messages` | on request: messages were pinned or unpinned | [PinnedMessages](types/updates.md#pinnedmessages) |
+| `poll` | on request: new votes in a poll this account has seen | [Poll](types/media.md#poll) |
+| `story` | on request: a new, changed or deleted story | [Story](types/stories.md#story) |
+| `chat_action` | on request: somebody is typing, recording, sending a file, … | [ChatAction](types/updates.md#chataction) |
+| `chat_join_request` | on request: somebody wants to join a chat this account manages | [ChatJoinRequest](types/updates.md#chatjoinrequest) |
+| `chat_updated` | on request: this account joined or left a chat, or its rights or the chat changed | [ChatUpdated](types/updates.md#chatupdated) |
+| `draft_message` | on request: a draft was changed on another device | [DraftMessage](types/updates.md#draftmessage) |
+| `user_status` | on request: somebody came online or went offline | [UserStatus](types/updates.md#userstatus) |
+| `user_updated` | on request: somebody changed name, username, phone number or emoji status | [UserUpdated](types/updates.md#userupdated) |
+| `user_blocked` | on request: this account blocked or unblocked somebody | [UserBlocked](types/updates.md#userblocked) |
+| `call` | on request: a phone call rings, was accepted or has ended | [Call](types/updates.md#call) |
+| `video_chat` | on request: a video chat started, changed or ended | [VideoChat](types/updates.md#videochat) |
+| `new_login` | on request: somebody logged in to this account | [NewLogin](types/updates.md#newlogin) |
+| `connection` | on request: the connection to Telegram was lost or is there again | [Connection](types/updates.md#connection) |
+| `raw` | on request: everything as Telegram sends it | object |
 
 "On request" means: name it in `allowed_updates` of `getUpdates` or `setWebhook`. In the packages for Python and JavaScript, a [handler](handlers.md) for it is enough.
 
 ## What is in them
 
-Everybody mentioned is a complete `user` or `chat` as in the Bot API. A question mark means: only if there is something to say.
+An [Update](types/updates.md#update) has an `update_id` and one more field, named after its kind:
 
-| Kind | Fields |
-|---|---|
-| `album` | `message_id`, `message_ids`, `messages`, `media_group_id`, `chat`, `from`?, `sender_chat`?, `date`, `caption`?, `caption_entities`?, `outgoing`?, `forward_origin`?, `reply_to_message`?, `message_thread_id`? |
-| `message_reaction` | `chat`, `message_id`, `user` or `actor_chat`, `date`, `old_reaction` (always empty), `new_reaction` |
-| `message_reaction_count` | `chat`, `message_id`, `date`, `reactions` |
-| `message_views` | `chat`, `message_id`, `views`?, `forwards`? |
-| `messages_read` | `chat`, `message_id`, `outgoing`: the other side has read them, `unread_count`?, `message_thread_id`? |
-| `pinned_messages` | `chat`, `message_ids`, `is_pinned` |
-| `story` | `story_id`, `chat`, `date`, `expire_date`, `media_type`, `photo` or `video`, `caption`?, `views`?, `is_deleted`?, `is_skipped`? (ask `getStories` for it), … |
-| `chat_action` | `chat`, `action` as in `sendChatAction`, also `cancel`, `from` or `sender_chat`, `progress`?, `message_thread_id`? |
-| `chat_join_request` | `chat`, `from`, `user_chat_id`, `date`, `pending_count` |
-| `chat_updated` | `chat`, `date`, `status`?: `creator`, `administrator`, `member`, `restricted`, `left`, `kicked`, `deactivated` |
-| `draft_message` | `chat`, `text` (empty: deleted), `entities`?, `date`, `message_thread_id`? |
-| `user_status` | `user`, `status`: `online`, `offline`, `recently`, `last_week`, `last_month`, `long_ago`; `last_online_date`?, `next_offline_date`? |
-| `user_updated` | `user`, `date`, `changed`: `name`, `phone_number`, `emoji_status`, `other`; `phone_number`?, `emoji_status_custom_emoji_id`? |
-| `user_blocked` | `user` or `chat`, `is_blocked`, `is_blocked_for_stories` |
-| `call` | `call_id`, `state`: `ringing`, `accepted`, `active`, `ended`; `user`, `outgoing`, `is_video`, `date`, at the end `reason` and `duration` |
-| `video_chat` | `chat`, `video_chat_id`, `is_active`, `title`?, `member_count`?, `start_date`?, `duration`? |
-| `new_login` | `session_id`, `is_unconfirmed`, `date`?, `device`?, `location`? |
+```json
+{"update_id":512346,"messages_read":{"chat":{"id":1234567,"first_name":"Anna","type":"private"},"message_id":42,"outgoing":true}}
+```
+
+The last column above leads to all fields of each kind. Everybody mentioned is a complete [User](types/chats.md#user) or [Chat](types/chats.md#chat) as in the Bot API.
 
 Telegram does not tell user accounts everything it tells bots:
 

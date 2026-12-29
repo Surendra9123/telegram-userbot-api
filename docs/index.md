@@ -46,6 +46,7 @@ It runs on your own computer and speaks Telegram's protocol (MTProto) itself, wi
 * **No server needed**: any program can also [start it and talk to it directly](pipe.md), the way TDLib is used
 * **More than bots can do**: read [chats and their history](user-methods.md), search, join, press the buttons of bots, schedule messages, stories, folders, privacy
 * **All of Telegram**: [every method](raw.md) of the Telegram API can be called directly, with an example for each
+* **Everything explained**: [what every method answers](types.md), field by field, with examples
 * **Files**: up to 2 GB, with Telegram Premium [4 GB](files.md)
 * **Handlers in Rust**: [say what to react to](handlers.md), and filters and simple actions run without a line of Python or JavaScript
 * **Nothing gets lost**: [updates](updates.md) survive a crash, and gaps are fetched after an outage

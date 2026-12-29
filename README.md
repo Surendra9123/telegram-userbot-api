@@ -83,6 +83,7 @@ The pages of the site are in [docs](docs/index.md):
 | [Requests](docs/requests.md) | address, parameters, errors, Bot API libraries |
 | [Without a server](docs/pipe.md) | use the program alone, without HTTP |
 | [Methods](docs/methods.md) | [of the Bot API](docs/bot-methods.md), [for user accounts](docs/user-methods.md), [any other](docs/raw.md), [access hashes](docs/access-hashes.md) |
+| [Types](docs/types.md) | what the methods answer with, every field explained |
 | [Files](docs/files.md) | send and download |
 | [Updates](docs/updates.md) | `getUpdates` and webhooks |
 | [Settings](docs/settings.md) | every setting with its usual value |
