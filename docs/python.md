@@ -9,7 +9,7 @@ nav_order: 1.1
 The package brings the finished program along. There is nothing to compile, no server to start and nothing else to install. It works on Linux, Windows and macOS with Python 3.9 or newer.
 
 ```bash
-pip install telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.1.0
+pip install telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.2.0
 ```
 
 ## The first program
@@ -65,7 +65,14 @@ def keep(client, message):
     message.reply(f"Saved as {path}")
 ```
 
-Only the first handler whose filter fits gets the message. There are also `on_edited_message`, `on_deleted_messages` and, for all other [kinds of updates](updates.md), `on_update("message_reaction_count")`.
+Only the first handler whose filter fits gets the message. If nothing but one simple thing should happen, no function is needed, and nothing answers faster:
+
+```python
+app.on_message(filters.me & filters.command("ping")).reply("pong")
+app.on_message(filters.chat("@news") & filters.contains("sale")).forward("me")
+```
+
+There are handlers for edited and deleted messages, albums, reactions, stories, typing, calls, join requests and [much more](handlers.md). The same page explains groups, questions with `ask`, errors, and handlers in several files.
 
 Messages that arrive while your program is not running are handed over at the next start. `Client("my_account", skip_updates=True)` leaves them out.
 
@@ -79,14 +86,20 @@ Messages that arrive while your program is not running are handed over at the ne
 | `command("ping")` | `.ping` and `/ping`, the words are then in `message.command` |
 | `command("ping", prefixes="!")` | `!ping` |
 | `regex(r"(\d+) euros")` | the result is then in `message.matches` |
-| `text`, `caption`, `photo`, `video`, `audio`, `voice`, `document`, `animation`, `sticker`, `video_note`, `location`, `contact`, `poll`, `media` | the content |
-| `reply`, `forwarded`, `edited`, `service`, `bot`, `new_chat_members`, `left_chat_member` | other properties |
+| `contains(["sale", "discount"])` | one of these words is somewhere in the text |
+| `field("document.mime_type", "application/pdf")` | any field, with one of these values |
+| `create(function)` | your own function says yes |
+| `text`, `caption`, `photo`, `video`, `audio`, `voice`, `document`, `animation`, `sticker`, `video_note`, `location`, `venue`, `contact`, `poll`, `dice`, `media`, `media_group` | the content |
+| `reply`, `quote`, `forwarded`, `edited`, `mentioned`, `bot`, `via_bot`, `sender_chat`, `forum`, `topic`, `linked_channel`, `media_spoiler` | other properties |
+| `service`, `new_chat_members`, `left_chat_member`, `new_chat_title`, `new_chat_photo`, `pinned_message` | messages of Telegram about the chat |
 
 Combine them with `&` (and), `|` (or) and `~` (not). A function works as a filter too: `lambda message: message.text == "hi"`.
 
 ### What a message can do
 
-`reply`, `reply_photo`, `reply_video`, `reply_document`, `reply_audio`, `reply_voice`, `reply_sticker`, `reply_media_group`, `answer` (without a quote), `edit`, `edit_caption`, `edit_media`, `delete`, `forward("me")`, `copy("me")`, `pin`, `unpin`, `react`, `read`, `click`, `vote`, `translate`, `download`.
+`reply`, `reply_photo`, `reply_video`, `reply_document`, `reply_audio`, `reply_voice`, `reply_sticker`, `reply_media_group`, `answer` (without a quote), `edit`, `edit_caption`, `edit_media`, `delete`, `forward("me")`, `copy("me")`, `copy_media_group("me")`, `pin`, `unpin`, `react("👍")`, `read`, `click`, `vote`, `stop_poll`, `translate`, `transcribe`, `ask`, `download`.
+
+A chat, a person, a story, a call and the others have such methods too, for example `message.chat.mute()` or `message.from_user.block()`.
 
 `print(message)` shows everything that is in it. The names are the ones of the [Bot API](https://core.telegram.org/bots/api#message), only `from` is called `from_user`. What a message does not have is `None`.
 
@@ -169,6 +182,7 @@ An error in a handler is printed and the program goes on. After an outage it con
 | `sleep_threshold` | `60` | the longest break in seconds that is waited for by itself |
 | `workers` | `16` | how many handlers without `async` run at the same time |
 | `workdir` | the current folder | where the folder of the account is |
+| `plugins` | | a folder with files full of [handlers](handlers.md#several-files) |
 
 Everything else, such as limits and the log, can be written into `my_account/.env`, see [Settings](settings.md).
 

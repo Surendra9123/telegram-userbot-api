@@ -207,7 +207,7 @@ pub async fn set_stickers(me: &Rc<Account>, params: &Params, remove: bool) -> Re
 
 pub async fn photos(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let user = person(me, params, "user_id").await?;
-    let ask = json!({ "user_id": user, "offset": params.int("offset").unwrap_or(0).max(0), "max_id": 0, "limit": params.int("limit").unwrap_or(MOST).clamp(1, MOST) });
+    let ask = json!({ "user_id": user, "offset": params.int("offset").unwrap_or(0).max(0), "max_id": 0, "limit": params.limit(MOST) });
     let answer = me.call("photos.getUserPhotos", &ask).await.map_err(|e| plainly(e, ""))?;
     let place = Place { account: me.id, chat: user, message: 0, from: FROM_PROFILE };
     let all: Vec<Value> = answer["photos"].as_array().into_iter().flatten().map(|p| describe::photo(p, place)).filter(|p| p.as_array().is_some_and(|s| !s.is_empty())).collect();

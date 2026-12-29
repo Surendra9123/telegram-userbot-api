@@ -17,6 +17,7 @@ use std::rc::Rc;
 const LIMIT: f64 = 30.0;
 const FILE_LIMIT: f64 = 120.0;
 const MOST: usize = 100;
+const MOST_IN_ALBUM: i64 = 10;
 
 const ACTIONS: [(&str, &str); 14] = [
     ("typing", "sendMessageTypingAction"),
@@ -34,6 +35,14 @@ const ACTIONS: [(&str, &str); 14] = [
     ("upload_video_note", "sendMessageUploadRoundAction"),
     ("upload_voice", "sendMessageUploadAudioAction"),
 ];
+
+pub fn action_name(there: &str) -> String {
+    if let Some((name, _)) = ACTIONS.iter().find(|a| a.1 == there) {
+        return name.to_string();
+    }
+    let short = there.trim_start_matches("sendMessage").trim_end_matches("Action");
+    short.chars().fold(String::new(), |out, c| if c.is_ascii_uppercase() && !out.is_empty() { out + "_" } else { out } + &c.to_ascii_lowercase().to_string())
+}
 
 async fn place(me: &Rc<Account>, params: &Params) -> Result<(i64, i64), ApiError> {
     if params.get("inline_message_id").is_some() {
@@ -292,24 +301,31 @@ pub async fn unpin_all(me: &Rc<Account>, params: &Params, thread: Option<i64>) -
     if let Some(thread) = thread {
         ask["top_msg_id"] = thread.into();
     }
-    super::list::repeat(me, "messages.unpinAllMessages", ask).await
+    super::repeat(me, "messages.unpinAllMessages", ask).await
 }
 
-pub async fn react(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
-    let (chat, id) = place(me, params).await?;
+pub fn wanted_reactions(params: &Params) -> Result<Vec<Value>, ApiError> {
     let given = match params.text("reaction") {
-        Some(emoji) if !emoji.starts_with(['[', '{']) => json!([{ "type": "emoji", "emoji": emoji }]),
+        Some(emoji) if !emoji.starts_with(['[', '{']) => json!([emoji]),
         _ => params.whole("reaction")?.unwrap_or_else(|| json!([])),
     };
-    let given = if given.is_object() { json!([given]) } else { given };
-    let one = |r: &Value| match r["type"].as_str() {
+    reactions_in(&if given.is_array() { given } else { json!([given]) })
+}
+
+pub fn reactions_in(given: &Value) -> Result<Vec<Value>, ApiError> {
+    let one = |r: &Value| match r["type"].as_str().or(r.as_str().map(|_| "text")) {
+        Some("text") => Ok(json!({ "_": "reactionEmoji", "emoticon": r })),
         Some("emoji") => Ok(json!({ "_": "reactionEmoji", "emoticon": r["emoji"] })),
         Some("custom_emoji") => Ok(json!({ "_": "reactionCustomEmoji", "document_id": number(&r["custom_emoji_id"]) })),
         Some("paid") => Ok(json!({ "_": "reactionPaid" })),
         _ => Err(ApiError::bad("type of a reaction must be emoji, custom_emoji or paid")),
     };
-    let all: Vec<Value> = given.as_array().into_iter().flatten().map(one).collect::<Result<_, _>>()?;
-    let ask = json!({ "peer": chat, "msg_id": id, "big": params.flag("is_big"), "reaction": all });
+    given.as_array().into_iter().flatten().map(one).collect()
+}
+
+pub async fn react(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
+    let (chat, id) = place(me, params).await?;
+    let ask = json!({ "peer": chat, "msg_id": id, "big": params.flag("is_big"), "reaction": wanted_reactions(params)? });
     unchanged(me.call("messages.sendReaction", &ask).await).map_err(|e| plainly(e, "react"))?;
     Ok(true.into())
 }
@@ -356,6 +372,26 @@ pub async fn vote(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> 
 
 pub async fn forward_one(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     forward(me, params, vec![params.message_id()?], false).await.map(|mut sent| sent.swap_remove(0))
+}
+
+pub async fn album_of(me: &Rc<Account>, params: &Params, chat: i64) -> Result<Vec<Value>, ApiError> {
+    let id = params.message_id()?;
+    let around: Vec<i64> = ((id - MOST_IN_ALBUM + 1).max(1)..id + MOST_IN_ALBUM).collect();
+    let mut found = fetch(me, chat, &around).await?;
+    let group = found.iter().find(|m| m["id"] == id).ok_or_else(|| ApiError::bad("message not found"))?["grouped_id"].clone();
+    found.retain(|m| m["id"] == id || !group.is_null() && m["grouped_id"] == group);
+    Ok(found)
+}
+
+pub async fn album(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
+    let chat = target(me, params, "chat_id").await?;
+    Ok(album_of(me, params, chat).await?.iter().filter_map(|m| me.message(m)).collect())
+}
+
+pub async fn forward_album(me: &Rc<Account>, params: &Params, copy: bool) -> Result<Value, ApiError> {
+    let from = target(me, params, "from_chat_id").await?;
+    let ids = album_of(me, params, from).await?.iter().filter_map(|m| m["id"].as_i64()).collect();
+    forward(me, params, ids, copy).await.map(numbers)
 }
 
 pub async fn forward_many(me: &Rc<Account>, params: &Params, copy: bool) -> Result<Value, ApiError> {

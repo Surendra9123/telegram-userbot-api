@@ -4,20 +4,41 @@
 // SPDX-License-Identifier: MIT
 
 export type Who = number | string;
-export type File = string | URL | Uint8Array | { data: Uint8Array; name: string };
-export type Test = (message: Message) => unknown;
+export type InputFile = string | URL | Uint8Array | { data: Uint8Array; name: string };
+export type Test<T = any> = (what: T) => unknown;
+export type Handler<T> = (what: T, client: Client) => unknown;
+export type Place = { group?: number };
+export type Handled<T> = [...Test<T>[], Handler<T>];
+export type Placed<T> = [...Test<T>[], Handler<T>, Place];
+
+export interface Filter<T = any> {
+  (what: T): unknown;
+  readonly rule: any[];
+}
+
+export interface People extends Filter {
+  add(...who: Who[]): this;
+  remove(...who: Who[]): this;
+}
 
 export interface TelegramObject {
   readonly fullName: string;
+  readonly command: string[];
+  readonly matches: RegExpMatchArray;
+  stopPropagation(): never;
+  continuePropagation(): never;
   [name: string]: any;
+}
+
+export interface Actions {
+  call(method: string, params?: Record<string, any>): this;
 }
 
 export interface OwnMessage {
   readonly id: number;
   readonly isMine: boolean;
-  readonly command: string[];
-  readonly matches: RegExpMatchArray;
   download(path?: string): Promise<string>;
+  ask(text: string, ...filtersAndMore: Asking): Promise<Message>;
 }
 
 export interface Options {
@@ -30,21 +51,34 @@ export interface Options {
   skipUpdates?: boolean;
   sleepThreshold?: number;
   workdir?: string;
+  plugins?: string | { root: string; include?: string[]; exclude?: string[] };
 }
 
-type Handler<T> = (what: T, client: Client) => unknown;
+type Waiting = { timeout?: number; [name: string]: any };
+type Asking = Test<Message>[] | [...Test<Message>[], Waiting];
+type Life = [(client: Client) => unknown] | [(client: Client) => unknown, Place];
+type Wrong = new (...given: any[]) => Error;
+type Failed = (problem: any, what: any, client: Client) => unknown;
 type More = { limit?: number; [name: string]: any };
 
-export interface Client extends Methods {}
+export interface Client extends Methods, Handlers {}
 
 export class Client {
   constructor(name?: string, options?: Options);
   readonly name: string;
   readonly me: User;
-  onMessage(...filtersAndHandler: [...Test[], Handler<Message>]): this;
-  onEditedMessage(...filtersAndHandler: [...Test[], Handler<Message>]): this;
-  onDeletedMessages(...filtersAndHandler: [...((what: DeletedMessages) => unknown)[], Handler<DeletedMessages>]): this;
-  onUpdate(kinds: string | string[], ...filtersAndHandler: [...((what: any) => unknown)[], Handler<any>]): this;
+  onUpdate(kinds: string | string[], ...filters: Filter[]): Actions;
+  onUpdate(kinds: string | string[], ...filtersAndHandler: Handled<any>): this;
+  onUpdate(kinds: string | string[], ...filtersAndHandler: Placed<any>): this;
+  onStart(...handler: Life): this;
+  onStop(...handler: Life): this;
+  onConnect(...handler: Life): this;
+  onDisconnect(...handler: Life): this;
+  onError(...errorsAndHandler: [...Wrong[], Failed]): this;
+  onError(...errorsAndHandler: [...Wrong[], Failed, Place]): this;
+  removeHandler(handler: ((...given: any[]) => unknown) | Actions): this;
+  listen(...filtersAndMore: Test[] | [...Test[], { timeout?: number; kind?: string }]): Promise<any>;
+  ask(chat_id: Who, text: string, ...filtersAndMore: Asking): Promise<Message>;
   start(): Promise<this>;
   stop(): Promise<void>;
   run(main?: (client: Client) => unknown): Promise<any>;
@@ -63,15 +97,25 @@ export class ApiError extends Error {
   readonly retryAfter?: number;
 }
 
+export class StopPropagation extends Error {}
+export class ContinuePropagation extends Error {}
+export class TimeoutError extends Error {}
+
 export namespace filters {
-  function command(commands: string | string[], prefixes?: string | string[]): Test;
-  function regex(pattern: RegExp | string): Test;
-  function user(users: Who | Who[]): Test;
-  function chat(chats: Who | Who[]): Test;
-  function every(...tests: Test[]): Test;
-  function any(...tests: Test[]): Test;
-  function not(test: Test): Test;
-  const all: Test, me: Test, incoming: Test, text: Test, caption: Test, photo: Test, video: Test, audio: Test, voice: Test, document: Test;
-  const animation: Test, sticker: Test, videoNote: Test, location: Test, contact: Test, poll: Test, media: Test, reply: Test, forwarded: Test;
-  const service: Test, edited: Test, privateChat: Test, group: Test, channel: Test, bot: Test, newChatMembers: Test, leftChatMember: Test;
+  function command(commands: string | string[], prefixes?: string | string[]): Filter;
+  function regex(pattern: RegExp | string, flags?: string): Filter;
+  function contains(words: string | string[]): Filter;
+  function field(path: string, ...values: (string | number | boolean)[]): Filter;
+  function user(users?: Who | Who[]): People;
+  function chat(chats?: Who | Who[]): People;
+  function create<T = any>(test: (what: T, client: Client) => unknown): Filter<T>;
+  function every(...tests: Test[]): Filter;
+  function any(...tests: Test[]): Filter;
+  function not(test: Test): Filter;
+  const all: Filter, me: Filter, outgoing: Filter, incoming: Filter, bot: Filter, privateChat: Filter, group: Filter, channel: Filter, forum: Filter;
+  const text: Filter, caption: Filter, media: Filter, photo: Filter, video: Filter, audio: Filter, voice: Filter, document: Filter, animation: Filter;
+  const sticker: Filter, videoNote: Filter, location: Filter, venue: Filter, contact: Filter, poll: Filter, dice: Filter, mediaGroup: Filter;
+  const mediaSpoiler: Filter, reply: Filter, quote: Filter, forwarded: Filter, edited: Filter, mentioned: Filter, viaBot: Filter, senderChat: Filter;
+  const topic: Filter, linkedChannel: Filter, service: Filter, newChatMembers: Filter, leftChatMember: Filter, newChatTitle: Filter;
+  const newChatPhoto: Filter, pinnedMessage: Filter;
 }

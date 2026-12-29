@@ -199,7 +199,7 @@ pub async fn list(me: &Rc<Account>, params: &Params, only: Option<&str>) -> Resu
     let wanted = only.map(str::to_string).or(params.text("filter")).unwrap_or_else(|| "recent".into());
     let query = params.text("query").unwrap_or_default();
     let offset = params.int("offset").unwrap_or(0).max(0);
-    let limit = params.int("limit").unwrap_or(MOST).clamp(1, MOST);
+    let limit = params.limit(MOST);
     if chat > 0 {
         return Err(ApiError::bad("there are no members in a private chat"));
     }

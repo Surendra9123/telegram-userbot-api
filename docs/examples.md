@@ -8,6 +8,10 @@ nav_order: 13
 
 All programs are in the folder [examples](https://github.com/Surendra9123/telegram-userbot-api/tree/main/examples). Its [README](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/README.md) says how to start each of them and what it needs.
 
+## With the packages
+
+[easy.py](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/python/easy.py) and [easy.mjs](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/javascript/easy.mjs) are the easiest start. [handlers.py](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/python/handlers.py) and [handlers.mjs](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/javascript/handlers.mjs) show [handlers](handlers.md) for reactions, deleted messages and new logins, questions, and actions without a function. All others below work with the server.
+
 ## Send a message
 
 Python:

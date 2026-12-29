@@ -222,7 +222,7 @@ async fn run(me: Rc<Account>, hook: Rc<Hook>) {
             let (me, hook, lines) = (me.clone(), hook.clone(), lines.clone());
             flying.spawn_local(async move {
                 let result = match texts(&me, vec![wanted]).await.map(|mut t| t.pop()) {
-                    Ok(Some(text)) => deliver(&me, &hook, &lines, text).await,
+                    Ok(Some((_, text))) => deliver(&me, &hook, &lines, text).await,
                     Ok(None) => Ok(()),
                     Err(e) => Err(Trouble::Refused(e.text, 0.0)),
                 };

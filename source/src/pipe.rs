@@ -10,9 +10,12 @@ use crate::files::download::{self, Found};
 use crate::http::{alone, body_of, Server};
 use crate::methods::{self, media, Files, Params};
 use crate::schema::encode::number;
-use crate::{system, updates};
+use crate::updates::rules::Handlers;
+use crate::{system, updates, util};
 use bytes::Bytes;
 use serde_json::{json, Map, Value};
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufRead, BufWriter, Write};
 use std::path::PathBuf;
@@ -25,9 +28,18 @@ const AT_ONCE: u32 = 1000;
 const WRITTEN_AT_ONCE: usize = 100;
 const UPDATES_AT_ONCE: usize = 100;
 const WAIT: f64 = 50.0;
+const FREE_TURNS: f64 = 8.0;
+const TURNS_A_SECOND: f64 = 500.0;
 const LOOK_EVERY: f64 = 0.1;
 
 type Line = (String, oneshot::Sender<()>);
+
+#[derive(Clone, Default)]
+struct Wanted {
+    kinds: Option<Vec<String>>,
+    handlers: Option<Value>,
+    patience: f64,
+}
 
 pub struct Pipe {
     server: Rc<Server>,
@@ -35,6 +47,7 @@ pub struct Pipe {
     out: Sender<Line>,
     broken: Notify,
     turns: Semaphore,
+    reading: RefCell<HashMap<i64, Wanted>>,
 }
 
 fn read(lines: mpsc::Sender<Vec<u8>>) {
@@ -73,7 +86,7 @@ impl Pipe {
     pub fn new(server: Rc<Server>, home: PathBuf) -> Rc<Self> {
         let (out, lines) = channel();
         std::thread::spawn(move || write(lines));
-        Rc::new(Pipe { server, home, out, broken: Notify::new(), turns: Semaphore::new(AT_ONCE as usize) })
+        Rc::new(Pipe { server, home, out, broken: Notify::new(), turns: Semaphore::new(AT_ONCE as usize), reading: RefCell::default() })
     }
 
     pub async fn serve(self: &Rc<Self>) {
@@ -154,6 +167,7 @@ impl Pipe {
         }
         match method.to_ascii_lowercase().as_str() {
             "receiveupdates" => self.receive(me.clone(), &params),
+            "runhandler" => run_handler(me.clone(), &params).await,
             "downloadfile" => self.download(&me, &params).await,
             _ => methods::run(&me, &method, params).await,
         }
@@ -173,24 +187,71 @@ impl Pipe {
         if me.inbox.borrow().hook.is_some() {
             return Err(updates::hook_is_set());
         }
-        tokio::task::spawn_local(self.hand_over(me, methods::allowed(params)?));
+        let wanted = Wanted { kinds: methods::allowed(params)?, handlers: params.whole("handlers")?, patience: params.real("patience").unwrap_or(0.0) };
+        self.apply(&me, &wanted)?;
+        if self.reading.borrow_mut().insert(me.id, wanted).is_none() {
+            tokio::task::spawn_local(self.hand_over(me));
+        }
         Ok("true".into())
     }
 
-    async fn hand_over(self: Rc<Self>, mut me: Rc<Account>, mut allowed: Option<Vec<String>>) {
-        let mut offset = 0;
+    fn apply(&self, me: &Rc<Account>, wanted: &Wanted) -> Result<(), ApiError> {
+        if let Some(given) = &wanted.handlers {
+            let (out, id) = (self.out.clone(), me.id);
+            let failed = move |e: &ApiError| {
+                let _ = out.send((format!("{{\"account\":{id},{}\n", &body_of(&Err(e.clone()))[1..]), oneshot::channel().0));
+            };
+            let before = me.inbox.borrow().handlers.clone().map(|h| h.1);
+            let handlers = Handlers::read(given, before, wanted.patience, Box::new(failed))?;
+            me.inbox.borrow_mut().use_handlers(handlers);
+            return Ok(());
+        }
+        let mut inbox = me.inbox.borrow_mut();
+        inbox.handlers = None;
+        if let Some(kinds) = &wanted.kinds {
+            inbox.allow(kinds.clone());
+        }
+        Ok(())
+    }
+
+    fn line(&self, me: &Rc<Account>, id: i64, update: &str) -> Option<String> {
+        if me.inbox.borrow().handlers.is_none() {
+            return Some(format!("{{\"account\":{},\"update\":{update}}}\n", me.id));
+        }
+        let told = updates::told(me, id, update);
+        (!told.is_empty()).then(|| format!("{{\"account\":{},\"for\":{told:?},\"update\":{update}}}\n", me.id))
+    }
+
+    async fn hand_over(self: Rc<Self>, me: Rc<Account>) {
+        let id = me.id;
+        self.read_on(me).await;
+        self.reading.borrow_mut().remove(&id);
+    }
+
+    async fn read_on(self: &Rc<Self>, mut me: Rc<Account>) {
+        let (mut offset, mut turns, mut last) = (0, FREE_TURNS, util::now());
         loop {
-            match updates::next(&me, offset, UPDATES_AT_ONCE, WAIT, allowed.take()).await {
-                Ok((last, found)) => {
-                    let lines: String = found.iter().map(|update| format!("{{\"account\":{},\"update\":{update}}}\n", me.id)).collect();
+            let now = util::now();
+            turns = (turns + (now - last) * TURNS_A_SECOND).min(FREE_TURNS) - 1.0;
+            last = now;
+            if turns < 0.0 {
+                pause(-turns / TURNS_A_SECOND).await;
+            }
+            match updates::next(&me, offset, UPDATES_AT_ONCE, WAIT, None, true).await {
+                Ok((to, found)) => {
+                    let lines: String = found.iter().filter_map(|(id, update)| self.line(&me, *id, update)).collect();
                     if !lines.is_empty() && !self.say(lines).await {
                         return;
                     }
-                    offset = last + 1;
+                    offset = to + 1;
                 }
                 Err(e) if e.code == 409 => return,
                 Err(e) if e.code == 401 => match self.account(Some(&me.id.into())) {
-                    Ok(new) if !Rc::ptr_eq(&new, &me) => me = new,
+                    Ok(new) if !Rc::ptr_eq(&new, &me) => {
+                        let wanted = self.reading.borrow().get(&me.id).cloned().unwrap_or_default();
+                        let _ = self.apply(&new, &wanted);
+                        me = new;
+                    }
                     _ => return,
                 },
                 Err(e) => {
@@ -218,6 +279,14 @@ impl Pipe {
         })?;
         Ok(json!({ "path": path.to_string_lossy(), "file_size": size }).to_string())
     }
+}
+
+async fn run_handler(me: Rc<Account>, params: &Params) -> Result<String, ApiError> {
+    let handlers = me.inbox.borrow().handlers.clone().map(|h| h.1);
+    let found = handlers.and_then(|all| all.one(params.int("handler").unwrap_or(0)).map(|one| (all, one)));
+    let (all, one) = found.ok_or_else(|| ApiError::bad("handler not found"))?;
+    updates::carry_out(&me, &all, &one, params.whole("update")?.unwrap_or_default()).await;
+    Ok("true".into())
 }
 
 async fn save(path: &std::ffi::OsStr, found: Found) -> std::io::Result<u64> {

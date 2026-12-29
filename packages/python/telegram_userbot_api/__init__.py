@@ -3,9 +3,10 @@
 # Licensed under the MIT License, see the file LICENSE
 # SPDX-License-Identifier: MIT
 
-from . import filters, types
+from . import filters, handlers, types
 from .client import Client, compose
 from .engine import ApiError, FloodWait
+from .objects import ContinuePropagation, StopPropagation
 from .types import Chat, Message, User
 
-__all__ = ["ApiError", "Chat", "Client", "FloodWait", "Message", "User", "compose", "filters", "types"]
+__all__ = ["ApiError", "Chat", "Client", "ContinuePropagation", "FloodWait", "Message", "StopPropagation", "User", "compose", "filters", "handlers", "types"]

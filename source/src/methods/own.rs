@@ -36,10 +36,6 @@ const FILTERS: [(&str, &str); 17] = [
     ("", "Empty"),
 ];
 
-fn limit(params: &Params) -> i64 {
-    params.int("limit").unwrap_or(MOST).clamp(1, MOST)
-}
-
 fn offset(params: &Params) -> Result<Option<(i64, i64, i64)>, ApiError> {
     let Some(text) = params.text("offset") else { return Ok(None) };
     let parts: Vec<i64> = text.split('_').filter_map(|p| p.parse().ok()).collect();
@@ -50,7 +46,7 @@ fn offset(params: &Params) -> Result<Option<(i64, i64, i64)>, ApiError> {
 }
 
 pub async fn chats(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
-    let (limit, start) = (limit(params), offset(params)?);
+    let (limit, start) = (params.limit(MOST), offset(params)?);
     let mut ask = json!({ "folder_id": params.flag("archived") as i64, "offset_date": 0, "offset_id": 0, "offset_peer": { "_": "inputPeerEmpty" }, "limit": limit, "hash": 0 });
     if let Some((date, id, chat)) = start {
         ask["offset_date"] = date.into();
@@ -94,7 +90,7 @@ fn found(me: &Account, answer: &Value) -> Value {
 }
 
 pub async fn history(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
-    let mut ask = json!({ "peer": target(me, params, "chat_id").await?, "limit": limit(params) });
+    let mut ask = json!({ "peer": target(me, params, "chat_id").await?, "limit": params.limit(MOST) });
     for name in ["offset_id", "offset_date", "add_offset", "min_id", "max_id"] {
         ask[name] = params.int(name).unwrap_or(0).into();
     }
@@ -121,7 +117,7 @@ pub async fn messages(me: &Rc<Account>, params: &Params) -> Result<Value, ApiErr
 pub async fn search(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let wanted = params.text("filter").unwrap_or_default();
     let filter = FILTERS.iter().find(|f| f.0 == wanted).ok_or_else(|| ApiError::bad(format!("filter must be one of: {}", FILTERS[..16].iter().map(|f| f.0).collect::<Vec<_>>().join(", "))))?.1;
-    let mut ask = json!({ "q": params.whole_text("query").unwrap_or_default(), "filter": { "_": format!("inputMessagesFilter{filter}") }, "limit": limit(params) });
+    let mut ask = json!({ "q": params.whole_text("query").unwrap_or_default(), "filter": { "_": format!("inputMessagesFilter{filter}") }, "limit": params.limit(MOST) });
     for name in ["min_date", "max_date"] {
         ask[name] = params.int(name).unwrap_or(0).into();
     }
@@ -219,7 +215,7 @@ pub async fn block(me: &Rc<Account>, params: &Params, on: bool) -> Result<Value,
 }
 
 pub async fn common(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
-    let ask = json!({ "user_id": person(me, params, "user_id").await?, "max_id": 0, "limit": limit(params) });
+    let ask = json!({ "user_id": person(me, params, "user_id").await?, "max_id": 0, "limit": params.limit(MOST) });
     let answer = me.call("messages.getCommonChats", &ask).await.map_err(|e| plainly(e, ""))?;
     let peers = me.peers.borrow();
     Ok(answer["chats"].as_array().into_iter().flatten().filter_map(id_in).map(|id| peers.chat(id)).collect())

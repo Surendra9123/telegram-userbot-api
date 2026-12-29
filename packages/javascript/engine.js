@@ -47,7 +47,7 @@ function isFile(path) {
   }
 }
 
-function prepare(given) {
+export function prepare(given) {
   const folders = [];
   const copy = (data, name) => {
     const folder = mkdtempSync(join(tmpdir(), "telegram_userbot_api_"));
@@ -74,8 +74,8 @@ function prepare(given) {
 }
 
 export class Engine {
-  constructor(folder, environment, patience, onUpdate, onRestart) {
-    Object.assign(this, { folder, environment, patience, onUpdate, onRestart });
+  constructor(folder, environment, patience, { onUpdate, onProblem, onRestart }) {
+    Object.assign(this, { folder, environment, patience, onUpdate, onProblem, onRestart });
     this.answers = new Map();
     this.number = 0;
     this.ending = false;
@@ -108,11 +108,12 @@ export class Engine {
     this.rest = 1000;
     const asked = this.answers.get(line.id);
     if (line.update) {
-      if (before.has(raw)) return;
-      this.lastUpdates.add(raw);
+      const same = raw.slice(raw.indexOf('"update":'));
+      if (before.has(same)) return;
+      this.lastUpdates.add(same);
       if (this.lastUpdates.size > LAST_UPDATES) this.lastUpdates.delete(this.lastUpdates.values().next().value);
-      this.onUpdate(line.update);
-    } else if (!asked) console.error("Telegram Userbot API:", line.description);
+      this.onUpdate(line.update, line.for ?? []);
+    } else if (!asked) this.onProblem(new ApiError(line.description, line.error_code, line.parameters?.retry_after));
     else {
       this.answers.delete(line.id);
       const wait = line.parameters?.retry_after;

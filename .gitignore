@@ -13,6 +13,7 @@ solo_data/
 docs/speed*
 dist/
 packages/python/telegram_userbot_api/types.py
+packages/python/telegram_userbot_api/handlers.py
 packages/python/telegram_userbot_api/methods.py
 packages/javascript/tables.js
 packages/javascript/index.d.ts

@@ -13,7 +13,8 @@ import telegram, tl
 from telegram import Person, World
 
 MESSAGES, ROUNDS, WIDTH, ACCOUNTS, MEGABYTES = 2000, 3, 50, 20, 100
-KINDS = ("server", "pipe", "kurigram", "telethon")
+LIBRARIES, WITH_HANDLERS = ("server", "pipe", "kurigram", "telethon"), ("action", "function", "kurigram", "telethon")
+KINDS, ONE_IN, SINGLE = (*LIBRARIES, "action", "function"), 100, 300
 PACKAGES = {"kurigram": ["Kurigram", "kuricrypt", "uvloop"], "telethon": ["Telethon", "cryptg", "uvloop"]}
 WORK = os.environ["WORK"]
 telegram.SCHEMA.by_id[0x7abe77ec] = telegram.SCHEMA.by_name["ping"] = ("ping", 0x7abe77ec, [("ping_id", "long", None)], "Pong", True)
@@ -35,7 +36,13 @@ telegram.Conn = Conn
 
 
 class Telegram(World):
+    def __init__(self):
+        super().__init__()
+        self.news = asyncio.Event()
+
     def answer(self, session, q):
+        if q["_"] == "messages.sendMessage":
+            self.news.set()
         if q["_"] == "help.getConfig":
             home = {"_": "dcOption", "ip_address": telegram.HOMES[2], "port": 443, "id": 2}
             fields = telegram.SCHEMA.by_name["config"][2]
@@ -91,6 +98,35 @@ class Side:
         return own, own if self.script == self.pid else own + clock(self.script) - script, time.monotonic() - began
 
 
+async def handlers(side, world, friend, me, rounds, out):
+    me.next_id = max(me.next_id, 1000)
+    await side.do("answer")
+
+    async def answered(count):
+        while len(world.sent) < count:
+            world.news.clear()
+            await world.news.wait()
+
+    async def busy(one_in, count=MESSAGES):
+        goal = len(world.sent) + count // one_in
+        for number in range(count):
+            world.say(friend, me, f"/price {number}" if number % one_in == one_in - 1 else f"Message number {number} of the comparison")
+            if number % 20 == 19:
+                await asyncio.sleep(0)
+        await asyncio.wait_for(answered(goal), 30)
+    await busy(1, 500)
+    await rounds("busy", lambda: busy(ONE_IN))
+    await rounds("answers", lambda: busy(1))
+    waits = []
+    for number in range(SINGLE):
+        await asyncio.sleep(0.002)
+        began = time.perf_counter()
+        world.say(friend, me, f"/price {number}")
+        await asyncio.wait_for(answered(len(world.sent) + 1), 10)
+        waits.append(time.perf_counter() - began)
+    out["wait"] = statistics.median(waits) * 1000
+
+
 async def measure(kind):
     world = Telegram()
     world.rtt = 0.0
@@ -109,6 +145,20 @@ async def measure(kind):
     side, out = Side(), {}
     about = {"folder": folder, "program": os.environ["PROGRAM"], "trust": telegram.TRUST, "friend": friend.id, "phones": ["+" + p.phone for p in own], "ids": [p.id for p in own], "keys": keys}
     out["ready"] = await side.start(kind, {**about, "began": time.time()})
+
+    async def rounds(name, work):
+        found = [await side.cost(work()) for _ in range(ROUNDS)]
+        for part, column in (("", 0), ("_all", 1), ("_time", 2)):
+            out[name + part] = statistics.median(row[column] for row in found) * 1e6 / MESSAGES
+
+    async def end():
+        assert not world.log, world.log[0]
+        side.process.kill()
+        await world.stop()
+        return out
+    if kind not in LIBRARIES:
+        await handlers(side, world, friend, me, rounds, out)
+        return await end()
     await side.do("send", 500, WIDTH)
     await asyncio.sleep(1)
     out["memory"] = memory(side.pid)
@@ -128,15 +178,12 @@ async def measure(kind):
                 await asyncio.sleep(0)
         await waiting
     await receive(500)
-
-    async def rounds(name, work):
-        found = [await side.cost(work()) for _ in range(ROUNDS)]
-        for part, column in (("", 0), ("_all", 1), ("_time", 2)):
-            out[name + part] = statistics.median(row[column] for row in found) * 1e6 / MESSAGES
     before = len(world.sent)
     await rounds("send", lambda: side.do("send", MESSAGES, WIDTH))
     assert len(world.sent) == before + MESSAGES * ROUNDS
     await rounds("receive", lambda: receive(MESSAGES))
+    if kind in WITH_HANDLERS:
+        await handlers(side, world, friend, me, rounds, out)
 
     data = os.urandom(1 << 20) * MEGABYTES
     with open(folder + "/film.bin", "wb") as file:
@@ -151,11 +198,8 @@ async def measure(kind):
         assert file.read() == data
     del data
     world.files.clear()
-    assert not world.log, world.log[0]
-    side.process.kill()
-    await world.stop()
     out["disk"] = size(PACKAGES[kind]) if kind in PACKAGES else os.path.getsize(os.environ["PROGRAM"]) / (1 << 20)
-    return out
+    return await end()
 
 
 def machine():
@@ -177,6 +221,6 @@ if __name__ == "__main__":
         shutil.rmtree(os.path.join(WORK, kind), ignore_errors=True)
         print(kind, {k: round(v, 2) for k, v in found[kind].items()}, file=sys.stderr, flush=True)
     versions = {name: metadata.version(name) for names in PACKAGES.values() for name in names}
-    about = {"source": os.environ.get("SOURCE", ""), "date": time.strftime("%Y-%m-%d", time.gmtime()), "machine": machine(), "python": platform.python_version(), "versions": versions, "messages": MESSAGES, "rounds": ROUNDS, "width": WIDTH, "accounts": ACCOUNTS, "megabytes": MEGABYTES}
+    about = {"source": os.environ.get("SOURCE", ""), "date": time.strftime("%Y-%m-%d", time.gmtime()), "machine": machine(), "python": platform.python_version(), "versions": versions, "messages": MESSAGES, "rounds": ROUNDS, "width": WIDTH, "accounts": ACCOUNTS, "megabytes": MEGABYTES, "one_in": ONE_IN, "single": SINGLE}
     with open(sys.argv[1], "w") as file:
         json.dump({**about, "results": found}, file, indent=1)

@@ -11,9 +11,17 @@ from typing import IO, Any, Dict, List, Optional, TypeVar, Union
 
 T = TypeVar("T")
 Who = Union[int, str]
-File = Union[str, "os.PathLike[str]", bytes, IO[bytes]]
+InputFile = Union[str, "os.PathLike[str]", bytes, IO[bytes]]
 OTHER_NAMES = {"from_user": "from"}
 KINDS: Dict[str, type] = {}
+
+
+class StopPropagation(Exception):
+    pass
+
+
+class ContinuePropagation(Exception):
+    pass
 
 
 class Many(List[T]):
@@ -24,6 +32,8 @@ class Many(List[T]):
 
 class Object:
     _fields: Dict[str, str] = {}
+    command: Optional[List[str]] = None
+    matches: Any = None
 
     def __init_subclass__(cls, **more):
         super().__init_subclass__(**more)
@@ -69,6 +79,12 @@ class Object:
         shown = {there: name for name, there in OTHER_NAMES.items()}
         return sorted(shown.get(name, name) for name in {*self._data, *self._fields})
 
+    def stop_propagation(self) -> None:
+        raise StopPropagation
+
+    def continue_propagation(self) -> None:
+        raise ContinuePropagation
+
     def get(self, name: str, default: Any = None) -> Any:
         return self[name] if name in self else default
 
@@ -89,17 +105,20 @@ class User_(Object):
     def full_name(self) -> str:
         return " ".join(part for part in (self.first_name, self.last_name) if part)
 
+    def ask(self, text: str, filters: Any = None, timeout: Optional[float] = None, **more: Any) -> Any:
+        return self._client.ask(self.id, text, filters, timeout, **more)
+
 
 class Chat_(Object):
     @property
     def full_name(self) -> str:
         return self.title or " ".join(part for part in (self.first_name, self.last_name) if part)
 
+    def ask(self, text: str, filters: Any = None, timeout: Optional[float] = None, **more: Any) -> Any:
+        return self._client.ask(self.id, text, filters, timeout, **more)
+
 
 class Message_(Object):
-    command: Optional[List[str]] = None
-    matches: Any = None
-
     @property
     def id(self) -> int:
         return self.message_id
@@ -108,6 +127,11 @@ class Message_(Object):
     def is_mine(self) -> bool:
         sender = self.from_user
         return bool(self.outgoing) or bool(sender and self._client.me and sender.id == self._client.me.id)
+
+    def ask(self, text: str, filters: Any = None, timeout: Optional[float] = None, **more: Any) -> Any:
+        from .filters import all, user
+        sender = None if self.is_mine else self.from_user
+        return self._client.ask(self.chat.id, text, (filters or all) & user(sender.id) if sender else filters, timeout, **more)
 
     def download(self, path: Optional[Union[str, "os.PathLike[str]"]] = None) -> Any:
         return self._client.download(self, path)

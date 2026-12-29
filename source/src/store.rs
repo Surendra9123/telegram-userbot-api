@@ -108,6 +108,17 @@ struct Book {
 struct Newest<'a> {
     state: Option<&'a String>,
     channels: HashMap<i64, i32>,
+    confirmed: i64,
+}
+
+impl Change {
+    fn confirmed(&self) -> i64 {
+        match self {
+            Change::Together(all) => all.iter().map(Change::confirmed).max().unwrap_or(0),
+            Change::Confirmed(before) => *before,
+            _ => 0,
+        }
+    }
 }
 
 fn json(text: &[u8]) -> Value {
@@ -341,6 +352,7 @@ impl Book {
     fn write(&self, changes: &[Change]) -> rusqlite::Result<()> {
         let tx = self.db.unchecked_transaction()?;
         let mut newest = Newest::default();
+        newest.confirmed = changes.iter().map(Change::confirmed).max().unwrap_or(0);
         changes.iter().try_for_each(|c| self.write_one(&tx, c, &mut newest))?;
         if let Some(state) = newest.state {
             self.fact(&tx, STATE, 0, state.as_bytes())?;
@@ -356,6 +368,7 @@ impl Book {
             Change::Channel(id, pts) => {
                 newest.channels.insert(*id, *pts);
             }
+            Change::Update(id, ..) if *id < newest.confirmed => {}
             other => {
                 self.write_other(tx, other)?;
             }

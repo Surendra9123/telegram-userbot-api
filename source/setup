@@ -143,7 +143,7 @@ packages() {
 }
 
 measured() {
-  (cd "$source" && find src schema bench/run.py bench/clients.py tests/telegram.py Cargo.toml Cargo.lock setup -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+  (cd "$source/../packages/python/telegram_userbot_api" && sha256sum client.py engine.py events.py filters.py objects.py; cd "$source" && sha256sum ../packages/build.py ../packages/methods.txt; find src schema bench/run.py bench/clients.py tests/telegram.py Cargo.toml Cargo.lock setup -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
 }
 
 speed() {
@@ -158,10 +158,11 @@ speed() {
   py=$place/speed/bin/python3
   "$py" -m pip install -q "${speed_packages[@]}"
   fake_telegram
+  "$py" "$source/../packages/build.py" generate
   say "building the version to measure"
   (cd "$source" && CARGO_TARGET_DIR=$place/target/speed nice -n 10 cargo build --release --locked --features fake -q)
   say "measuring in a closed network with a fake Telegram, about 5 minutes"
-  SOURCE=$(measured) FAKE=$tests WORK=$place/speed/work PROGRAM=$place/target/speed/release/userbot_api unshare -nmpf --mount-proc "$py" "$source/bench/run.py" "$out"
+  SOURCE=$(measured) FAKE=$tests WORK=$place/speed/work PACKAGE=$source/../packages/python PROGRAM=$place/target/speed/release/userbot_api unshare -nmpf --mount-proc "$py" "$source/bench/run.py" "$out"
   say "ready: $out"
 }
 

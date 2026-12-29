@@ -13,10 +13,6 @@ use std::rc::Rc;
 
 const FOREVER: i64 = 0x7fff_ffff;
 
-fn required(params: &Params, name: &str) -> Result<String, ApiError> {
-    params.text(name).ok_or_else(|| ApiError::bad(format!("{name} is empty")))
-}
-
 pub fn point(params: &Params) -> Result<Value, ApiError> {
     let real = |name: &str| params.real(name).ok_or_else(|| ApiError::bad(format!("{name} is empty")));
     let mut out = json!({ "_": "inputGeoPoint", "lat": real("latitude")?, "long": real("longitude")? });
@@ -49,12 +45,12 @@ fn venue(params: &Params) -> Result<Value, ApiError> {
     let (provider, id, kind) = if google { ("gplaces", "google_place_id", "google_place_type") } else { ("foursquare", "foursquare_id", "foursquare_type") };
     let text = |name: &str| params.text(name).unwrap_or_default();
     let provider = if text(id).is_empty() { "" } else { provider };
-    Ok(json!({ "_": "inputMediaVenue", "geo_point": point(params)?, "title": required(params, "title")?, "address": required(params, "address")?, "provider": provider, "venue_id": text(id), "venue_type": text(kind) }))
+    Ok(json!({ "_": "inputMediaVenue", "geo_point": point(params)?, "title": params.needed("title")?, "address": params.needed("address")?, "provider": provider, "venue_id": text(id), "venue_type": text(kind) }))
 }
 
 fn contact(params: &Params) -> Result<Value, ApiError> {
     let text = |name: &str| params.text(name).unwrap_or_default();
-    Ok(json!({ "_": "inputMediaContact", "phone_number": required(params, "phone_number")?, "first_name": required(params, "first_name")?, "last_name": text("last_name"), "vcard": text("vcard") }))
+    Ok(json!({ "_": "inputMediaContact", "phone_number": params.needed("phone_number")?, "first_name": params.needed("first_name")?, "last_name": text("last_name"), "vcard": text("vcard") }))
 }
 
 fn words(me: &Account, given: &Value, name: &str, mode: &str, entities: &str, what: &str) -> Result<Value, ApiError> {
@@ -120,14 +116,19 @@ fn poll(me: &Account, params: &Params) -> Result<Value, ApiError> {
     Ok(out)
 }
 
-pub fn todo(me: &Account, params: &Params) -> Result<Value, ApiError> {
-    let given = params.whole("checklist")?.filter(Value::is_object).ok_or_else(|| ApiError::bad("checklist must be an object"))?;
-    let tasks = given["tasks"].as_array().filter(|t| !t.is_empty()).ok_or_else(|| ApiError::bad("the checklist has no tasks"))?;
+pub fn tasks(me: &Account, given: &Value) -> Result<Vec<Value>, ApiError> {
+    let given = given.as_array().filter(|t| !t.is_empty()).ok_or_else(|| ApiError::bad("the checklist has no tasks"))?;
     let task = |(i, task): (usize, &Value)| {
-        let title = words(me, task, "text", "parse_mode", "text_entities", "text of a task")?;
+        let task = if task.is_object() { task.clone() } else { json!({ "text": task }) };
+        let title = words(me, &task, "text", "parse_mode", "text_entities", "text of a task")?;
         Ok(json!({ "_": "todoItem", "id": number(&task["id"]).unwrap_or(i as i64 + 1), "title": title }))
     };
-    let list = tasks.iter().enumerate().map(task).collect::<Result<Vec<_>, ApiError>>()?;
+    given.iter().enumerate().map(task).collect()
+}
+
+pub fn todo(me: &Account, params: &Params) -> Result<Value, ApiError> {
+    let given = params.whole("checklist")?.filter(Value::is_object).ok_or_else(|| ApiError::bad("checklist must be an object"))?;
+    let list = tasks(me, &given["tasks"])?;
     let yes = |name: &str| truth(&given[name]).unwrap_or(false);
     let title = words(me, &given, "title", "parse_mode", "title_entities", "title of the checklist")?;
     Ok(json!({ "_": "inputMediaTodo", "todo": { "_": "todoList", "title": title, "list": list, "others_can_append": yes("others_can_add_tasks"), "others_can_complete": yes("others_can_mark_tasks_as_done") } }))

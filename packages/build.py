@@ -19,8 +19,9 @@ PLACES = {
     "darwin-x64": "macosx_10_12_x86_64",
     "win32-x64": "win_amd64",
 }
-IN_PYTHON = {"chat": "Who", "chats": "Union[Who, Sequence[Who]]", "file": "File", "str": "str", "int": "int", "float": "float", "bool": "bool", "ints": "Union[int, Sequence[int]]", "list": "Sequence[Any]", "any": "Any", "object": "Dict[str, Any]"}
-IN_SCRIPT = {"chat": "Who", "chats": "Who | Who[]", "file": "File", "str": "string", "int": "number", "float": "number", "bool": "boolean", "ints": "number | number[]", "list": "any[]", "any": "any", "object": "Record<string, any>"}
+IN_PYTHON = {"chat": "Who", "chats": "Union[Who, Sequence[Who]]", "file": "InputFile", "str": "str", "int": "int", "float": "float", "bool": "bool", "ints": "Union[int, Sequence[int]]", "list": "Sequence[Any]", "any": "Any", "object": "Dict[str, Any]"}
+IN_SCRIPT = {"chat": "Who", "chats": "Who | Who[]", "file": "InputFile", "str": "string", "int": "number", "float": "number", "bool": "boolean", "ints": "number | number[]", "list": "any[]", "any": "any", "object": "Record<string, any>"}
+ANSWER_ONLY = ("get", "translate")
 SIMPLE = {"str": "string", "int": "number", "float": "number", "bool": "boolean", "Object": "TelegramObject"}
 
 
@@ -43,12 +44,13 @@ def read():
         needed, _, others = left.partition(" | ") if " | " in left else (left, "", "")
         name, *needed = needed.split()
         others = [p for word in others.split() for p in (groups[word[1:]] if word[0] == "*" else [word])]
-        methods[name] = (needed, others, gives)
-    for name, about in methods.items():
-        if about[0][:1] == ["|"]:
-            methods[name] = ([], about[0][1:] + about[1], about[2])
+        if needed[:1] == ["|"]:
+            needed, others = [], needed[1:] + others
+        loose = [p[:-1] for p in needed if p.endswith("?")]
+        methods[name] = (needed[:len(needed) - len(loose)], loose, others, gives)
     shortcuts = [(*line.split()[0].split("."), line.split()[1], dict(pair.split("=") for pair in line.split()[2:])) for line in parts["shortcuts"]]
-    return kinds, objects, methods, shortcuts
+    updates = {name: (*about.split(" > "),) for name, about in pairs("updates")}
+    return kinds, objects, methods, shortcuts, {name: (names.split(), shape) for name, (names, shape) in updates.items()}
 
 
 def snake(name):
@@ -57,6 +59,14 @@ def snake(name):
 
 def camel(name):
     return re.sub(r"_(\w)", lambda m: m[1].upper(), name)
+
+
+def big(name):
+    return camel("_" + name)
+
+
+def actions_of(shortcuts, shape):
+    return [(given, method, bound) for owner, given, method, bound in shortcuts if owner == shape and not method.startswith(ANSWER_ONLY)]
 
 
 def license_lines(sign):
@@ -87,19 +97,43 @@ def python_result(kind):
     return "Any" if kind in ("str", "int", "float", "bool") else python_type(kind)
 
 
+def python_heads(method, bound, kind):
+    free, loose, more = ([p for p in names if p not in bound] for names in method[:3])
+    maybe = lambda names: [f"{p}: Optional[{kind(p)}] = None" for p in names]
+    return ["self", *[f"{p}: {kind(p)}" for p in free], *maybe(loose), *(["*"] if more else []), *maybe(more), "**more: Any"]
+
+
 def python_call(kinds, name, method, given, bound):
-    needed, others, gives = method
-    free, more = [p for p in needed if p not in bound], [p for p in others if p not in bound]
-    heads = ["self", *[f"{p}: {IN_PYTHON[kinds[p]]}" for p in free], *(["*"] if more else []), *[f"{p}: Optional[{IN_PYTHON[kinds[p]]}] = None" for p in more], "**more: Any"]
-    where = {p: f"self.{path}" for p, path in bound.items()}
-    values = [f"{p}={where.get(p, p)}" for p in needed + others]
+    needed, loose, others, gives = method
+    heads = python_heads(method, bound, lambda p: IN_PYTHON[kinds[p]])
+    where = {p: "self." + re.sub(r"^from\b", "from_user", path) for p, path in bound.items()}
+    values = [f"{p}={where.get(p, p)}" for p in needed + loose + others]
     client = "self._client" if bound else "self"
     return "\n".join([wrapped(f"    def {given}(", heads, f") -> {python_result(gives)}:"), wrapped(f"        return {client}._run(", [f'"{name}"', f'"{gives}"', "more", *values], ")")]) + "\n"
 
 
-def write_python(kinds, objects, methods, shortcuts):
+def python_action(kinds, shape, given, method, about, bound):
+    needed, loose, others, _ = about
+    heads = python_heads(about, bound, lambda p: IN_PYTHON["chats" if p == "chat_id" else kinds[p]])
+    values = [f'{p}="{{{bound[p]}}}"' if p in bound else f"{p}={p}" for p in needed + loose + others]
+    return "\n".join([wrapped(f"    def {given}(", heads, f') -> "{shape}Actions":'), wrapped("        return self._act(", [f'"{method}"', "more", *values], ")")]) + "\n"
+
+
+def write_python_handlers(kinds, methods, shortcuts, updates, head):
+    out = [head + "from __future__ import annotations\n\nfrom typing import Any, Dict, Optional, Sequence, Union\n\nfrom .events import Actions, Event, Handler\nfrom .objects import InputFile, Who\n"]
+    acting = [shape for shape in dict.fromkeys(shape for _, shape in updates.values()) if actions_of(shortcuts, shape)]
+    for shape in acting:
+        out.append(f"\n\nclass {shape}Actions(Actions):\n" + "\n".join(python_action(kinds, shape, given, method, methods[method], bound) for given, method, bound in actions_of(shortcuts, shape)))
+    for name, (names, shape) in updates.items():
+        out.append(f"\n\nclass {big(name)}Handler(Handler):\n    kinds = ({', '.join(json.dumps(n) for n in names)},)\n    shape = \"{shape}\"\n")
+    out.append("\n\nclass Handlers:\n" + "".join(f"    on_{name} = Event({big(name)}Handler, {shape + 'Actions' if shape in acting else 'Actions'})\n" for name, (_, shape) in updates.items()))
+    with open(os.path.join(PYTHON, "telegram_userbot_api", "handlers.py"), "w") as file:
+        file.write("".join(out))
+
+
+def write_python(kinds, objects, methods, shortcuts, updates):
     head = license_lines("#")
-    out = [head + "from __future__ import annotations\n\nfrom typing import Any, Dict, Optional, Sequence, Union\n\nfrom .objects import Chats_, File, Many, Message_, Object, User_, Who\n".replace("Chats_, ", "Chat_, ")]
+    out = [head + "from __future__ import annotations\n\nfrom typing import Any, Dict, Optional, Sequence, Union\n\nfrom .objects import Chats_, InputFile, Many, Message_, Object, User_, Who\n".replace("Chats_, ", "Chat_, ")]
     own = {"Message": "Message_", "Chat": "Chat_", "User": "User_"}
     for name, fields in objects.items():
         names = [(("from_user" if field == "from" else field), field, kind, free) for field, kind, free in fields]
@@ -110,9 +144,10 @@ def write_python(kinds, objects, methods, shortcuts):
         out += ["\n" + python_call(kinds, method, methods[method], given, bound) for owner, given, method, bound in shortcuts if owner == name]
     with open(os.path.join(PYTHON, "telegram_userbot_api", "types.py"), "w") as file:
         file.write("".join(out))
-    out = [head + "from __future__ import annotations\n\nfrom typing import Any, Dict, Optional, Sequence, Union\n\nfrom .objects import File, Many, Object, Who\n"]
+    out = [head + "from __future__ import annotations\n\nfrom typing import Any, Dict, Optional, Sequence, Union\n\nfrom .objects import InputFile, Many, Object, Who\n"]
     names = lambda *wanted: "{" + ", ".join(f'"{p}"' for p, kind in kinds.items() if kind in wanted) + "}"
-    out.append("from .types import " + ", ".join(sorted({gives.rstrip("[]") for _, _, gives in methods.values()} & set(objects))) + f"\n\nFILES = {names('file')}\nLISTS = {names('chats', 'ints')}\n\n\nclass Methods:\n")
+    out.append("from .types import " + ", ".join(sorted({about[3].rstrip("[]") for about in methods.values()} & set(objects))) + f"\n\nFILES = {names('file')}\nLISTS = {names('chats', 'ints')}\n\n\nclass Methods:\n")
+    write_python_handlers(kinds, methods, shortcuts, updates, head)
     out.append("\n".join(python_call(kinds, name, method, snake(name), {}) for name, method in methods.items()))
     with open(os.path.join(PYTHON, "telegram_userbot_api", "methods.py"), "w") as file:
         file.write("".join(out))
@@ -122,33 +157,56 @@ def script_type(kind):
     return script_type(kind[:-2]) + "[]" if kind.endswith("[]") else SIMPLE.get(kind, kind)
 
 
+def script_lines(given, method, bound, kind, gives):
+    free, loose, others = ([p for p in names if p not in bound] for names in method[:3])
+    more = lambda names: "more?: { " + "".join(f"{p}?: {kind(p)}; " for p in names) + "[name: string]: any }"
+    first = [f"{p}: {kind(p)}" for p in free]
+    ways = [[*first, *[f"{p}?: {kind(p)}" for p in loose], more(others)]] + ([[*first, more(loose + others)]] if loose else [])
+    return "\n".join(f"  {given}({', '.join(heads)}): {gives};" for heads in ways)
+
+
 def script_call(kinds, given, method, bound):
-    needed, others, gives = method
-    free, more = [p for p in needed if p not in bound], [p for p in others if p not in bound]
-    heads = [f"{p}: {IN_SCRIPT[kinds[p]]}" for p in free] + ["more?: { " + " ".join(f"{p}?: {IN_SCRIPT[kinds[p]]};" for p in more) + (" " if more else "") + "[name: string]: any }"]
-    return f"  {given}({', '.join(heads)}): Promise<{script_type(gives)}>;"
+    return script_lines(given, method, bound, lambda p: IN_SCRIPT[kinds[p]], f"Promise<{script_type(method[3])}>")
 
 
-def write_script(kinds, objects, methods, shortcuts):
+def script_action(kinds, shape, given, about, bound):
+    return script_lines(given, about, bound, lambda p: IN_SCRIPT["chats" if p == "chat_id" else kinds[p]], f"{shape}Actions")
+
+
+def script_handlers(kinds, methods, shortcuts, updates):
+    out = []
+    acting = [shape for shape in dict.fromkeys(shape for _, shape in updates.values()) if actions_of(shortcuts, shape)]
+    for shape in acting:
+        out.append(f"export interface {shape}Actions extends Actions {{\n" + "\n".join(script_action(kinds, shape, camel(given), methods[method], bound) for given, method, bound in actions_of(shortcuts, shape)) + "\n}\n\n")
+    lines = []
+    for name, (_, shape) in updates.items():
+        kind = script_type(shape)
+        lines += [f"  on{big(name)}(...filters: Filter<{kind}>[]): {shape + 'Actions' if shape in acting else 'Actions'};", f"  on{big(name)}(...filtersAndHandler: Handled<{kind}>): this;", f"  on{big(name)}(...filtersAndHandler: Placed<{kind}>): this;"]
+    return "".join(out) + "export interface Handlers {\n" + "\n".join(lines) + "\n}\n\n"
+
+
+def write_script(kinds, objects, methods, shortcuts, updates):
     head = license_lines("//")
-    table = {name: [needed, gives] for name, (needed, _, gives) in methods.items()}
+    table = {name: [needed, gives, *([loose] if loose else [])] for name, (needed, loose, _, gives) in methods.items()}
     short = {}
     for owner, given, method, bound in shortcuts:
         short.setdefault(owner, {})[camel(given)] = [method, bound]
     fields = {name: {field: kind for field, kind, _ in rows if kind.rstrip("[]") in objects} for name, rows in objects.items()}
-    styled = [name for name, (_, others, _) in methods.items() if "parse_mode" in others]
+    styled = [name for name, (_, _, others, _) in methods.items() if "parse_mode" in others]
     show = lambda value: json.dumps(value, separators=(", ", ": "))
     rows = lambda name, all: f"export const {name} = {{\n" + "".join(f"  {key}: {show(value)},\n" for key, value in all.items()) + "};\n"
     with open(os.path.join(SCRIPT, "tables.js"), "w") as file:
-        file.write(head + rows("methods", table) + "\n" + rows("fields", {k: v for k, v in fields.items() if v}) + "\n" + rows("shortcuts", short) + f"\nexport const files = {show([p for p, kind in kinds.items() if kind == 'file'])};\n\nexport const lists = new Set({show([p for p, kind in kinds.items() if kind in ('chats', 'ints')])});\n\nexport const styled = new Set({show(styled)});\n")
+        file.write(head + rows("methods", table) + "\n" + rows("fields", {k: v for k, v in fields.items() if v}) + "\n" + rows("shortcuts", short) + f"\nexport const files = {show([p for p, kind in kinds.items() if kind == 'file'])};\n\nexport const lists = new Set({show([p for p, kind in kinds.items() if kind in ('chats', 'ints')])});\n\nexport const styled = new Set({show(styled)});\n\n" + rows("updates", {f"on{big(name)}": about for name, about in updates.items()}))
     out = [head]
     with open(os.path.join(SCRIPT, "own.d.ts")) as file:
         own = file.read().split("\n\n", 1)[1]
     for name, rows in objects.items():
-        extra = {"Message": " extends TelegramObject, OwnMessage", "Chat": " extends TelegramObject", "User": " extends TelegramObject"}.get(name, " extends TelegramObject")
+        extra = {"Message": " extends TelegramObject, OwnMessage"}.get(name, " extends TelegramObject")
         lines = [f"export interface {name}{extra} {{", *[f"  {field}{'?' if free else ''}: {script_type(kind)};" for field, kind, free in rows]]
+        lines += ["  ask(text: string, ...filtersAndMore: Asking): Promise<Message>;"] if name in ("Chat", "User") else []
         lines += [script_call(kinds, camel(given), methods[method], bound) for owner, given, method, bound in shortcuts if owner == name]
         out.append("\n".join(lines) + "\n}\n\n")
+    out.append(script_handlers(kinds, methods, shortcuts, updates))
     out.append("export interface Methods {\n" + "\n".join(script_call(kinds, name, method, {}) for name, method in methods.items()) + "\n}\n\n")
     with open(os.path.join(SCRIPT, "index.d.ts"), "w") as file:
         file.write("".join(out) + own)
@@ -166,8 +224,9 @@ def check():
         for name in names:
             with open(os.path.join(place, name)) as file:
                 code += file.read()
-    kinds, _, methods, _ = read()
-    unknown = [name for name in methods if not any(f'"{one}"' in code for one in (name.lower(), snake(name).removeprefix("send_")))] + [name for name in kinds if f'"{name}"' not in code]
+    kinds, _, methods, _, updates = read()
+    unknown = [kind for names, _ in updates.values() for kind in names if f'"{kind}"' not in code]
+    unknown += [name for name in methods if not any(f'"{one}"' in code for one in (name.lower(), snake(name).removeprefix("send_")))] + [name for name in kinds if f'"{name}"' not in code]
     if unknown:
         sys.exit(f"packages/methods.txt: the program does not know {', '.join(unknown)}")
     print(f"packages: {len(methods)} methods fit the program")

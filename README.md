@@ -16,14 +16,21 @@ app.run()
 
 The first start asks for your phone number and the code. Then write `.ping` in any chat.
 
+Simple things need no function. This runs completely inside the program, written in Rust, and never visits Python:
+
+```python
+app.on_message(filters.chat("@news") & filters.contains("sale")).forward("me")
+app.on_call().decline().send("I cannot talk now, please write to me.")
+```
+
 **Documentation: https://surendra9123.github.io/telegram-userbot-api/**
 
 There are three ways to use it, all with the same methods:
 
 | | Install | For |
 |---|---|---|
-| [Python](docs/python.md) | `pip install telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.1.0` | the easiest start, works like Pyrogram |
-| [JavaScript](docs/javascript.md) | `npm install https://github.com/Surendra9123/telegram-userbot-api/releases/download/v0.1.0/telegram-userbot-api-0.1.0.tgz` | the same for Node.js, with types |
+| [Python](docs/python.md) | `pip install telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.2.0` | the easiest start, works like Pyrogram |
+| [JavaScript](docs/javascript.md) | `npm install https://github.com/Surendra9123/telegram-userbot-api/releases/download/v0.2.0/telegram-userbot-api-0.2.0.tgz` | the same for Node.js, with types |
 | [Server](docs/start.md) | `git clone`, then `bash start` | every other language, many accounts: an HTTP server like the Bot API |
 
 The packages bring the finished program along, for Linux, Windows and macOS. Nothing has to be compiled.
@@ -31,10 +38,11 @@ The packages bring the finished program along, for Linux, Windows and macOS. Not
 * Speaks Telegram's own protocol (MTProto) itself, with Telegram's types from [grammers](https://codeberg.org/Lonami/grammers)
 * The server works with every language that can send an HTTP request, and with Bot API libraries such as aiogram and grammY
 * Other programs can also [start it themselves](docs/pipe.md), the way TDLib is used, and exchange lines of JSON with it
-* Reads chats and their history, searches, joins, presses the buttons of bots, schedules messages
+* [Handlers](docs/handlers.md) for messages, albums, reactions, stories, calls, join requests and more. Filters and simple actions run in Rust, so what you do not want never reaches Python or JavaScript
+* Reads chats and their history, searches, joins, presses the buttons of bots, schedules messages, posts stories, manages folders and privacy
 * Reaches every method of the Telegram API directly, [with an example for each](https://surendra9123.github.io/telegram-userbot-api/raw/)
 * Sends and downloads files up to 2 GB, with Telegram Premium 4 GB
-* Stores updates before it hands them out, and fetches what was missed after an outage
+* Loses no update in a crash, and fetches what was missed after an outage
 * Every account has its own encrypted database and its own limits
 
 ## Start the server
@@ -69,6 +77,7 @@ The pages of the site are in [docs](docs/index.md):
 | | |
 |---|---|
 | [Python](docs/python.md), [JavaScript](docs/javascript.md) | the packages: first program, filters, files, errors |
+| [Handlers](docs/handlers.md) | what to react to, actions, groups, questions, several files |
 | [Start the server](docs/start.md) | install, run as a service, update |
 | [Log in](docs/login.md) | phone number, QR code, existing session |
 | [Requests](docs/requests.md) | address, parameters, errors, Bot API libraries |

@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 use super::send::plainly;
-use super::{person, target, Params};
+use super::{person, set, target, Params};
 use crate::accounts::peers::Peers;
 use crate::accounts::{Account, ApiError};
 use serde_json::{json, Map, Value};
@@ -92,7 +92,7 @@ pub async fn revoke(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError
 pub async fn list(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let chat = target(me, params, "chat_id").await?;
     let admin = if params.get("user_id").is_some() { person(me, params, "user_id").await? } else { me.id };
-    let mut ask = json!({ "peer": chat, "admin_id": admin, "revoked": params.flag("revoked"), "limit": params.int("limit").unwrap_or(MOST).clamp(1, MOST) });
+    let mut ask = json!({ "peer": chat, "admin_id": admin, "revoked": params.flag("revoked"), "limit": params.limit(MOST) });
     if let (Some(date), Some(link)) = (params.int("offset_date"), params.text("offset_link")) {
         ask["offset_date"] = date.into();
         ask["offset_link"] = link.into();
@@ -103,9 +103,12 @@ pub async fn list(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> 
     Ok(json!({ "total_count": answer["count"], "invite_links": links }))
 }
 
-pub async fn requests(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
+pub async fn people(me: &Rc<Account>, params: &Params, waiting: bool) -> Result<Value, ApiError> {
     let chat = target(me, params, "chat_id").await?;
-    let mut ask = json!({ "peer": chat, "requested": true, "offset_date": 0, "offset_user": { "_": "inputUserEmpty" }, "limit": params.int("limit").unwrap_or(MOST).clamp(1, MOST) });
+    if !waiting {
+        link_of(params)?;
+    }
+    let mut ask = json!({ "peer": chat, "requested": waiting, "offset_date": 0, "offset_user": { "_": "inputUserEmpty" }, "limit": params.limit(MOST) });
     if let Some(link) = params.text("invite_link") {
         ask["link"] = link.into();
     }
@@ -123,10 +126,25 @@ pub async fn requests(me: &Rc<Account>, params: &Params) -> Result<Value, ApiErr
         if !r["about"].is_null() {
             out["bio"] = r["about"].clone();
         }
+        if let Some(by) = r["approved_by"].as_i64() {
+            out["approved_by"] = peers.user(by);
+        }
         out
     };
     let all: Vec<Value> = answer["importers"].as_array().into_iter().flatten().map(one).collect();
-    Ok(json!({ "total_count": answer["count"], "requests": all }))
+    Ok(json!({ "total_count": answer["count"], if waiting { "requests" } else { "members" }: all }))
+}
+
+pub async fn decide_all(me: &Rc<Account>, params: &Params, approve: bool) -> Result<Value, ApiError> {
+    let mut ask = json!({ "peer": target(me, params, "chat_id").await?, "approved": approve });
+    if let Some(link) = params.text("invite_link") {
+        ask["link"] = link.into();
+    }
+    set(me, "messages.hideAllChatJoinRequests", ask).await
+}
+
+pub async fn delete(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
+    set(me, "messages.deleteExportedChatInvite", json!({ "peer": target(me, params, "chat_id").await?, "link": link_of(params)? })).await
 }
 
 pub async fn decide(me: &Rc<Account>, params: &Params, approve: bool) -> Result<Value, ApiError> {

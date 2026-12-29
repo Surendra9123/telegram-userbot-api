@@ -44,7 +44,8 @@ These are different from the HTTP server:
 | Method | What it does |
 |---|---|
 | `login` | the steps of [Log in](login.md#from-your-own-program). You can ignore the token |
-| `receiveUpdates` | from now on every update comes as a line of its own. `allowed_updates` as in `getUpdates` |
+| `receiveUpdates` | from now on every update comes as a line of its own. `allowed_updates` as in `getUpdates`, or `handlers`, see [below](#handlers) |
+| `runHandler` | carries out the actions of a handler that needed an answer first: `handler`, `update` |
 | `downloadFile` | saves `file_id` as the file `path` |
 | `raw/…` | [any method of Telegram](raw.md), for example `raw/messages.getHistory` |
 | `admin/…` | the [admin methods](public.md#admin-methods), for example `admin/getAccounts`. They need no key here |
@@ -59,9 +60,51 @@ After `receiveUpdates`, they come between the answers:
 {"account":1001,"update":{"update_id":7,"message":{…}}}
 ```
 
-Until then they wait, so nothing is lost before your program is ready. An update counts as taken as soon as it is written to your program. If it must not be lost even when your program crashes while working on it, use `getUpdates` instead: there, an update is only gone after you confirm it with the next `offset`.
+Until then they wait, so nothing is lost before your program is ready. An update counts as taken as soon as it is written to your program. After a crash the last ones can come a second time. If it must not be lost even when your program crashes while working on it, use `getUpdates` instead: there, an update is only gone after you confirm it with the next `offset`.
 
 A line without `id` and with `"ok":false` says that an account has a problem, for example that Telegram refuses its login.
+
+## Handlers
+
+A busy account gets thousands of updates your program does not care about. Say what you want, and the program sorts them out itself. The packages for Python and JavaScript use this for their [handlers](handlers.md).
+
+```json
+{"id":2,"method":"receiveUpdates","params":{"handlers":[
+  {"id":1,"kinds":["message"],"filter":["and",["not",["mine"]],["command",["price"],["/","."]]]},
+  {"id":2,"kinds":["message","channel_post"],"filter":["who","chat",["@news"]],"group":1,
+   "actions":[{"method":"forwardMessage","params":{"chat_id":"me","from_chat_id":"{chat.id}","message_id":"{message_id}"}}]}
+]}}
+```
+
+| Field of a handler | |
+|---|---|
+| `id` | a number above 0 of your choice |
+| `kinds` | the [kinds of updates](updates.md) |
+| `filter` | which of them, everything if left out |
+| `group` | a number, 0 if left out. Of a group only the first handler that fits counts, the lowest group comes first |
+| `actions` | [methods](methods.md) that are carried out at once, without your program. `{chat.id}` in their parameters is replaced by that field of the update |
+
+An update comes only if at least one handler without actions fits. `for` says which:
+
+```json
+{"account":1001,"for":[1,-3],"update":{"update_id":8,"message":{…}}}
+```
+
+A number below 0 means: handler 3 probably fits, but your program has to check it. That happens with the filter `ask`, and with a few patterns and texts that programming languages see differently. If handler 3 has actions and fits, send `runHandler`. Going through the groups is up to your program too, because its functions may want to end the round.
+
+| Filter | Fits |
+|---|---|
+| `["there","photo"]` | the field is there. Fields in fields: `"chat.type"` |
+| `["in","chat.type","group","supergroup"]` | the field has one of these values |
+| `["who","from",[1001,"@name","me"]]` | the person or chat is one of these |
+| `["mine"]` | written by this account |
+| `["command",["ping"],["/","."]]` | the text starts with such a command |
+| `["contains",["word"]]` | the text or caption contains one of these, in small or capital letters |
+| `["regex","^\\d+$","i"]` | a pattern by the rules of Python, with `j` among the flags by those of JavaScript. Other flags: `i`, `m`, `s`, `u`. What the program cannot check itself, it asks |
+| `["and",…]`, `["or",…]`, `["not",…]` | other filters together |
+| `["ask"]` | your program has to decide |
+
+A new `receiveUpdates` replaces all handlers. If an action fails, a line without `id` and with `"ok":false` says so. `patience` is how many seconds an action may wait when Telegram asks for a break.
 
 ## Start and end
 

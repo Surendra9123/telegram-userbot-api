@@ -16,7 +16,7 @@ nav_order: 1
 | `sendPhoto`, `sendVideo`, `sendDocument`, `sendAudio`, `sendVoice`, `sendAnimation`, `sendVideoNote`, `sendSticker` | the file under `photo`, `video`, …; `caption`, `parse_mode`, `caption_entities`, `show_caption_above_media`, `has_spoiler`, `thumbnail`, `duration`, `width`, `height`, `length`, `title`, `performer`, `supports_streaming`, `cover`, `start_timestamp`, `emoji`, `disable_content_type_detection`, and everything `sendMessage` knows about replies, topics, silence and `schedule_date` |
 | `sendMediaGroup` | `media` with 1 to 10 parts of type `photo`, `video`, `audio` or `document` |
 | `getFile` | `file_id`; the answer has `file_path` |
-| `getUpdates` | `offset`, `limit`, `timeout` (up to 50), `allowed_updates` |
+| `getUpdates` | `offset`, `limit`, `timeout` (up to 50), `allowed_updates`: the [kinds](updates.md) you want |
 | `setWebhook` | `url`, `secret_token`, `max_connections` (40 if left out), `allowed_updates`, `drop_pending_updates`, `ip_address`, `certificate` |
 | `deleteWebhook`, `getWebhookInfo` | as in the Bot API |
 | `logOut` | ends the login at Telegram and deletes the account here |
@@ -56,4 +56,4 @@ And a few work differently, because Telegram treats users differently:
 * checklists, and reactions in Saved Messages, need Telegram Premium
 
 Methods that only make sense for bots (buttons, inline mode, payments, games, …) answer 400 "only bots can use this method, not user accounts".
-Not built in are gifts, stories, live photos, rich messages, profile music and making sticker sets. The [raw methods](raw.md) reach them.
+Not built in are gifts, live photos, rich messages, profile music and making sticker sets. The [raw methods](raw.md) reach them.

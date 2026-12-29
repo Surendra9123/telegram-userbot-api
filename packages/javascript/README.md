@@ -24,8 +24,17 @@ await app.sendPhoto("@friend", "cat.jpg", { caption: "My cat" });
 for await (const message of app.history("@telegram", { limit: 200 })) console.log(message.text);
 ```
 
+If nothing but one simple thing should happen, no function is needed. This runs completely inside the program, without a line of JavaScript:
+
+```js
+app.onMessage(filters.chat("@news"), filters.contains("sale")).forward("me");
+app.onCall().decline().send("I cannot talk now, please write to me.");
+```
+
+There are [handlers](https://surendra9123.github.io/telegram-userbot-api/handlers/) for messages, albums, reactions, stories, calls, join requests and more. What fits none of your filters never reaches JavaScript, so even a very busy account needs little of the computer.
+
 Types for TypeScript are included. Works on Linux, Windows and macOS with Node.js 20.19 or newer.
 
-[Guide](https://surendra9123.github.io/telegram-userbot-api/javascript/) · [All methods](https://surendra9123.github.io/telegram-userbot-api/methods/) · [Source](https://github.com/Surendra9123/telegram-userbot-api)
+[Guide](https://surendra9123.github.io/telegram-userbot-api/javascript/) · [Handlers](https://surendra9123.github.io/telegram-userbot-api/handlers/) · [All methods](https://surendra9123.github.io/telegram-userbot-api/methods/) · [Source](https://github.com/Surendra9123/telegram-userbot-api)
 
 The folder `my_account` contains your login. Keep it like a password. Telegram bans accounts that send in bulk or write to many strangers.

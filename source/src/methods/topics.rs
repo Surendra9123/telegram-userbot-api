@@ -3,7 +3,7 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
-use super::send::{plainly, unchanged};
+use super::send::plainly;
 use super::{target, Params};
 use crate::accounts::{Account, ApiError};
 use crate::util;
@@ -95,12 +95,7 @@ pub async fn close(me: &Rc<Account>, params: &Params, closed: bool) -> Result<Va
 
 pub async fn delete(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let ask = json!({ "peer": target(me, params, "chat_id").await?, "top_msg_id": thread(params)? });
-    loop {
-        let answer = unchanged(me.call("messages.deleteTopicHistory", &ask).await).map_err(|e| plainly(e, "delete"))?;
-        if answer["offset"].as_i64().unwrap_or(0) <= 0 {
-            return Ok(true.into());
-        }
-    }
+    super::repeat(me, "messages.deleteTopicHistory", ask).await
 }
 
 pub async fn unpin(me: &Rc<Account>, params: &Params, general: bool) -> Result<Value, ApiError> {
@@ -111,7 +106,7 @@ pub async fn unpin(me: &Rc<Account>, params: &Params, general: bool) -> Result<V
 pub async fn list(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let chat = target(me, params, "chat_id").await?;
     let number = |name: &str| params.int(name).unwrap_or(0);
-    let mut ask = json!({ "peer": chat, "offset_date": number("offset_date"), "offset_id": number("offset_id"), "offset_topic": number("offset_topic"), "limit": params.int("limit").unwrap_or(MOST).clamp(1, MOST) });
+    let mut ask = json!({ "peer": chat, "offset_date": number("offset_date"), "offset_id": number("offset_id"), "offset_topic": number("offset_topic"), "limit": params.limit(MOST) });
     if let Some(query) = params.text("query") {
         ask["q"] = query.into();
     }

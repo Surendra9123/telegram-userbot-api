@@ -29,6 +29,8 @@ def same(found, wanted, what=""):
 
 
 def has(found, wanted, what=""):
+    if not isinstance(found, dict):
+        raise Wrong(f"{what}: wanted {wanted!r}, got {found!r}")
     for k, v in wanted.items():
         if isinstance(v, dict) and isinstance(found.get(k), dict):
             has(found[k], v, f"{what}.{k}")
@@ -3183,6 +3185,239 @@ async def chat_list():
     return world, program
 
 
+async def tried(world, me, method, params, ready, asked, wanted):
+    world.heard.clear()
+    world.ready = {name: answer if callable(answer) or not isinstance(answer, dict) else {"_": name.split(" ")[-1], **answer} for name, answer in ready.items()}
+    found = await me(method, **params)
+    if asked is not None:
+        has(world.heard[-1] if world.heard else {}, asked, method + " asked")
+    if wanted is not None:
+        (has if isinstance(wanted, dict) else same)(found, wanted, method)
+    world.ready = {}
+    return found
+
+
+def answers(world, me, kind, **more):
+    return {"_": kind, **world.all_of(me.person), **more}
+
+
+def one_story(number, **more):
+    return {"_": "storyItem", "id": number, "date": 100, "expire_date": 200, "caption": f"story {number}", "media": {"_": "messageMediaUnsupported"}, **more}
+
+
+BEN_HERE, FIRE = {"_": "peerUser", "user_id": 1002}, {"_": "reactionEmoji", "emoticon": "\U0001f525"}
+
+
+@test
+async def stories():
+    world, program, me, office = await club("stories")
+    there = lambda kind, **more: answers(world, me, kind, **more)
+    news = {"_": "peerChannel", "channel_id": 502}
+    of_ben = {"_": "peerStories", "peer": BEN_HERE, "max_read_id": 4, "stories": [one_story(5), {"_": "storyItemSkipped", "id": 6, "date": 1, "expire_date": 2}, {"_": "storyItemDeleted", "id": 7}]}
+    found = await tried(world, me, "getChatStories", {"chat_id": 1002}, {"stories.getPeerStories": there("stories.peerStories", stories=of_ben)}, None, {"total_count": 3, "last_read_story_id": 4, "chat": {"id": 1002, "first_name": "Ben"}})
+    has(found["stories"][0], {"story_id": 5, "caption": "story 5", "chat": {"id": 1002}})
+    same([(s.get("is_skipped"), s.get("is_deleted")) for s in found["stories"]], [(None, None), (True, None), (None, True)])
+    some = there("stories.stories", count=9, stories=[one_story(3, pinned=True, sent_reaction=FIRE, views={"_": "storyViews", "views_count": 8, "forwards_count": 1, "reactions_count": 2})])
+    found = await tried(world, me, "getChatStories", {"chat_id": NEWS, "filter": "pinned", "offset_id": 4, "limit": 1}, {"stories.getPinnedStories": some}, {"offset_id": 4, "limit": 1}, {"total_count": 9})
+    has(found["stories"][0], {"is_pinned": True, "views": 8, "forwards": 1, "reaction_count": 2, "my_reaction": {"type": "emoji", "emoji": "\U0001f525"}})
+    await tried(world, me, "getChatStories", {"filter": "archived"}, {"stories.getStoriesArchive": some}, {"offset_id": 0, "limit": 100}, {"total_count": 9, "chat": {"id": 1001}})
+    await me.refused("getChatStories", 400, "Bad Request: filter must be active, pinned or archived", filter="x")
+    same([s["story_id"] for s in await tried(world, me, "getStories", {"chat_id": 1002, "story_ids": 3}, {"stories.getStoriesByID": some}, {"id": [3]}, None)], [3])
+    every = there("stories.allStories", count=2, state="abc", has_more=True, peer_stories=[of_ben, {"_": "peerStories", "peer": news, "stories": [one_story(1)]}], stealth_mode={"_": "storiesStealthMode"})
+    found = await tried(world, me, "getActiveStories", {}, {"stories.getAllStories": every}, {"next": None, "hidden": None}, {"total_count": 2, "next_offset": "abc"})
+    same([(c["chat"]["id"], len(c["stories"])) for c in found["chats"]], [(1002, 3), (NEWS, 1)])
+    await tried(world, me, "getActiveStories", {"archived": True, "offset": "abc"}, {"stories.getAllStories": {**every, "has_more": False}}, {"next": True, "state": "abc", "hidden": True}, {"next_offset": None})
+
+    sent = lambda number, **more: lambda person, q: world.wrap(person, [{"_": "updateStoryID", "id": number, "random_id": q.get("random_id", 0)}, {"_": "updateStory", "peer": {"_": "peerUser", "user_id": 1001}, "story": one_story(number, **more)}], [person])
+    world.ready = {"stories.sendStory": sent(8)}
+    story = await upload(me, "sendStory", {"photo": ("a.jpg", b"p" * 5000)}, caption="*Hi* [Ben](tg://user?id=1002)", parse_mode="MarkdownV2", privacy="contacts", allowed_chat_ids="@cleo_c", forbidden_chat_ids=json.dumps([1002, TEAM, TRIO]), allow_bots="true", active_period="3600")
+    has(story, {"story_id": 8, "caption": "story 8", "chat": {"id": 1001}})
+    asked = world.heard[-1]
+    has(asked, {"caption": "Hi Ben", "period": 3600, "peer": {"_": "inputPeerSelf"}, "media": {"_": "inputMediaUploadedPhoto"}, "pinned": None})
+    same([(rule["_"], len(rule.get("users", rule.get("chats", [])))) for rule in asked["privacy_rules"]], [("inputPrivacyValueAllowUsers", 1), ("inputPrivacyValueDisallowUsers", 1), ("inputPrivacyValueDisallowChatParticipants", 2), ("inputPrivacyValueAllowBots", 0), ("inputPrivacyValueAllowContacts", 0)])
+    same(asked["privacy_rules"][2]["chats"], [501, 301])
+    await me.refused("sendStory", 400, "Bad Request: photo or video is needed")
+    await me.refused("sendStory", 400, "Bad Request: privacy must be one of: everybody, contacts, close_friends, nobody", photo="https://x.example/a.jpg", privacy="x")
+    await tried(world, me, "editStory", {"story_id": 8, "caption": "new", "privacy": "nobody"}, {"stories.editStory": sent(8, edited=True)}, {"id": 8, "caption": "new", "media": None, "privacy_rules": [{"_": "inputPrivacyValueDisallowAll"}]}, {"story_id": 8, "is_edited": True})
+    world.refuse["stories.editStory"] = [400, "STORY_NOT_MODIFIED", 1]
+    await me.refused("editStory", 400, "Bad Request: the story is not changed", story_id=8, caption="new")
+    for method, params, name, answer, asked in [
+        ("deleteStories", {"story_ids": [8]}, "stories.deleteStories", [8], {"id": [8]}),
+        ("deleteStory", {"story_id": 8}, "stories.deleteStories", [8], {"id": [8]}),
+        ("pinStories", {"story_ids": [8, 9], "chat_id": NEWS}, "stories.togglePinned", [8], {"id": [8, 9], "pinned": True}),
+        ("unpinStories", {"story_ids": 8}, "stories.togglePinned", [8], {"id": [8], "pinned": False}),
+        ("readStories", {"chat_id": 1002, "story_id": 5}, "stories.readStories", [5], {"max_id": 5}),
+        ("setStoryReaction", {"chat_id": 1002, "story_id": 5, "reaction": "\U0001f525"}, "stories.sendReaction", world.wrap(me.person, []), {"story_id": 5, "reaction": FIRE}),
+        ("setStoryReaction", {"chat_id": 1002, "story_id": 5}, "stories.sendReaction", world.wrap(me.person, []), {"reaction": {"_": "reactionEmpty"}}),
+    ]:
+        await tried(world, me, method, params, {name: lambda *_, answer=answer: answer}, asked, True)
+    await tried(world, me, "readStories", {"chat_id": 1002}, {"stories.getPeerStories": there("stories.peerStories", stories=of_ben), "stories.readStories": lambda *_: [7]}, {"max_id": 7}, True)
+    world.ready = {"stories.deleteStories": lambda *_: []}
+    await me.refused("deleteStories", 400, "Bad Request: story not found", story_ids=[77])
+    views = there("stories.storyViewsList", count=3, views_count=9, forwards_count=1, reactions_count=2, next_offset="n", views=[
+        {"_": "storyView", "user_id": 1002, "date": 50, "reaction": FIRE},
+        {"_": "storyViewPublicForward", "message": {"_": "message", "id": 4, "peer_id": news, "date": 60, "message": "", "post": True}},
+        {"_": "storyViewPublicRepost", "peer_id": news, "story": one_story(2)}])
+    found = await tried(world, me, "getStoryViewers", {"story_id": 8, "query": "b", "limit": 3}, {"stories.getStoryViewsList": views}, {"id": 8, "q": "b", "limit": 3}, {"total_count": 3, "views": 9, "forwards": 1, "reaction_count": 2, "next_offset": "n"})
+    same([(v.get("user", v.get("chat"))["id"], v["date"], v.get("forward_message_id"), v.get("repost_story_id")) for v in found["viewers"]], [(1002, 50, None, None), (NEWS, 60, 4, None), (NEWS, 100, None, 2)])
+    return world, program
+
+
+@test
+async def own_settings():
+    world, program, me, office = await club("own_settings")
+    there = lambda kind, **more: answers(world, me, kind, **more)
+    rules = there("account.privacyRules", rules=[{"_": "privacyValueAllowUsers", "users": [1002]}, {"_": "privacyValueDisallowChatParticipants", "chats": [501, 301]}, {"_": "privacyValueAllowPremium"}, {"_": "privacyValueAllowContacts"}])
+    shown = {"privacy": "contacts", "allow_premium_users": True, "allow_bots": False}
+    found = await tried(world, me, "getPrivacy", {"setting": "last_seen"}, {"account.getPrivacy": rules}, {"key": {"_": "inputPrivacyKeyStatusTimestamp"}}, {"setting": "last_seen", **shown})
+    same(([c["id"] for c in found["allowed_chats"]], [c["id"] for c in found["forbidden_chats"]]), ([1002], [TEAM, TRIO]))
+    await tried(world, me, "setPrivacy", {"setting": "calls", "privacy": "nobody", "allowed_chat_ids": ["@ben_b"]}, {"account.setPrivacy": rules}, {"key": {"_": "inputPrivacyKeyPhoneCall"}}, shown)
+    same([r["_"] for r in world.heard[-1]["rules"]], ["inputPrivacyValueAllowUsers", "inputPrivacyValueDisallowAll"])
+    await me.refused("setPrivacy", 400, "Bad Request: privacy is empty", setting="calls")
+    assert "setting must be one of: last_seen, " in (await me("getPrivacy", False, setting="x"))["description"]
+    login = {"_": "authorization", "hash": 2 ** 62, "device_model": "Phone", "platform": "ios", "system_version": "1", "api_id": 5, "app_name": "App", "app_version": "2", "date_created": 10, "date_active": 20, "ip": "1.2.3.4", "country": "XX", "region": ""}
+    found = await tried(world, me, "getMySessions", {}, {"account.getAuthorizations": {"_": "account.authorizations", "authorization_ttl_days": 5, "authorizations": [{**login, "hash": 0, "current": True, "official_app": True}, {**login, "unconfirmed": True}]}}, None, None)
+    same([(s["session_id"], s["is_current"], s["is_official_app"], s["is_unconfirmed"]) for s in found], [("0", True, True, False), (str(2 ** 62), False, False, True)])
+    has(found[1], {"device": "Phone", "ip": "1.2.3.4", "last_active_date": 20})
+    ok = lambda *_: True
+    await me.refused("terminateSession", 400, "Bad Request: session_id must be one of getMySessions, but not the current session", session_id="0")
+    for method, params, name, asked in [
+        ("terminateSession", {"session_id": str(2 ** 62)}, "account.resetAuthorization", {"hash": 2 ** 62}),
+        ("terminateOtherSessions", {}, "auth.resetAuthorizations", {}),
+        ("confirmSession", {"session_id": str(2 ** 62)}, "account.changeAuthorizationSettings", {"hash": 2 ** 62, "confirmed": True}),
+        ("setMyEmojiStatus", {"emoji_status_custom_emoji_id": "77", "emoji_status_expiration_date": 99}, "account.updateEmojiStatus", {"emoji_status": {"_": "emojiStatus", "document_id": 77, "until": 99}}),
+        ("setMyEmojiStatus", {}, "account.updateEmojiStatus", {"emoji_status": {"_": "emojiStatusEmpty"}}),
+        ("setMyBirthday", {"day": 3, "month": 4, "year": 1990}, "account.updateBirthday", {"birthday": {"_": "birthday", "day": 3, "month": 4, "year": 1990}}),
+        ("setMyBirthday", {}, "account.updateBirthday", {"birthday": None}),
+        ("setMyPersonalChannel", {"chat_id": NEWS}, "account.updatePersonalChannel", {"channel": {"_": "inputChannel", "channel_id": 502}}),
+        ("setMyPersonalChannel", {}, "account.updatePersonalChannel", {"channel": {"_": "inputChannelEmpty"}}),
+        ("removeStickerSet", {"name": "https://t.me/addstickers/cats"}, "messages.uninstallStickerSet", {"stickerset": {"_": "inputStickerSetShortName", "short_name": "cats"}}),
+    ]:
+        await tried(world, me, method, params, {name: ok}, asked, True)
+    await tried(world, me, "addStickerSet", {"name": "cats"}, {"messages.installStickerSet": {"_": "messages.stickerSetInstallResultSuccess"}}, {"stickerset": {"short_name": "cats"}}, True)
+    await me.refused("setMyBirthday", 400, "Bad Request: day and month are both needed", day=3)
+    blocked = there("contacts.blockedSlice", count=7, blocked=[{"_": "peerBlocked", "peer_id": BEN_HERE, "date": 5}, {"_": "peerBlocked", "peer_id": {"_": "peerChannel", "channel_id": 502}, "date": 6}])
+    found = await tried(world, me, "getBlockedUsers", {"offset": 2, "limit": 2}, {"contacts.getBlocked": blocked}, {"offset": 2, "limit": 2}, {"total_count": 7})
+    same([(b["date"], b.get("user", b.get("chat"))["id"]) for b in found["blocked"]], [(5, 1002), (6, NEWS)])
+    imported = {"_": "contacts.importedContacts", "imported": [{"_": "importedContact", "user_id": 1002, "client_id": 0}], "popular_invites": [], "retry_contacts": [2], "users": [world.people[1002].user(me.person)]}
+    contacts = [{"phone_number": "+1555", "first_name": "Ben"}, {"phone_number": 1666, "first_name": "No"}, {"phone_number": "1777", "first_name": "Later", "last_name": "L"}]
+    found = await tried(world, me, "importContacts", {"contacts": contacts}, {"contacts.importContacts": imported}, None, {"not_found": ["1666"], "try_later": ["1777"]})
+    same(([u["id"] for u in found["users"]], [(c["client_id"], c["phone"], c["last_name"]) for c in world.heard[-1]["contacts"]]), ([1002], [(0, "+1555", ""), (1, "1666", ""), (2, "1777", "L")]))
+    await me.refused("importContacts", 400, "Bad Request: every contact needs phone_number and first_name", contacts=[{"first_name": "x"}])
+    top = there("contacts.topPeers", categories=[{"_": "topPeerCategoryPeers", "category": {"_": "topPeerCategoryGroups"}, "count": 1, "peers": [{"_": "topPeer", "peer": {"_": "peerChannel", "channel_id": 501}, "rating": 1.5}]}])
+    same([c["id"] for c in await tried(world, me, "getTopChats", {"filter": "groups", "limit": 5}, {"contacts.getTopPeers": top}, {"groups": True, "correspondents": None, "limit": 5}, None)], [TEAM])
+    stars = there("payments.starsStatus", balance={"_": "starsAmount", "amount": 50, "nanos": 7})
+    same(await tried(world, me, "getMyStarBalance", {}, {"payments.getStarsStatus": stars}, {"peer": {"_": "inputPeerSelf"}}, None), {"amount": 50, "nanostar_amount": 7})
+    empty = {"_": "documentEmpty", "id": 1}
+    pictures = {name: empty for name in ("static_icon", "appear_animation", "select_animation", "activate_animation", "effect_animation")}
+    known = {"_": "messages.availableReactions", "hash": 1, "reactions": [{"_": "availableReaction", "reaction": "\U0001f525", "title": "Fire", **pictures}, {"_": "availableReaction", "reaction": "x", "title": "Old", "inactive": True, **pictures}, {"_": "availableReaction", "reaction": "\U0001f973", "title": "Party", "premium": True, **pictures}]}
+    same(await tried(world, me, "getAvailableReactions", {}, {"messages.getAvailableReactions": known}, None, None), [{"emoji": "\U0001f525", "title": "Fire", "is_premium": False}, {"emoji": "\U0001f973", "title": "Party", "is_premium": True}])
+    sets = {"_": "messages.allStickers", "hash": 1, "sets": [{"_": "stickerSet", "id": 1, "access_hash": 2, "title": "Cats", "short_name": "cats", "count": 9, "hash": 3}]}
+    same(await tried(world, me, "getMyStickerSets", {}, {"messages.getAllStickers": sets}, None, None), [{"name": "cats", "title": "Cats", "sticker_type": "regular", "sticker_count": 9}])
+    folder = {"_": "dialogFilter", "id": 2, "title": {"_": "textWithEntities", "text": "Work", "entities": []}, "groups": True, "emoticon": "\U0001f4bc", "pinned_peers": [{"_": "inputPeerUser", "user_id": 1002, "access_hash": 1}], "include_peers": [{"_": "inputPeerChannel", "channel_id": 501, "access_hash": 1}, {"_": "inputPeerSelf"}], "exclude_peers": [{"_": "inputPeerChat", "chat_id": 301}]}
+    world.folders = [{"_": "dialogFilterDefault"}, folder]
+    ready = {"messages.getDialogFilters": lambda *_: {"_": "messages.dialogFilters", "filters": world.folders}, "messages.updateDialogFilter": ok}
+    ids = lambda found: [[c["id"] for c in found[name]] for name in ("pinned_chats", "included_chats", "excluded_chats")]
+    found = await tried(world, me, "getChatFolders", {}, ready, None, None)
+    has(found[0], {"folder_id": 2, "name": "Work", "icon_emoji": "\U0001f4bc", "include_groups": True, "include_bots": False, "is_shared": False})
+    same((len(found), ids(found[0])), (1, [[1002], [TEAM, 1001], [TRIO]]))
+    made = await tried(world, me, "createChatFolder", {"name": "New", "included_chat_ids": ["@cleo_c", NEWS], "exclude_muted": True}, ready, {"id": 3, "filter": {"id": 3, "exclude_muted": True, "title": {"text": "New"}}}, {"folder_id": 3, "exclude_muted": True})
+    same((ids(made), [p["_"] for p in world.heard[-1]["filter"]["include_peers"]]), ([[], [1003, NEWS], []], ["inputPeerUser", "inputPeerChannel"]))
+    same(ids(await tried(world, me, "editChatFolder", {"folder_id": 2, "name": "Job", "pinned_chat_ids": []}, ready, {"filter": {"title": {"text": "Job"}, "groups": True}}, {"name": "Job"})), [[], [TEAM, 1001], [TRIO]])
+    same(ids(await tried(world, me, "addChatsToFolder", {"folder_id": 2, "chat_ids": [TRIO, 1002, NEWS]}, ready, None, {"folder_id": 2})), [[1002], [TEAM, 1001, TRIO, NEWS], []])
+    same(ids(await tried(world, me, "removeChatsFromFolder", {"folder_id": 2, "chat_ids": [1002, "me"]}, ready, None, {"folder_id": 2})), [[], [TEAM], [TRIO]])
+    await tried(world, me, "deleteChatFolder", {"folder_id": 2}, ready, {"id": 2, "filter": None}, True)
+    await tried(world, me, "setChatFolderOrder", {"folder_ids": [3, 2]}, {"messages.updateDialogFiltersOrder": ok}, {"order": [3, 2]}, True)
+    world.ready = ready
+    await me.refused("editChatFolder", 400, "Bad Request: folder not found", folder_id=9, name="x")
+    world.refuse["messages.updateDialogFilter"] = [400, "FILTER_INCLUDE_EMPTY", 1]
+    await me.refused("createChatFolder", 400, "Bad Request: a folder needs at least one chat or one include_\u2026 option", name="x")
+    return world, program
+
+
+@test
+async def running_chats():
+    world, program, me, office = await club("running_chats")
+    there = lambda kind, **more: answers(world, me, kind, **more)
+    nothing = lambda *_: world.wrap(me.person, [])
+    channel = {"_": "peerChannel", "channel_id": 502}
+    found = await tried(world, me, "searchChats", {"query": "te", "limit": 5}, {"contacts.search": there("contacts.found", my_results=[{"_": "peerChannel", "channel_id": 501}], results=[BEN_HERE, channel])}, {"q": "te", "limit": 5}, None)
+    same(([c["id"] for c in found["my_chats"]], [c["id"] for c in found["chats"]]), ([TEAM], [1002, NEWS]))
+    alike = {"_": "messages.chatsSlice", "count": 40, "chats": [{**world.rooms[502].chat(me.person), "participants_count": 900}]}
+    found = await tried(world, me, "getSimilarChats", {"chat_id": NEWS}, {"channels.getChannelRecommendations": alike}, {"channel": {"channel_id": 502}}, {"total_count": 40})
+    same([(c["id"], c["member_count"]) for c in found["chats"]], [(NEWS, 900)])
+    for params, method, asked in [
+        ({"bot": "@ben_b", "url": "https://a.example"}, "messages.requestWebView", {"url": "https://a.example", "platform": "android", "peer": {"user_id": 1002}}),
+        ({"bot": "@ben_b", "name": "shop", "chat_id": TEAM, "start_parameter": "s"}, "messages.requestAppWebView", {"start_param": "s", "peer": {"channel_id": 501}, "app": {"_": "inputBotAppShortName", "short_name": "shop", "bot_id": {"user_id": 1002}}}),
+        ({"bot": "@ben_b", "platform": "ios"}, "messages.requestMainWebView", {"platform": "ios", "bot": {"user_id": 1002}}),
+    ]:
+        await tried(world, me, "getWebAppUrl", params, {method: {"_": "webViewResultUrl", "url": "https://b.example#x"}}, asked, {"url": "https://b.example#x"})
+    options = {"is_forum": True, "has_topic_tabs": True, "join_by_request": True, "join_to_send_messages": False, "has_visible_history": True, "has_hidden_members": True, "has_aggressive_anti_spam_enabled": False, "show_profiles": True}
+    names = ("toggleForum", "toggleJoinRequest", "toggleJoinToSend", "togglePreHistoryHidden", "toggleParticipantsHidden", "toggleAntiSpam", "toggleSignatures")
+    await tried(world, me, "setChatOptions", {"chat_id": TEAM, **options}, {f"channels.{name}": nothing for name in names}, None, True)
+    same([(q["_"].split(".")[1], q.get("enabled", q.get("signatures_enabled"))) for q in world.heard], [("toggleForum", True), ("toggleJoinRequest", True), ("toggleJoinToSend", False), ("togglePreHistoryHidden", False), ("toggleParticipantsHidden", True), ("toggleAntiSpam", False), ("toggleSignatures", True)])
+    same((world.heard[0]["tabs"], world.heard[-1]["profiles_enabled"]), (True, True))
+    await me.refused("setChatOptions", 400, "Bad Request: no option was given", chat_id=TEAM)
+    for given, asked in [({"available_reactions": "all", "allow_custom_emoji": True}, {"_": "chatReactionsAll", "allow_custom": True}), ({"available_reactions": []}, {"_": "chatReactionsNone"}), ({"available_reactions": ["\U0001f525", {"type": "custom_emoji", "custom_emoji_id": "7"}]}, {"_": "chatReactionsSome", "reactions": [FIRE, {"_": "reactionCustomEmoji", "document_id": 7}]})]:
+        await tried(world, me, "setChatAvailableReactions", {"chat_id": TEAM, "max_reaction_count": 3, **given}, {"messages.setChatAvailableReactions": nothing}, {"available_reactions": asked, "reactions_limit": 3}, True)
+    await tried(world, me, "setChatDiscussionGroup", {"chat_id": NEWS, "linked_chat_id": TEAM}, {"channels.setDiscussionGroup": lambda *_: True}, {"broadcast": {"channel_id": 502}, "group": {"channel_id": 501}}, True)
+    await tried(world, me, "setChatDiscussionGroup", {"chat_id": NEWS}, {"channels.setDiscussionGroup": lambda *_: True}, {"group": {"_": "inputChannelEmpty"}}, True)
+    same(await tried(world, me, "getChatOnlineCount", {"chat_id": TEAM}, {"messages.getOnlines": {"_": "chatOnlines", "onlines": 12}}, None, None), 12)
+    rounds = iter([5, 0])
+    await tried(world, me, "deleteUserHistory", {"chat_id": TEAM, "user_id": 1002}, {"channels.deleteParticipantHistory": lambda *_: {"_": "messages.affectedHistory", "pts": 1, "pts_count": 0, "offset": next(rounds)}}, {"participant": {"user_id": 1002}}, True)
+    same(len(world.heard), 2)
+    said = lambda text: {"_": "message", "id": 3, "peer_id": {"_": "peerChannel", "channel_id": 501}, "from_id": BEN_HERE, "date": 5, "message": text}
+    member = {"_": "channelParticipant", "user_id": 1003, "date": 1}
+    log = [("ChangeTitle", {"prev_value": "Old", "new_value": "New"}), ("EditMessage", {"prev_message": said("a"), "new_message": said("b")}), ("DeleteMessage", {"message": said("gone")}), ("ParticipantJoin", {}), ("ToggleSlowMode", {"prev_value": 0, "new_value": 10}),
+           ("ParticipantToggleBan", {"prev_participant": member, "new_participant": {"_": "channelParticipantBanned", "peer": {"_": "peerUser", "user_id": 1003}, "kicked_by": 1002, "date": 2, "left": True, "banned_rights": {"_": "chatBannedRights", "view_messages": True, "until_date": 0}}}),
+           ("ToggleInvites", {"new_value": True}), ("ChangeLinkedChat", {"prev_value": 0, "new_value": 502})]
+    events = there("channels.adminLogResults", events=[{"_": "channelAdminLogEvent", "id": 2 ** 60 + i, "date": 5, "user_id": 1002, "action": {"_": "channelAdminLogEventAction" + name, **more}} for i, (name, more) in enumerate(log)])
+    found = await tried(world, me, "getChatEventLog", {"chat_id": TEAM, "event_types": ["ban", "edit"], "user_ids": ["@ben_b"], "query": "x", "offset": str(2 ** 61)}, {"channels.getAdminLog": events}, {"q": "x", "max_id": 2 ** 61, "events_filter": {"ban": True, "edit": True, "join": None}}, {"next_offset": str(2 ** 60 + 7)})
+    has(found["events"][0], {"type": "change_title", "old_value": "Old", "new_value": "New", "user": {"id": 1002}, "event_id": str(2 ** 60)})
+    has(found["events"][1], {"type": "edit_message", "old_message": {"text": "a"}, "new_message": {"text": "b"}})
+    has(found["events"][2], {"type": "delete_message", "message": {"text": "gone", "from": {"id": 1002}}})
+    has(found["events"][4], {"type": "toggle_slow_mode", "old_value": 0, "new_value": 10})
+    has(found["events"][5], {"old_member": {"status": "member", "user": {"id": 1003}}, "new_member": {"status": "kicked"}})
+    has(found["events"][6], {"type": "toggle_invites", "new_value": True})
+    has(found["events"][7], {"old_linked_chat_id": None, "new_linked_chat_id": NEWS})
+    assert "event_types must be of: join, " in (await me("getChatEventLog", False, chat_id=TEAM, event_types=["x"]))["description"]
+    rounds = iter([True, False])
+    heard = lambda *_: {"_": "messages.transcribedAudio", "transcription_id": 5, "text": "hello", "pending": next(rounds)}
+    same(await tried(world, me, "transcribeAudio", {"chat_id": 1002, "message_id": 4}, {"messages.transcribeAudio": heard}, {"msg_id": 4}, None), {"text": "hello", "is_final": True})
+    world.refuse["messages.transcribeAudio"] = [400, "PREMIUM_ACCOUNT_REQUIRED", 1]
+    await me.refused("transcribeAudio", 400, "Bad Request: only accounts with Telegram Premium can use this method", chat_id=1002, message_id=4)
+    await tried(world, me, "addChecklistTasks", {"chat_id": 1002, "message_id": 4, "tasks": ["one", {"id": 7, "text": "<b>two</b>", "parse_mode": "HTML"}]}, {"messages.appendTodoList": nothing}, {"msg_id": 4}, True)
+    same([(t["id"], t["title"]["text"], len(t["title"]["entities"])) for t in world.heard[-1]["list"]], [(1, "one", 0), (7, "two", 1)])
+    await tried(world, me, "markChecklistTasks", {"chat_id": 1002, "message_id": 4, "done_task_ids": [1], "open_task_ids": 7}, {"messages.toggleTodoCompleted": nothing}, {"completed": [1], "incompleted": [7]}, True)
+    asking = there("messages.chatInviteImporters", count=2, importers=[{"_": "chatInviteImporter", "user_id": 1002, "date": 5, "requested": True, "about": "me!"}, {"_": "chatInviteImporter", "user_id": 1003, "date": 6, "approved_by": 1001}])
+    asking.pop("chats")
+    found = await tried(world, me, "getChatJoinRequests", {"chat_id": TEAM, "query": "b"}, {"messages.getChatInviteImporters": asking}, {"requested": True, "q": "b", "link": None}, {"total_count": 2})
+    same([r["user"]["id"] for r in found["requests"]], [1002, 1003])
+    found = await tried(world, me, "getChatInviteLinkMembers", {"chat_id": TEAM, "invite_link": "https://t.me/+abc"}, {"messages.getChatInviteImporters": asking}, {"requested": None, "link": "https://t.me/+abc"}, {"total_count": 2})
+    has(found["members"][1], {"user": {"id": 1003}, "approved_by": {"id": 1001}})
+    for method, params, name, asked in [
+        ("approveAllChatJoinRequests", {}, "messages.hideAllChatJoinRequests", {"approved": True, "link": None}),
+        ("declineAllChatJoinRequests", {"invite_link": "https://t.me/+abc"}, "messages.hideAllChatJoinRequests", {"approved": None, "link": "https://t.me/+abc"}),
+        ("deleteChatInviteLink", {"invite_link": "https://t.me/+abc"}, "messages.deleteExportedChatInvite", {"link": "https://t.me/+abc"}),
+    ]:
+        await tried(world, me, method, {"chat_id": TEAM, **params}, {name: (lambda *_: True) if "delete" in name else nothing}, asked, True)
+    call = {"_": "inputGroupCall", "id": 2 ** 55, "access_hash": 9}
+    going = {"_": "updateGroupCall", "peer": {"_": "peerChannel", "channel_id": 501}, "call": {"_": "groupCall", "id": 2 ** 55, "access_hash": 9, "participants_count": 0, "unmuted_video_limit": 1, "version": 1}}
+    same(await tried(world, me, "startVideoChat", {"chat_id": TEAM, "title": "Talk", "schedule_date": 99}, {"phone.createGroupCall": lambda person, q: world.wrap(person, [going])}, {"title": "Talk", "schedule_date": 99}, None), {"video_chat_id": str(2 ** 55)})
+    await me.refused("endVideoChat", 400, "Bad Request: the chat has no video chat", chat_id=TEAM)
+    office.look["full", 501] = {"call": call}
+    for method, params, name, asked in [("setVideoChatTitle", {"title": "New"}, "phone.editGroupCallTitle", {"title": "New"}), ("inviteToVideoChat", {"user_ids": ["@ben_b", 1003]}, "phone.inviteToGroupCall", {}), ("endVideoChat", {}, "phone.discardGroupCall", {})]:
+        await tried(world, me, method, {"chat_id": TEAM, **params}, {name: nothing}, {"call": call, **asked}, True)
+    await me.refused("declineCall", 400, "Bad Request: call not found, it has ended or updates of the kind call are not requested", call_id="5")
+    ids = [world.post(world.rooms[501], world.people[1002], f"part {i}", quiet=True, grouped_id=77)[0] for i in range(3)]
+    world.post(world.rooms[501], world.people[1002], "other", quiet=True)
+    same([m["text"] for m in await me("getMediaGroup", chat_id=TEAM, message_id=ids[1])], ["part 0", "part 1", "part 2"])
+    same(len(await me("copyMediaGroup", chat_id=1002, from_chat_id=TEAM, message_id=ids[2])), 3)
+    same(len(await me("forwardMediaGroup", chat_id=1002, from_chat_id=TEAM, message_id=ids[0])), 3)
+    await me.refused("getMediaGroup", 400, "Bad Request: message not found", chat_id=TEAM, message_id=999)
+    return world, program
+
+
 @test
 async def scheduled():
     world, program, me, office = await club("scheduled")
@@ -3400,7 +3635,7 @@ async def raw_example():
 class Piped:
     def __init__(self, name, account=None, folder="data"):
         self.home = os.path.join(HERE, "runs", name)
-        self.folder, self.account, self.number, self.answers, self.updates, self.odd = folder, account, 0, {}, [], []
+        self.folder, self.account, self.number, self.answers, self.updates, self.odd, self.told = folder, account, 0, {}, [], [], []
 
     async def start(self, **more):
         os.makedirs(self.home, exist_ok=True)
@@ -3415,6 +3650,7 @@ class Piped:
             line = json.loads(line)
             if "update" in line:
                 self.updates.append((line["account"], line["update"]))
+                self.told.append(line.get("for"))
             elif isinstance(line.get("id"), int) and line["id"] in self.answers:
                 self.answers.pop(line["id"]).set_result(line)
             else:
@@ -3448,9 +3684,383 @@ class Piped:
         began = time.time()
         self.process.stdin.close()
         code = await asyncio.wait_for(self.process.wait(), 10)
-        same(code, 0, (await self.process.stderr.read()).decode()[-500:])
+        said = (await self.process.stderr.read()).decode()
+        same((code, "panicked" in said), (0, False), said[-800:])
         await self.reader
         assert time.time() - began < limit, f"the end took {time.time() - began:.1f}s"
+
+
+async def piped(name):
+    a, b, c = anna(), ben(), Person(1003, "15550001003", name="Cleo", username="cleo_c")
+    world = World(1)
+    [world.add(p) for p in (a, b, c)]
+    room, news = world.add(Room(501, "Team", username="team_room")), world.add(Room(502, "News", broadcast=True))
+    a.rooms |= {501, 502}
+    b.rooms |= {501}
+    await world.start()
+    program = Program(name, world)
+    os.rename(program.folder + "/.env", program.folder + "/console.txt")
+    solo = await Piped(name).start()
+    await solo.login(world, a)
+    await solo.ask("sendMessage", chat_id="@ben_b", text="start")
+    world.sent.clear()
+    return world, program, solo, a, b, room, news
+
+
+@test
+async def killed_without_server():
+    world, program, solo, a, b, room, news = await piped("killed_without_server")
+    said, seen, count = [], [], 0
+    text = lambda update: next(body["text"] for kind, body in update.items() if kind != "update_id")
+
+    async def talk():
+        for n in range(900):
+            said.append(f"message {n}")
+            world.say(b, a, said[-1]) if n % 3 else world.post(room, b, said[-1])
+            await asyncio.sleep(world.rng.random() * 0.012)
+    talking = asyncio.create_task(talk())
+    await solo.ask("receiveUpdates", allowed_updates=["message"])
+    while not talking.done():
+        await asyncio.sleep(0.3 + world.rng.random() * 0.7)
+        solo.process.kill()
+        await solo.process.wait()
+        await solo.reader
+        seen.append([update for _, update in solo.updates])
+        solo = await Piped("killed_without_server", account=a.id).start()
+        await solo.ask("receiveUpdates", allowed_updates=["message"])
+        count += 1
+    await talking
+    all_there = lambda: {text(update) for some in [*seen, [u for _, u in solo.updates]] for update in some} >= set(said)
+    try:
+        await solo.until(all_there, "not all are there")
+    except Wrong:
+        found = {text(update) for some in [*seen, [u for _, u in solo.updates]] for update in some}
+        raise Wrong(f"{len(set(said) - found)} of {len(said)} messages are missing: {sorted(set(said) - found)[:10]}")
+    seen.append([update for _, update in solo.updates])
+    whole = [update for some in seen for update in some]
+    twice = [update for n, update in enumerate(whole) if update in whole[max(n - 300, 0):n]]
+    again = len(whole) - len(said) - len(twice)
+    print(f"      killed {count} times, {len(said)} messages, {len(twice)} came twice with the same number, {again} with another one")
+    for some in seen:
+        numbers = [update["update_id"] for update in some]
+        same(numbers, sorted(set(numbers)), "the numbers of the updates")
+        for private in (True, False):
+            order = [int(text(update).split()[1]) for update in some if (update["message"]["chat"]["type"] == "private") == private]
+            same(order, sorted(order), "the order")
+    assert count >= 4 and again <= 5 * count, f"{again} came twice"
+    await solo.end()
+    return world, program
+
+
+@test
+async def update_kinds():
+    world, program, solo, a, b, room, news = await piped("update_kinds")
+    team, channel, now = {"_": "peerChannel", "channel_id": 501}, {"_": "peerChannel", "channel_id": 502}, int(time.time())
+    fire = lambda who, date, **more: {"_": "messagePeerReaction", "peer_id": {"_": "peerUser", "user_id": who}, "date": date, "reaction": FIRE, "unread": True, **more}
+    reactions = lambda *recent: {"_": "updateMessageReactions", "peer": team, "msg_id": 4, "reactions": {"_": "messageReactions", "results": [{"_": "reactionCount", "reaction": FIRE, "count": len(recent)}], "recent_reactions": list(recent)}}
+    phone = {"id": 2 ** 60, "access_hash": 55, "date": 7, "admin_id": 1002, "participant_id": 1001, "g_a_hash": telegram.b64(b"x"), "protocol": {"_": "phoneCallProtocol", "min_layer": 1, "max_layer": 2, "library_versions": []}}
+    talk = {"id": 2 ** 55, "access_hash": 9}
+    typing = lambda name, **more: {"_": "updateChannelUserTyping", "channel_id": 501, "from_id": BEN_HERE, "action": {"_": name, **more}}
+    ben_, team_ = {"id": 1002, "first_name": "Ben"}, {"id": TEAM, "title": "Team"}
+    table = [
+        ("message_reaction_count", reactions(fire(1002, now)), {"chat": team_, "message_id": 4, "reactions": [{"type": {"type": "emoji", "emoji": "\U0001f525"}, "total_count": 1}]}),
+        ("message_reaction", reactions(fire(1002, now), fire(1003, now + 1)), {"user": {"id": 1003}, "message_id": 4, "old_reaction": [], "new_reaction": [{"type": "emoji", "emoji": "\U0001f525"}]}),
+        ("user_status", {"_": "updateUserStatus", "user_id": 1002, "status": {"_": "userStatusOffline", "was_online": 9}}, {"user": ben_, "status": "offline", "last_online_date": 9}),
+        ("chat_action", typing("sendMessageTypingAction"), {"chat": team_, "from": ben_, "action": "typing"}),
+        ("chat_action", typing("sendMessageUploadPhotoAction", progress=40), {"action": "upload_photo", "progress": 40}),
+        ("chat_action", {"_": "updateUserTyping", "user_id": 1002, "action": {"_": "sendMessageCancelAction"}}, {"chat": {"id": 1002, "type": "private"}, "from": ben_, "action": "cancel"}),
+        ("messages_read", lambda: world.record(a, {"_": "updateReadHistoryOutbox", "peer": BEN_HERE, "max_id": 5}), {"chat": {"id": 1002}, "message_id": 5, "outgoing": True}),
+        ("messages_read", {"_": "updateReadChannelInbox", "channel_id": 501, "max_id": 6, "still_unread_count": 2, "pts": 1}, {"chat": team_, "message_id": 6, "outgoing": False, "unread_count": 2}),
+        ("messages_read", {"_": "updateReadChannelDiscussionInbox", "channel_id": 501, "top_msg_id": 3, "read_max_id": 6}, {"message_thread_id": 3, "message_id": 6}),
+        ("chat_join_request", {"_": "updatePendingJoinRequests", "peer": team, "requests_pending": 3, "recent_requesters": [1002]}, {"chat": team_, "from": ben_, "user_chat_id": 1002, "pending_count": 3}),
+        ("chat_join_request", {"_": "updatePendingJoinRequests", "peer": team, "requests_pending": 4, "recent_requesters": [1003, 1002]}, {"from": {"id": 1003}, "pending_count": 4}),
+        ("chat_updated", {"_": "updateChannel", "channel_id": 501}, {"chat": team_, "status": "member"}),
+        ("story", {"_": "updateStory", "peer": BEN_HERE, "story": one_story(3)}, {"story_id": 3, "chat": {"id": 1002}, "caption": "story 3"}),
+        ("user_updated", {"_": "updateUserName", "user_id": 1002, "first_name": "Benny", "last_name": "B", "usernames": [{"_": "username", "active": True, "username": "benny"}]}, {"user": {"id": 1002, "first_name": "Benny", "username": "benny"}, "changed": "name"}),
+        ("user_updated", {"_": "updateUserPhone", "user_id": 1002, "phone": "1999"}, {"changed": "phone_number", "phone_number": "1999"}),
+        ("user_updated", {"_": "updateUserEmojiStatus", "user_id": 1002, "emoji_status": {"_": "emojiStatus", "document_id": 5, "until": 6}}, {"changed": "emoji_status", "emoji_status_custom_emoji_id": "5", "emoji_status_expiration_date": 6}),
+        ("draft_message", {"_": "updateDraftMessage", "peer": BEN_HERE, "draft": {"_": "draftMessage", "message": "soon", "date": 8, "entities": [{"_": "messageEntityBold", "offset": 0, "length": 4}]}}, {"text": "soon", "date": 8, "entities": [{"type": "bold", "offset": 0, "length": 4}]}),
+        ("call", {"_": "updatePhoneCall", "phone_call": {"_": "phoneCallRequested", "video": True, **phone}}, {"call_id": str(2 ** 60), "state": "ringing", "user": ben_, "outgoing": False, "is_video": True}),
+        ("call", {"_": "updatePhoneCall", "phone_call": {"_": "phoneCallDiscarded", "id": 2 ** 60, "reason": {"_": "phoneCallDiscardReasonMissed"}, "duration": 3}}, {"state": "ended", "reason": "missed", "duration": 3, "user": ben_}),
+        ("video_chat", {"_": "updateGroupCall", "peer": team, "call": {"_": "groupCall", "participants_count": 2, "unmuted_video_limit": 1, "version": 1, "title": "Talk", **talk}}, {"chat": team_, "video_chat_id": str(2 ** 55), "is_active": True, "member_count": 2, "title": "Talk"}),
+        ("video_chat", {"_": "updateGroupCall", "peer": team, "call": {"_": "groupCallDiscarded", "duration": 60, **talk}}, {"is_active": False, "duration": 60}),
+        ("message_views", {"_": "updateChannelMessageViews", "channel_id": 502, "id": 3, "views": 70}, {"chat": {"id": NEWS}, "message_id": 3, "views": 70}),
+        ("message_views", {"_": "updateChannelMessageForwards", "channel_id": 502, "id": 3, "forwards": 7}, {"forwards": 7}),
+        ("new_login", {"_": "updateNewAuthorization", "unconfirmed": True, "hash": 2 ** 61, "date": 4, "device": "Phone", "location": "Here"}, {"session_id": str(2 ** 61), "device": "Phone", "is_unconfirmed": True}),
+        ("user_blocked", {"_": "updatePeerBlocked", "blocked": True, "peer_id": BEN_HERE}, {"user": ben_, "is_blocked": True, "is_blocked_for_stories": False}),
+        ("raw", {"_": "updateConfig"}, {"_": "updateConfig"}),
+    ]
+    kinds = sorted({row[0] for row in table} | {"pinned_messages", "album", "connection"})
+    same(await solo.ask("receiveUpdates", handlers=[{"id": n + 1, "kinds": [kind], "group": n} for n, kind in enumerate(kinds)]), True)
+    await solo.until(lambda: solo.updates, "no connection")
+    same((solo.updates[0][1]["connection"]["is_connected"], solo.told[0]), (True, [kinds.index("connection") + 1]))
+    seen = lambda kind: [u[kind] for _, u in solo.updates if kind in u]
+    for kind, update, wanted in table:
+        before = len(seen(kind))
+        world.tell(a, update() if callable(update) else update)
+        await solo.until(lambda: len(seen(kind)) > before, f"no {kind}: {wanted}")
+        await asyncio.sleep(0)
+        has(seen(kind)[-1], wanted, kind)
+    same([r["user"]["id"] for r in seen("message_reaction")], [1002, 1003], "every reaction once")
+    same([r["from"]["id"] for r in seen("chat_join_request")], [1002, 1003], "every request once")
+    world.tell(a, world.record(room, {"_": "updatePinnedChannelMessages", "pinned": True, "channel_id": 501, "messages": [4]}))
+    await solo.until(lambda: seen("pinned_messages"), "no pinned_messages")
+    has(seen("pinned_messages")[0], {"chat": team_, "message_ids": [4], "is_pinned": True})
+    for n in range(3):
+        world.post(room, b, "the words" if n == 1 else "", grouped_id=700)
+        world.say(b, a, f"alone {n}", grouped_id=800 + n)
+    world.post(room, b, "no album")
+    await solo.until(lambda: len(seen("album")) >= 4, "no albums")
+    whole = next(one for one in seen("album") if one["media_group_id"] == "700")
+    has(whole, {"chat": team_, "from": ben_, "caption": None, "message_id": whole["messages"][0]["message_id"]})
+    same((len(whole["messages"]), whole["message_ids"], sorted(len(one["messages"]) for one in seen("album"))), (3, [m["message_id"] for m in whole["messages"]], [1, 1, 1, 3]))
+    began = time.time()
+    for n in range(10):
+        world.post(room, b, "", grouped_id=900)
+    await solo.until(lambda: len(seen("album")) >= 5, "no full album")
+    assert time.time() - began < 0.2, "a full album does not wait"
+    await world.stop()
+    await solo.until(lambda: len(seen("connection")) >= 2, "no lost connection")
+    await world.start()
+    await solo.until(lambda: len(seen("connection")) >= 3, "no changed connection")
+    same([one["is_connected"] for one in seen("connection")][:3], [True, False, True])
+
+    world.tell(a, {"_": "updatePhoneCall", "phone_call": {"_": "phoneCallRequested", **phone}})
+    await solo.until(lambda: len(seen("call")) >= 3, "no second call")
+    world.ready = {"phone.discardCall": lambda person, q: world.wrap(person, [])}
+    same(await solo.ask("declineCall", call_id=seen("call")[-1]["call_id"]), True)
+    has(world.heard[-1], {"peer": {"id": 2 ** 60, "access_hash": 55}, "reason": {"_": "phoneCallDiscardReasonBusy"}})
+    await solo.end()
+    return world, program
+
+
+@test
+async def rules():
+    world, program, solo, a, b, room, news = await piped("rules")
+    group = lambda n, number, filter=None, actions=(), kinds=("message", "channel_post"): {"id": number, "group": n, "kinds": list(kinds), "filter": filter, "actions": [{"method": m, "params": p} for m, p in actions]}
+    listen = lambda *all, **more: solo.ask("receiveUpdates", handlers=list(all), **more)
+
+    async def told(text, wanted, sender=b, **more):
+        solo.told.clear(), solo.updates.clear()
+        world.say(sender, a, text, **more)
+        world.say(b, a, "END")
+        await solo.until(lambda: any(u["message"]["text"] == "END" for _, u in solo.updates), "the updates stopped")
+        same([t for t, (_, u) in zip(solo.told, solo.updates) if u["message"]["text"] == text], [wanted] if wanted else [], text)
+
+    async def sent(count):
+        await solo.until(lambda: len(world.sent) >= count, f"{len(world.sent)} of {count} messages were sent")
+        await asyncio.sleep(0.05)
+        out = [(to.id, q["message"], q.get("reply_to", {}).get("reply_to_msg_id")) for to, q in world.sent]
+        world.sent.clear()
+        return out
+
+    end = group(99, 99, ["in", "text", "END"])
+    same(await listen(group(5, 1, ["there", "text"]), group(0, 2, ["command", ["go"], ["/", "."]]), group(0, 3, ["regex", "^/G", "i"]), group(-1, 4, ["and", ["who", "from", ["@BEN_B"]], ["in", "chat.type", "private"], ["not", ["mine"]]]), group(7, 5, ["ask"]), group(8, 6, ["or"]), group(9, 7, ["contains", ["\u00c4PFEL"]]), end), True)
+    await told("hello", [4, 1, -5])
+    await told("/go now", [4, -2, -3, 1, -5])
+    await told("/great", [4, -3, 1, -5])
+    await told("zwei \u00e4pfel", [4, 1, -5, 7])
+
+    hello = ("sendMessage", {"chat_id": "{chat.id}", "text": "<b>{from.first_name}</b> said {text}{nothing.there}", "parse_mode": "HTML", "reply_to_message_id": "{message_id}"})
+    same(await listen(group(0, 1, ["contains", ["act"]], [hello, ("setMessageReaction", {"chat_id": "{chat.id}", "message_id": "{message_id}", "reaction": "\U0001f525"}), ("sendMessage", {"chat_id": "@cleo_c", "text": "{text}"})]), group(1, 2, ["there", "text"]), end), True)
+    await told("act <now> & here", [2])
+    same(await sent(2), [(1002, "Ben said act <now> & here", a.next_id - 4), (1003, "act <now> & here", None)])
+    same((world.calls["messages.sendReaction"], len(solo.odd)), (1, 0))
+
+    broken = group(0, 1, ["contains", ["act"]], [("sendMessage", {"chat_id": "@nobody_there", "text": "x"}), ("sendMessage", {"chat_id": "{chat.id}", "text": "never"})])
+    await listen(broken, end)
+    await told("act", None)
+    await solo.until(lambda: solo.odd, "no word about the failed action")
+    has(solo.odd[0], {"ok": False, "account": 1001, "error_code": 400, "description": "sendMessage of a handler failed: Bad Request: chat not found"})
+    same(world.sent, [], "the actions after a failed one")
+    solo.odd.clear()
+    reply = [("sendMessage", {"chat_id": "{chat.id}", "text": "{text}!"})]
+    await listen(group(0, 1, ["contains", ["act"]], reply), end, patience=5)
+    world.refuse["messages.sendMessage"] = [420, "FLOOD_WAIT_1", 1]
+    began = time.time()
+    await told("act later", None)
+    same((await sent(1), time.time() - began > 0.9, solo.odd), ([(1002, "act later!", None)], True, []))
+    await listen(group(0, 1, ["contains", ["act"]], reply), end)
+    world.refuse["messages.sendMessage"] = [420, "FLOOD_WAIT_1", 1]
+    await told("act once", None)
+    await solo.until(lambda: solo.odd, "no word about the wait")
+    has(solo.odd[0], {"error_code": 429, "parameters": {"retry_after": 1}})
+
+    act = group(0, 1, ["contains", ["act"]], reply)
+    await listen(act, group(0, 2), end)
+    await told("act first", None)
+    same(await sent(1), [(1002, "act first!", None)])
+    await told("other", [2])
+    await listen(group(0, 2, ["there", "text"]), act, group(3, 3, ["there", "text"], reply), end)
+    await told("act second", [2, 1, 3])
+    same(world.sent, [], "an earlier function decides first")
+    last = next(u["message"] for _, u in solo.updates if "message" in u and u["message"]["text"] == "act second")
+    same(await solo.ask("runHandler", handler=1, update=last), True)
+    same(await sent(1), [(1002, "act second!", None)])
+    has(await solo.ask("runHandler", False, handler=77, update=last), {"error_code": 400, "description": "Bad Request: handler not found"})
+    await listen(group(0, 1, ["regex", "(?=act)"], reply), end)
+    await told("act", [-1])
+    same(world.sent, [], "a filter that Rust cannot check")
+
+    copy = ("copyMessages", {"chat_id": "@cleo_c", "from_chat_id": "{chat.id}", "message_ids": ["{message_ids}"]})
+    await listen(group(0, 1, None, [copy], ["album"]), end)
+    for n in range(4):
+        world.post(room, b, f"part {n}", grouped_id=70)
+    there = lambda: [u["message"]["message"] for u in world.people[1003].log if u["message"]["message"].startswith("part")]
+    await solo.until(lambda: len(there()) >= 4, "the album was not copied")
+    same(there(), ["part 0", "part 1", "part 2", "part 3"])
+
+    for given, what in [
+        ({}, "handlers must be a list"),
+        ([{"kinds": ["message"]}], "a handler needs an id above 0"),
+        ([{"id": 1}], "handler 1 has no kinds of updates"),
+        ([{"id": 1, "kinds": ["message"], "filter": ["nice"]}], "there is no filter nice"),
+        ([{"id": 1, "kinds": ["message"], "filter": "text"}], "a filter must be a list with its name in front"),
+        ([{"id": 1, "kinds": ["message"], "actions": [{"method": "x"}]}], "an action of handler 1 needs method and params"),
+    ]:
+        has(await solo.ask("receiveUpdates", False, handlers=given), {"error_code": 400, "description": "Bad Request: " + what})
+    deep = ["mine"]
+    for _ in range(80):
+        deep = ["not", deep]
+    has(await solo.ask("receiveUpdates", False, handlers=[group(0, 1, deep)]), {"error_code": 400})
+    same(await listen(), True)
+    solo.updates.clear()
+    world.say(b, a, "for nobody")
+    await asyncio.sleep(0.2)
+    same(solo.updates, [])
+    await listen(group(0, 1, ["contains", ["last"]], reply), group(0, 2, None, [copy], ["album"]), end)
+    await told("x", None)
+    world.rtt = 0.1
+    for n in range(20):
+        world.say(b, a, f"last {n}")
+    world.post(room, b, "part end", grouped_id=71)
+    world.say(b, a, "END")
+    await solo.until(lambda: len(solo.updates) >= 2 and solo.updates[-1][1]["message"]["text"] == "END", "no end")
+    await solo.end()
+    same(sorted(q["message"] for _, q in world.sent), sorted(f"last {n}!" for n in range(20)), "actions finish before the end")
+    same(there()[-1], "part end")
+
+    world.say(b, a, "while away: act")
+    world.sent.clear()
+    solo = await Piped("rules").start()
+    solo.account = 1001
+    same(await listen(act, end), True)
+    same(await sent(1), [(1002, "while away: act!", None)])
+    await solo.end()
+    return world, program
+
+
+PATTERNS = [
+    "^hello$", "hello", "HELLO", "(?:hello|bye) world", "\\bword\\b", "\\Bor", "^\\d{2,4}$", "[a-c]+x", "[^a-c]", "a.c", "^.$", "^..$", "a|", "(a)(b)?c", "(?=l)l+o", "(?!x)hello", "(a+)\\1", "x{0}", "\\s", "\\S+\\s\\S+", "\\w+",
+    "^\\W+$", "[\\w-]+@[\\w.]+", "\\.", "[.]", "[\\]a]", "\\/go", "\u00e4", "\u00c4", "[\u00e0-\u00ff]", "\\u00e4", "\\x41", "\\t", "\\n", "^b", "a$", "^$", "$", "", "\\d+\\s*(?:%|percent)", "[0-9]{3}", "a{2}", "a{2,}", "a{,2}", "a*?b", "(?:ab)+", "\u0130", "i",
+    "\u017f", "k", "\u03c3", "\u00df", "\U0001f525", "^\U0001f525$", "[\U0001f525]", "\\$\\d", "\\(x\\)", "[\\s\\S]", "[^\\d]", "[\\D]", "^[^\\n]*$", "word$", "^two", "(?:^|x)two", "a.b", "\\\\", "[a\\-z]", "[-a]", "[a-]", "\\f", "\\v", "(?<name>h)e", "[&~|]", "\\x7e",
+]
+TEXTS = [
+    "hello", "Hello", "HELLO world", "bye world", "a word here", "sword", "12", "1234", "12345", "abcx", "xyz", "abc", "a\nc", "a\u2028c", "a\rc", "aaaa", "", "me@example.com", "a.b", "/go now", "/GO", "\u00e4pfel", "\u00c4PFEL", "A", "tab\there", "line\nbreak", "one\ntwo", "a\n",
+    "5 percent", "7%", "7\u00a0%", "\u0130stanbul", "\u0131", "I", "i", "\u017f", "S", "\u212a", "K", "\u03a3", "\u03c2", "\u00df", "\u1e9e", "\U0001f525", "\U0001f525\U0001f525", "\U0001f600", "$5", "(x)", "back\\slash", "\x1c", "a\x1cb", "a\u0085b", "a\ufeffb", "\u0663\u0664", "\u4e2d\u6587", "\u00aa", "\u00b2", "_", "-", "a-z", "&", "~", "\x0b", "\x0c",
+    "/ping", "/ping a b", ".Ping@me x", "! ping", "!ping", "/ping\u00a0x", "/ping\ufeffx", "/ping\x1fx", "/pingx", "ping", "/", "/ ", "/\u0130x", "/start@bot", "\u00fc",
+]
+CASES = [
+    ["all"], ["not", ["all"]], ["text"], ["caption"], ["photo"], ["document"], ["media"], ["mediaGroup"], ["mediaSpoiler"], ["reply"], ["forwarded"], ["mentioned"], ["service"], ["newChatMembers"], ["newChatTitle"], ["me"], ["outgoing"], ["incoming"], ["privateChat"], ["group"], ["channel"], ["bot"],
+    ["user", "@BEN_b"], ["user", [1002, "me"]], ["user", ["me"]], ["user", ["https://t.me/Cleo_C", "77"]], ["user", []], ["chat", TEAM], ["chat", "team_room"], ["chat", [str(NEWS), 1003]], ["chat", "me"], ["field", "from.id", 1002, 1003], ["field", "from.is_bot", False], ["field", "chat.type", "private", "channel"], ["field", "nothing.there"],
+    ["command", "ping"], ["command", ["PING", "start", "\u0130x"], "/!"], ["command", ["ping", "a"], ""], ["contains", "WORLD"], ["contains", ["\u00c4", "%", "\u0130"]],
+    ["every", ["text"], ["not", ["command", "ping"]], ["any", ["privateChat"], ["user", 1003]]], ["any", ["photo"], ["regex", "^A", "i"], ["regex", "(?=b)b", ""]], ["not", ["every", ["incoming"], ["regex", "l", ""]]],
+]
+
+
+async def looked_at(kind, given, world_folder):
+    copy = os.path.join(world_folder, "packages")
+    if not os.path.exists(copy):
+        shutil.copytree(os.path.join(EXAMPLES, "../packages"), copy)
+        subprocess.run([sys.executable, copy + "/build.py", "generate"], check=True)
+    command = [PYTHON, os.path.join(HERE, "filter_check.py")] if kind == "Python" else [os.environ.get("EXAMPLES_NODE", "node"), os.path.join(HERE, "filter_check.mjs"), copy + "/javascript"]
+    process = await asyncio.create_subprocess_exec(*command, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env={**os.environ, "PYTHONPATH": copy + "/python", "PYTHONDONTWRITEBYTECODE": "1"})
+    out, wrong = await process.communicate(json.dumps(given).encode())
+    same(process.returncode, 0, wrong.decode()[-1500:])
+    return json.loads(out)
+
+
+@test
+async def filters_agree():
+    world, program, solo, a, b, room, news = await piped("filters_agree")
+    group, cleo = world.add(Group(301, "Trio", [a, b, world.people[1003]])), world.people[1003]
+    flags = {"Python": ("", "i", "m", "s", "im"), "JavaScript": ("", "i", "m", "s", "u", "iu")}
+    kinds = [kind for kind in flags if kind == "Python" or shutil.which(os.environ.get("EXAMPLES_NODE", "node"))]
+
+    def fits_here(kind, pattern, flag):
+        if kind == "Python":
+            import re
+            try:
+                re.compile(pattern)
+            except re.error:
+                return False
+            return "?<name>" not in pattern
+        return not ("u" in flag and any(odd in pattern for odd in ("a{,2}", "\\-", "\\/")))
+
+    cases = {kind: CASES + [["regex", pattern, flag] for pattern in PATTERNS for flag in flags[kind] if fits_here(kind, pattern, flag)] for kind in kinds}
+    rules = {kind: (await looked_at(kind, {"cases": cases[kind], "messages": []}, program.folder))["rules"] for kind in kinds}
+    if len(kinds) == 2:
+        same(json.loads(json.dumps(rules["Python"][:len(CASES) - 3])), rules["JavaScript"][:len(CASES) - 3], "the same filters in both languages")
+    everything = [(kind, n, rule) for kind in kinds for n, rule in enumerate(rules[kind])]
+
+    def talk():
+        for text in TEXTS:
+            world.say(b, a, text)
+        world.say(a, b, "hello from here")
+        world.say(cleo, a, "b world", fwd_from={"_": "messageFwdHeader", "date": 1, "from_name": "x"})
+        world.post(room, b, "team world", mentioned=True), world.post(news, None, "news ping"), world.in_group(group, cleo, "/ping in a group")
+        world.post(room, b, "", service={"_": "messageActionChatEditTitle", "title": "x"})
+        world.say(b, a, "look %", media=telegram.Shown(world.keep("photo", b"x" * 500, 2)), grouped_id=5)
+
+    listening = [{"id": i + 1, "group": i, "kinds": ["message", "channel_post"], "filter": rule} for i, (_, _, rule) in enumerate(everything)]
+    await solo.ask("receiveUpdates", handlers=listening)
+    talk()
+    count = len(TEXTS) + 7
+    await solo.until(lambda: len(solo.updates) >= count, "messages are missing")
+    bodies = lambda: [next(v for k, v in u.items() if k != "update_id") for _, u in solo.updates]
+    messages = bodies()
+    right = {kind: (await looked_at(kind, {"cases": cases[kind], "messages": messages}, program.folder))["fits"] for kind in kinds}
+    asked, needless = 0, collections.Counter()
+    for place, (message, told) in enumerate(zip(messages, solo.told)):
+        for i, (kind, n, rule) in enumerate(everything):
+            wanted, words = right[kind][place][n], (kind, cases[kind][n], message.get("text", message.get("caption")))
+            if i + 1 in told:
+                same(True, wanted, f"told without asking: {words}")
+            elif -i - 1 in told:
+                asked += not wanted
+                needless[kind, str(cases[kind][n])] += not wanted
+            else:
+                same(False, wanted, f"not told: {words}")
+    most = len(messages) * len(everything)
+    assert asked < most / 25, f"asked for nothing {asked} times of {most}: {needless.most_common(10)}"
+
+    needs_us = set()
+    for _ in range(2):
+        solo.updates.clear(), solo.told.clear(), solo.odd.clear()
+        late = lambda i: i + (10 ** 6 if i + 1 in needs_us else 0)
+        await solo.ask("receiveUpdates", handlers=[{**one, "group": late(i), "actions": [{"method": f"none_{i + 1}", "params": {}}]} for i, one in enumerate(listening)] + [{"id": 10 ** 6, "group": 10 ** 7, "kinds": ["message"], "filter": ["in", "text", "END"]}])
+        talk()
+        world.say(b, a, "END")
+        await solo.until(lambda: solo.updates and solo.updates[-1][1].get("message", {}).get("text") == "END", "no end")
+        before = -1
+        while before < len(solo.odd):
+            before = len(solo.odd)
+            await asyncio.sleep(0.5)
+        needs_us |= {-n for told in solo.told for n in told if n < 0}
+    acted = collections.Counter(int(line["description"].split()[0][5:]) for line in solo.odd)
+    asked_us = bodies()
+    ours = {kind: (await looked_at(kind, {"cases": cases[kind], "messages": asked_us}, program.folder))["fits"] for kind in kinds}
+    right = {kind: (await looked_at(kind, {"cases": cases[kind], "messages": [*messages, asked_us[-1]]}, program.folder))["fits"] for kind in kinds}
+    known = collections.Counter()
+    for place, told in enumerate(solo.told):
+        for number in told[:-1] if place == len(solo.told) - 1 else told:
+            kind, n, _ = everything[abs(number) - 1]
+            known[abs(number)] += number > 0 or ours[kind][place][n]
+    for i, (kind, n, rule) in enumerate(everything):
+        same(acted[i + 1] + known[i + 1], sum(row[n] for row in right[kind]), f"actions of {kind} {cases[kind][n]}")
+    print(f"      {most} answers of {len(everything)} filters agree, {asked} needless questions, {sum(acted.values())} of {sum(acted.values()) + sum(known.values())} actions ran in Rust")
+    await solo.end()
+    return world, program
 
 
 @test
@@ -3612,7 +4222,8 @@ async def package(kind, command, check, easy):
     folder = os.path.join(program.folder, "work")
     os.makedirs(folder)
     install(kind, folder)
-    for source in (os.path.join(HERE, check), os.path.join(EXAMPLES, easy)):
+    more = easy.replace("easy", "handlers")
+    for source in (os.path.join(HERE, check), *[os.path.join(EXAMPLES, name) for name in (easy, more)]):
         shutil.copy(source, folder)
     said, process = b"", None
 
@@ -3723,13 +4334,40 @@ async def package(kind, command, check, easy):
         process.send_signal(signal.SIGINT)
         same(await asyncio.wait_for(process.wait(), 10), 0, said.decode()[-1500:])
         await begin(easy)
-        await until("Write .ping")
+        await until("ends the program\n")
         await asyncio.sleep(1)
         same([row[:2] for row in await exchange(".ping", 1, a, b)], [(1002, "pong")])
         os.killpg(process.pid, signal.SIGINT)
         rest = await asyncio.wait_for(process.stdout.read(), 10)
         same((await process.wait(), rest), (0, b""), "Ctrl+C")
+
+        await begin(os.path.basename(more))
+        await until("Anna is ready.")
+        await until("ends the program\n")
+        same([row[:2] for row in await exchange(".ping", 1, a, b)], [(1002, "pong")])
+        number = world.say(b, a, "keep this")
+        world.say(a, b, ".save", reply_to={"_": "messageReplyHeader", "reply_to_msg_id": number})
+        await seen(lambda: any(m["message"] == "keep this" and m.get("fwd_from") for m in there(a)))
+        await seen(lambda: not any(m["message"] == ".save" for m in there(a)))
+        world.post(room, a, ".watch")
+        await seen(lambda: any(m["message"].startswith("New messages of this chat") for m in there(room)))
+        await asyncio.sleep(0.3)
+        world.post(room, b, "watched")
+        await seen(lambda: any(m["message"] == "watched" and m.get("fwd_from") for m in there(a)))
+        same([row[:2] for row in await exchange("/order", 1)], [(1002, "What do you want?")])
+        same([row[:2] for row in await exchange("tea", 1)], [(1002, "How many times tea?")])
+        same([row[:2] for row in await exchange("many", 0)], [])
+        same([row[:2] for row in await exchange("3", 1)], [(1002, "3 times tea, thank you!")])
+        world.delete(room, [9, 10])
+        await until("2 messages were deleted in Team")
+        os.killpg(process.pid, signal.SIGINT)
+        same(await asyncio.wait_for(process.wait(), 10), 0, said.decode()[-1500:])
         print(f"      {kind} package: good")
+    except Exception:
+        if process and process.returncode is None:
+            os.killpg(process.pid, signal.SIGKILL)
+        print((said + await process.stdout.read()).decode()[-3000:])
+        raise
     finally:
         if process and process.returncode is None:
             os.killpg(process.pid, signal.SIGKILL)
@@ -3746,6 +4384,164 @@ async def javascript_package():
     return await package("JavaScript", os.environ.get("EXAMPLES_NODE", "node"), "easy_check.mjs", "javascript/easy.mjs")
 
 
+async def handled(kind, way):
+    world, program, solo, a, b, room, news = await piped(f"{kind.lower()}_handlers_{way}")
+    await solo.end()
+    cleo = world.people[1003]
+    folder = solo.home
+    copy = os.path.join(folder, "packages")
+    shutil.copytree(os.path.join(EXAMPLES, "../packages"), copy)
+    subprocess.run([sys.executable, copy + "/build.py", "generate"], check=True)
+    command = [PYTHON, os.path.join(HERE, "handlers_check.py"), way] if kind == "Python" else [os.environ.get("EXAMPLES_NODE", "node"), os.path.join(HERE, "handlers_check.mjs"), copy + "/javascript/index.js", way]
+    if not shutil.which(command[0]):
+        print("      not installed here:", kind)
+        return world, program
+    about = {"TRUST_KEY": telegram.TRUST, "PYTHONPATH": copy + "/python", "PYTHONUNBUFFERED": "1", "PYTHONDONTWRITEBYTECODE": "1", "USERBOT_API_PROGRAM": os.path.join(HERE, "userbot_api")}
+    process = await asyncio.create_subprocess_exec(*command, cwd=folder, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, env={**os.environ, **about}, start_new_session=True)
+    said, notes = [], []
+
+    async def read():
+        async for line in process.stdout:
+            said.append(line.decode())
+            if said[-1].startswith("NOTE "):
+                notes.append(said[-1][5:].strip().replace("'", '"').replace('", "', '","'))
+    reading = asyncio.create_task(read())
+
+    async def until(true, what):
+        for _ in range(500):
+            if true():
+                return
+            await asyncio.sleep(0.02)
+        raise Wrong(f"{kind} {way}: {what}, sent {[(to.id, q['message']) for to, q in world.sent]}\n{''.join(said)[-3000:]}")
+
+    async def noted(*wanted):
+        await until(lambda: len(notes) >= len(wanted), f"no {wanted}, only {notes}")
+        await asyncio.sleep(0.03)
+        same(sorted(notes), sorted(wanted), f"{kind} {way} notes, {''.join(said)[-1500:]}")
+        notes.clear()
+
+    async def sent(*wanted):
+        await until(lambda: len(world.sent) >= len(wanted), f"no {wanted}")
+        await asyncio.sleep(0.03)
+        same(sorted((to.id, q["message"]) for to, q in world.sent), sorted(wanted), f"{kind} {way} sent {''.join(said)[-1500:]}")
+        world.sent.clear()
+
+    say = lambda text, who=b, **more: world.say(who, a, text, **more)
+    forwarded = lambda who: [u["message"]["message"] for u in who.log if "fwd_from" in u.get("message", {})]
+    waits = lambda count: asyncio.sleep(0.25)
+    try:
+        await noted("ApiError", "TypeError", "TypeError", 'threads True', "up", "start Anna")
+        if way == "async":
+            say("/listen")
+            await sent((1002, "heard"), (1002, "all?"), (1003, "all?"))
+            await noted("Bad Request: chat not found")
+            say("/no groups"), say("cleo says", cleo)
+            await sent((1001, "to me"))
+            world.say(a, a, "from me")
+            await noted('["/no groups","cleo says"]', "done")
+        say("/groups x")
+        await noted('first ["groups","x"]', 'second ["groups","x"]', "later gr")
+        say("/groups", cleo), say("/key"), say("/zero")
+        await noted('KeyError "missing" /key', "zero ZeroDivisionError")
+        say("/auto now")
+        await sent((1002, "/auto now by Ben"))
+        await until(lambda: forwarded(cleo) == ["/auto now"] and forwarded(a) == ["/auto now"] * 2, f"nothing was forwarded {[u['message'] for u in cleo.log]}")
+        say("slow one")
+        await sent((1002, "found it"), (1002, "slow one!"))
+        say("/wrong")
+        await noted("ApiError sendMessage of a handler failed: Bad Request: chat not found")
+        await sent((1002, "x"))
+        for n in range(3):
+            world.post(room, b, f"part {n}", grouped_id=9)
+        await until(lambda: len([u for u in cleo.log if u["message"]["message"].startswith("part")]) == 3, "the album was not copied")
+        people = [b, cleo, *[world.add(Person(2000 + n, f"1555000{2000 + n}", name=f"P{n}")) for n in range(4)]]
+        for person in people:
+            say("/name", person)
+        await sent(*[(p.id, "your name?") for p in people])
+        say("/again", people[1], media=telegram.Shown(world.keep("photo", b"x" * 500, 2)), message="")
+        for person in people:
+            say(person.name, person)
+        await sent(*[(p.id, f"and your age, {p.name}?") for p in people])
+        for person in people:
+            say("33", person)
+        await sent(*[(p.id, f"{p.name} is 33") for p in people])
+        say("/later")
+        await sent((1002, "quick!"), (1002, "no answer within 0.3 seconds"), (1002, "again?"))
+        say("/no"), say("yes")
+        await sent((1002, "thanks"))
+        world.tell(a, {"_": "updateChannelUserTyping", "channel_id": 501, "from_id": BEN_HERE, "action": {"_": "sendMessageTypingAction"}})
+        world.tell(a, {"_": "updateChannelUserTyping", "channel_id": 501, "from_id": BEN_HERE, "action": {"_": "sendMessageCancelAction"}})
+        await noted("typing Ben Team")
+        world.tell(a, {"_": "updateUserStatus", "user_id": 1002, "status": {"_": "userStatusOnline", "expires": 9}})
+        await noted("status Ben online")
+        world.delete(room, [3])
+        await noted("deleted [3]")
+        say("/friend"), say("/add")
+        await noted("added")
+        await waits(1)
+        say("/friend")
+        await noted("friend Ben")
+        say("/remove")
+        await noted("removed")
+        await waits(1)
+        say("/friend"), say("/once")
+        await noted("one more")
+        await waits(1)
+        say("/extra")
+        await noted("extra")
+        await waits(1)
+        say("/extra"), say("/plugin here"), say("/quick"), say("/deep")
+        await sent((1002, "plugin of Anna: /plugin here"), (1002, "Ben & co"), (1002, "deep plugin"))
+        world.ready["messages.sendReaction"] = world.wrap(a, [])
+        say("/like")
+        await until(lambda: len(world.heard) == 5, "not all reactions")
+        same(sorted([r.get("emoticon", "") for r in q["reaction"]] + ["big"] * q.get("big", False) for q in world.heard), sorted([["\U0001f44d"], ["\U0001f525", "big"], ["\U0001f601"], ["\u2764"], []]))
+        await world.stop()
+        await noted("down true" if kind == "JavaScript" else "down True")
+        await world.start()
+        await noted("up")
+        child = int(subprocess.run(["pgrep", "-P", str(process.pid), "userbot_api"], capture_output=True, text=True, check=True).stdout.split()[0])
+        os.kill(child, signal.SIGKILL)
+        await until(lambda: "starting it again" in "".join(said), "no new start")
+        await noted("up")
+        say("/auto again")
+        await sent((1002, "/auto again by Ben"))
+        world.sent.clear()
+        if way == "async":
+            say("/end")
+        else:
+            process.send_signal(signal.SIGTERM)
+        same(await asyncio.wait_for(process.wait(), 10), 0, "".join(said)[-1500:])
+        await reading
+        same([n for n in notes if not n.startswith("over")], ["stop"])
+        same(world.sent[-1][1]["message"], "stopping")
+        same(any("Traceback" in line or "Exception" in line for line in said), False, "".join(said)[-2500:])
+    finally:
+        if process.returncode is None:
+            os.killpg(process.pid, signal.SIGKILL)
+    return world, program
+
+
+@test
+async def python_handlers():
+    return await handled("Python", "sync")
+
+
+@test
+async def python_handlers_async():
+    return await handled("Python", "async")
+
+
+@test
+async def javascript_handlers():
+    return await handled("JavaScript", "sync")
+
+
+@test
+async def javascript_handlers_async():
+    return await handled("JavaScript", "async")
+
+
 @test
 async def solo_examples():
     a, b = anna(), ben()
@@ -3757,7 +4553,7 @@ async def solo_examples():
             continue
         folder = os.path.join(program.folder, name)
         about = {"FOLDER": folder, "PROGRAM": os.path.join(HERE, "userbot_api"), "API_ID": "12345", "API_HASH": "0123456789abcdef" * 2, "TRUST_KEY": telegram.TRUST, "PYTHONUNBUFFERED": "1"}
-        process = await asyncio.create_subprocess_exec(*command, cwd=EXAMPLES, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, env={**os.environ, **about}, start_new_session=True)
+        process = await asyncio.create_subprocess_exec(*command, cwd=EXAMPLES, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, env={**os.environ, **about}, start_new_session=True, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
         said = b""
 
         async def until(text):
@@ -3775,7 +4571,7 @@ async def solo_examples():
             process.stdin.write(b"99999\n")
             await until("the code is wrong")
             process.stdin.write(world.codes[a.phone][0].encode() + b"\n")
-            await until("Write .ping")
+            await until("ends the program\n")
             assert "Logged in as Anna" in said.decode(), said
             before = len(world.sent)
             world.say(b, a, ".ping")

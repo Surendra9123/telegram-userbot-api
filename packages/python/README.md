@@ -27,8 +27,17 @@ async def keep(client, message):
     await message.reply(f"Saved as {path}")
 ```
 
+If nothing but one simple thing should happen, no function is needed. This runs completely inside the program, without a line of Python:
+
+```python
+app.on_message(filters.chat("@news") & filters.contains("sale")).forward("me")
+app.on_call().decline().send("I cannot talk now, please write to me.")
+```
+
+There are [handlers](https://surendra9123.github.io/telegram-userbot-api/handlers/) for messages, albums, reactions, stories, calls, join requests and more. What fits none of your filters never reaches Python, so even a very busy account needs little of the computer.
+
 Works on Linux, Windows and macOS with Python 3.9 or newer.
 
-[Guide](https://surendra9123.github.io/telegram-userbot-api/python/) · [All methods](https://surendra9123.github.io/telegram-userbot-api/methods/) · [Source](https://github.com/Surendra9123/telegram-userbot-api)
+[Guide](https://surendra9123.github.io/telegram-userbot-api/python/) · [Handlers](https://surendra9123.github.io/telegram-userbot-api/handlers/) · [All methods](https://surendra9123.github.io/telegram-userbot-api/methods/) · [Source](https://github.com/Surendra9123/telegram-userbot-api)
 
 The folder `my_account` contains your login. Keep it like a password. Telegram bans accounts that send in bulk or write to many strangers.

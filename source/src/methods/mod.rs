@@ -3,19 +3,24 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
+pub mod account;
 pub mod bots;
+pub mod calls;
 pub mod chats;
 pub mod describe;
 pub mod edit;
 pub mod find;
+pub mod folders;
 pub mod links;
 pub mod list;
+pub mod manage;
 pub mod media;
 pub mod members;
 pub mod message;
 pub mod other;
 pub mod own;
 pub mod send;
+pub mod stories;
 pub mod text;
 pub mod topics;
 
@@ -47,9 +52,9 @@ const ONLY_IN_GET_ME: [(&str, bool); 12] = [
     ("has_topic_sidebar", false),
     ("allows_users_to_create_topics", false),
 ];
-const FOR_BOTS: [&str; 46] = [
+const FOR_BOTS: [&str; 45] = [
     "answer", "approvesuggested", "close", "convertgift", "createinvoice", "declinesuggested", "deletebusiness", "deletemycommands", "editephemeral",
-    "editmessagereplymarkup", "edituserstar", "getbusiness", "getgame", "getmanaged", "getmycommands", "getmydefault", "getchatmenu", "getmystar",
+    "editmessagereplymarkup", "edituserstar", "getbusiness", "getgame", "getmanaged", "getmycommands", "getmydefault", "getchatmenu",
     "getstar", "refund", "replacemanaged", "save", "sendgame", "sendinvoice", "setbusiness", "setchatmenu", "setmycommands", "setpassport",
     "deleteephemeral", "editmessagewidget", "editsharedwidget", "readbusiness", "removebusiness", "removechatverification", "removeuserverification",
     "sendchatjoinrequestwebapp", "sendmessagedraft", "sendrichmessagedraft", "sendsharedwidget", "sendwidget", "setgame", "setmanaged", "setmydefault",
@@ -91,6 +96,14 @@ impl Params {
 
     pub fn real(&self, name: &str) -> Option<f64> {
         self.get(name).and_then(|v| v.as_f64().or_else(|| v.as_str()?.trim().parse().ok())).filter(|n: &f64| n.is_finite())
+    }
+
+    pub fn needed(&self, name: &str) -> Result<String, ApiError> {
+        self.text(name).ok_or_else(|| ApiError::bad(format!("{name} is empty")))
+    }
+
+    pub fn limit(&self, most: i64) -> i64 {
+        self.int("limit").unwrap_or(most).clamp(1, most)
     }
 
     pub fn message_id(&self) -> Result<i64, ApiError> {
@@ -140,6 +153,31 @@ pub async fn people(me: &Rc<Account>, params: &Params) -> Result<Vec<i64>, ApiEr
         out.push(person(me, &one, "user_id").await?);
     }
     Ok(out)
+}
+
+pub async fn chats_in(me: &Rc<Account>, params: &Params, name: &str) -> Result<Vec<i64>, ApiError> {
+    let given = match params.get(name) {
+        None => return Ok(Vec::new()),
+        Some(Value::String(text)) if !text.starts_with('[') => vec![text.clone().into()],
+        Some(_) => match params.whole(name)? {
+            Some(Value::Array(all)) => all,
+            other => other.into_iter().collect(),
+        },
+    };
+    let mut out = Vec::new();
+    for who in given {
+        out.push(target_of(me, &who).await?);
+    }
+    Ok(out)
+}
+
+pub async fn set(me: &Rc<Account>, method: &str, ask: Value) -> Result<Value, ApiError> {
+    send::unchanged(me.call(method, &ask).await).map_err(|e| send::plainly(e, "")).map(|_| true.into())
+}
+
+pub async fn repeat(me: &Rc<Account>, method: &str, ask: Value) -> Result<Value, ApiError> {
+    while me.call(method, &ask).await.map_err(|e| send::plainly(e, ""))?["offset"].as_i64().unwrap_or(0) > 0 {}
+    Ok(true.into())
 }
 
 pub async fn fetch(me: &Rc<Account>, chat: i64, ids: &[i64]) -> Result<Vec<Value>, ApiError> {
@@ -256,7 +294,11 @@ pub async fn run(me: &Rc<Account>, method: &str, params: Params) -> Result<Strin
         "editchatsubscriptioninvitelink" => links::edit(me, p, true).await?,
         "revokechatinvitelink" => links::revoke(me, p).await?,
         "getchatinvitelinks" => links::list(me, p).await?,
-        "getchatjoinrequests" => links::requests(me, p).await?,
+        "getchatjoinrequests" => links::people(me, p, true).await?,
+        "getchatinvitelinkmembers" => links::people(me, p, false).await?,
+        "deletechatinvitelink" => links::delete(me, p).await?,
+        "approveallchatjoinrequests" => links::decide_all(me, p, true).await?,
+        "declineallchatjoinrequests" => links::decide_all(me, p, false).await?,
         "approvechatjoinrequest" => links::decide(me, p, true).await?,
         "declinechatjoinrequest" => links::decide(me, p, false).await?,
         "getinvitelinkinfo" => links::look(me, p).await?,
@@ -323,6 +365,61 @@ pub async fn run(me: &Rc<Account>, method: &str, params: Params) -> Result<Strin
         "clickbutton" => bots::click(me, p).await?,
         "getinlinebotresults" => bots::inline_results(me, p).await?,
         "sendinlinebotresult" => bots::send_result(me, p).await?,
+        "getmediagroup" => edit::album(me, p).await?,
+        "copymediagroup" => edit::forward_album(me, p, true).await?,
+        "forwardmediagroup" => edit::forward_album(me, p, false).await?,
+        "transcribeaudio" => manage::transcribe(me, p).await?,
+        "addchecklisttasks" => manage::add_tasks(me, p).await?,
+        "markchecklisttasks" => manage::mark_tasks(me, p).await?,
+        "setchatoptions" => manage::options(me, p).await?,
+        "setchatavailablereactions" => manage::available_reactions(me, p).await?,
+        "setchatdiscussiongroup" => manage::discussion_group(me, p).await?,
+        "getchatonlinecount" => manage::online_count(me, p).await?,
+        "getchateventlog" => manage::events(me, p).await?,
+        "deleteuserhistory" => manage::forget_member(me, p).await?,
+        "searchchats" => account::search(me, p).await?,
+        "getsimilarchats" => account::similar(me, p).await?,
+        "gettopchats" => account::top_chats(me, p).await?,
+        "importcontacts" => account::import(me, p).await?,
+        "getblockedusers" => account::blocked(me, p).await?,
+        "getmysessions" => account::sessions(me).await?,
+        "terminatesession" => account::end_session(me, p).await?,
+        "terminateothersessions" => account::end_others(me).await?,
+        "confirmsession" => account::confirm_session(me, p).await?,
+        "getprivacy" => account::privacy(me, p, false).await?,
+        "setprivacy" => account::privacy(me, p, true).await?,
+        "setmyemojistatus" => account::emoji_status(me, p).await?,
+        "setmybirthday" => account::birthday(me, p).await?,
+        "setmypersonalchannel" => account::personal_channel(me, p).await?,
+        "getmystarbalance" => account::stars(me).await?,
+        "getavailablereactions" => account::reactions(me).await?,
+        "getmystickersets" => account::sticker_sets(me).await?,
+        "addstickerset" => account::sticker_set(me, p, true).await?,
+        "removestickerset" => account::sticker_set(me, p, false).await?,
+        "getwebappurl" => account::web_app(me, p).await?,
+        "getchatfolders" => folders::list(me).await?,
+        "createchatfolder" => folders::make(me, p, true).await?,
+        "editchatfolder" => folders::make(me, p, false).await?,
+        "deletechatfolder" => folders::delete(me, p).await?,
+        "addchatstofolder" => folders::chats(me, p, true).await?,
+        "removechatsfromfolder" => folders::chats(me, p, false).await?,
+        "setchatfolderorder" => folders::order(me, p).await?,
+        "sendstory" => stories::send(me, p).await?,
+        "editstory" => stories::change(me, p).await?,
+        "deletestory" | "deletestories" => stories::delete(me, p).await?,
+        "getstories" => stories::some(me, p).await?,
+        "getchatstories" => stories::list(me, p).await?,
+        "getactivestories" => stories::active(me, p).await?,
+        "pinstories" => stories::pin(me, p, true).await?,
+        "unpinstories" => stories::pin(me, p, false).await?,
+        "readstories" => stories::read(me, p).await?,
+        "setstoryreaction" => stories::react(me, p).await?,
+        "getstoryviewers" => stories::viewers(me, p).await?,
+        "startvideochat" => calls::start(me, p).await?,
+        "endvideochat" => calls::end(me, p).await?,
+        "setvideochattitle" => calls::title(me, p).await?,
+        "invitetovideochat" => calls::invite(me, p).await?,
+        "declinecall" => calls::decline(me, p).await?,
         "getmyname" => own::name(me).await?,
         "getmydescription" => json!({ "description": own::about(me).await? }),
         "getmyshortdescription" => json!({ "short_description": own::about(me).await? }),
@@ -353,8 +450,8 @@ async fn get_updates(me: &Rc<Account>, params: &Params) -> Result<String, ApiErr
     let kinds = allowed(params)?;
     let limit = params.int("limit").unwrap_or(MOST_UPDATES).clamp(1, MOST_UPDATES) as usize;
     let timeout = params.int("timeout").unwrap_or(0) as f64;
-    let (_, found) = updates::next(me, params.int("offset").unwrap_or(0), limit, timeout, kinds).await?;
-    Ok(format!("[{}]", found.join(",")))
+    let (_, found) = updates::next(me, params.int("offset").unwrap_or(0), limit, timeout, kinds, false).await?;
+    Ok(format!("[{}]", found.into_iter().map(|u| u.1).collect::<Vec<_>>().join(",")))
 }
 
 pub async fn log_out(me: &Rc<Account>) -> Result<Value, ApiError> {

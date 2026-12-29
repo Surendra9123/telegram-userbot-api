@@ -3,10 +3,11 @@
 # Licensed under the MIT License, see the file LICENSE
 # SPDX-License-Identifier: MIT
 
-import asyncio, json, os, re, subprocess, sys, time
+import asyncio, base64, contextlib, json, os, re, struct, subprocess, sys, time
 
 PART = 1 << 20
 TEXT = "This is message number {} of the comparison"
+ANSWER = "It costs 5 euros"
 API = {"API_ID": "12345", "API_HASH": "0123456789abcdef" * 2}
 
 
@@ -177,6 +178,34 @@ class Pipe(Program):
         await self.ask("downloadFile", file_id=self.file, path=path)
 
 
+def session_of(about, number):
+    text = struct.pack(">BI?256sQ?", 2, 12345, False, bytes.fromhex(about["keys"][number]), about["ids"][number], False)
+    return base64.urlsafe_b64encode(text).decode().rstrip("=")
+
+
+class Package(Client):
+    async def start(self):
+        os.environ.update(TRUST_KEY=self.about["trust"], USERBOT_API_PROGRAM=self.about["program"])
+        sys.path.insert(0, os.environ["PACKAGE"])
+        import telegram_userbot_api as library
+        self.library = library
+        self.app = library.Client("data", *API.values(), session_string=session_of(self.about, 0))
+        with contextlib.redirect_stdout(sys.stderr):
+            await self.app.start()
+        await self.app.get_chat("@ben_b")
+        return {"pid": self.app._engine.process.pid, "ready": time.time() - self.about["began"]}
+
+    async def answer(self):
+        @self.app.on_message(self.library.filters.command("price"))
+        async def price(message):
+            await message.reply(ANSWER)
+
+
+class Action(Package):
+    async def answer(self):
+        self.app.on_message(self.library.filters.command("price")).reply(ANSWER)
+
+
 class Library(Client):
     async def start(self):
         self.app, self.more = await self.log_in(0), []
@@ -189,23 +218,30 @@ class Library(Client):
 
 class Kurigram(Library):
     async def log_in(self, number):
-        import base64, struct
-        from pyrogram import Client as App, raw, types
-        text = struct.pack(">BI?256sQ?", 2, 12345, False, bytes.fromhex(self.about["keys"][number]), self.about["ids"][number], False)
-        app = App(f"account{number}", session_string=base64.urlsafe_b64encode(text).decode().rstrip("="), in_memory=True)
+        from pyrogram import Client as App, handlers, raw, types
+        app = App(f"account{number}", session_string=session_of(self.about, number), in_memory=True)
 
         async def get_me():
             return await types.User._parse(app, (await app.invoke(raw.functions.users.GetUsers(id=[raw.types.InputUserSelf()])))[0])
         app.get_me = get_me
-        app.on_message()(self.handle)
+        placed = app.add_handler(handlers.MessageHandler(self.handle))
         await app.start()
         if not number:
+            self.placed = placed
             await app.get_users("ben_b")
         return app
 
     async def handle(self, app, message):
         if message.text and not message.outgoing:
             self.got()
+
+    async def answer(self):
+        from pyrogram import filters
+        self.app.remove_handler(*self.placed)
+
+        @self.app.on_message(filters.command("price"))
+        async def price(app, message):
+            await message.reply(ANSWER)
 
     async def send(self, count, width):
         await many(count, width, lambda n: self.app.send_message(self.about["friend"], TEXT.format(n)))
@@ -238,6 +274,14 @@ class Telethon(Library):
         if event.message.message:
             self.got()
 
+    async def answer(self):
+        from telethon import events
+        self.app.remove_event_handler(self.handle)
+
+        @self.app.on(events.NewMessage(pattern=r"/price\b"))
+        async def price(event):
+            await event.reply(ANSWER)
+
     async def send(self, count, width):
         await many(count, width, lambda n: self.app.send_message(self.about["friend"], TEXT.format(n)))
 
@@ -249,7 +293,7 @@ class Telethon(Library):
 
 
 async def main():
-    kind = {"server": Server, "pipe": Pipe, "kurigram": Kurigram, "telethon": Telethon}[sys.argv[1]]
+    kind = {"server": Server, "pipe": Pipe, "kurigram": Kurigram, "telethon": Telethon, "function": Package, "action": Action}[sys.argv[1]]
     client = kind(json.loads(sys.stdin.readline()))
     loop = asyncio.get_running_loop()
     while line := await loop.run_in_executor(None, sys.stdin.readline):

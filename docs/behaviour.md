@@ -9,7 +9,7 @@ nav_order: 11
 * Lost connections, outages, wrong clocks and changed servers: it connects again by itself.
 * An account is never used over IPv4 and IPv6 at the same time, because Telegram cancels such a login for good. If one of the two is dead, all connections change to the other one after about 45 seconds.
 * Missed updates: every gap in Telegram's numbering is noticed and fetched, also after a restart or a crash.
-* Every update is stored before it is handed out, so a crash does not lose one.
+* No update is lost in a crash. The server stores every update before it hands it out. [Without a server](pipe.md) it hands them out at once and stores them at the same time, what was not stored yet comes again from Telegram.
 * Uploads and downloads go on after a lost connection. They have their own connections, so messages do not wait for them.
 * An expired `file_id` is renewed through the message, profile or sticker set it came from.
 * Names: if a message mentions people or channels this account does not know yet, their names are fetched before the message is reported.

@@ -95,9 +95,9 @@ class Params:
 
 
 class Engine:
-    def __init__(self, folder: Path, environment: Dict[str, str], patience: float, on_update: Callable[[Dict[str, Any]], None], on_restart: Callable[[], None]):
+    def __init__(self, folder: Path, environment: Dict[str, str], patience: float, on_update: Callable[[Dict[str, Any], List[int]], None], on_problem: Callable[[ApiError], None], on_restart: Callable[[], None]):
         self.command, self.environment = [program_path(), "pipe", str(folder)], {**os.environ, **environment}
-        self.patience, self.on_update, self.on_restart = patience, on_update, on_restart
+        self.patience, self.on_update, self.on_problem, self.on_restart = patience, on_update, on_problem, on_restart
         self.numbers, self.answers = itertools.count(1), {}
         self.lock = threading.Lock()
         self.ending = self.worked = False
@@ -124,14 +124,18 @@ class Engine:
             self.worked, self.rest = True, 1
             line = json.loads(raw)
             if "update" in line:
-                if raw in before:
+                same = raw.partition(b'"update":')[2]
+                if same in before:
                     continue
-                self.last_updates.append(raw)
-                self.on_update(line["update"])
+                self.last_updates.append(same)
+                try:
+                    self.on_update(line["update"], line.get("for", []))
+                except Exception:
+                    log.exception("An update cannot be handed over")
             elif line.get("id") in self.answers:
                 self._answered(*self.answers.pop(line["id"]), line)
             else:
-                log.warning("%s", line.get("description", line))
+                self.on_problem(error_of(line))
         process.wait()
         errors.join(2)
         why = self.last_words[-1] if self.last_words else "the program has ended"

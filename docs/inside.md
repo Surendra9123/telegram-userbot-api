@@ -26,7 +26,7 @@ source/src/system.rs  what is different on Linux, macOS and Windows
 source/src/schema     Telegram's types to JSON and back
 source/src/files      file ids, uploads, downloads, other data centers
 source/src/accounts   accounts, logins, known chats
-source/src/updates    order of the updates, gaps, getUpdates, webhook
+source/src/updates    order of the updates, gaps, getUpdates, webhook, filters and actions of the handlers
 source/src/methods    the methods, text formatting, messages
 source/src/config.rs  the settings and their usual values
 source/src/limits.rs  what an account may use

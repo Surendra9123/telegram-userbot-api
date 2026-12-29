@@ -5,7 +5,7 @@
 
 use super::send::{formatted, plainly};
 use super::text::{self, from_telegram};
-use super::{one_message, person, target, target_of, Params};
+use super::{describe, one_message, person, target, target_of, Params};
 use crate::accounts::peers::{channel_id, chat_id_of, CHANNEL_BASE};
 use crate::accounts::{Account, ApiError};
 use crate::schema::encode::{Book, Side};
@@ -64,23 +64,9 @@ pub fn user(me: &Account, item: &Value) -> Value {
     if item["phone"].as_str().is_some_and(|p| !p.is_empty()) {
         out["phone_number"] = item["phone"].clone();
     }
-    let status = &item["status"];
-    out["status"] = match status["_"].as_str().unwrap_or("") {
-        _ if item["bot"] == true => return out,
-        "userStatusOnline" => {
-            out["next_offline_date"] = status["expires"].clone();
-            "online"
-        }
-        "userStatusOffline" => {
-            out["last_online_date"] = status["was_online"].clone();
-            "offline"
-        }
-        "userStatusRecently" => "recently",
-        "userStatusLastWeek" => "last_week",
-        "userStatusLastMonth" => "last_month",
-        _ => "long_ago",
+    if item["bot"] != true {
+        describe::status(&mut out, &item["status"]);
     }
-    .into();
     out
 }
 
@@ -178,13 +164,13 @@ fn who(me: &Account, peer: &Value) -> (&'static str, Value) {
 
 pub async fn reactions(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let chat = target(me, params, "chat_id").await?;
-    let mut ask = json!({ "peer": chat, "id": params.message_id()?, "limit": params.int("limit").unwrap_or(MOST).clamp(1, MOST) });
+    let mut ask = json!({ "peer": chat, "id": params.message_id()?, "limit": params.limit(MOST) });
     if let Some(offset) = params.text("offset") {
         ask["offset"] = offset.into();
     }
     let answer = me.call("messages.getMessageReactionsList", &ask).await.map_err(|e| plainly(e, ""))?;
     let one = |r: &Value| {
-        let mut out = json!({ "type": super::describe::reaction(&r["reaction"]), "date": r["date"] });
+        let mut out = json!({ "type": describe::reaction(&r["reaction"]), "date": r["date"] });
         let (name, value) = who(me, &r["peer_id"]);
         out[name] = value;
         if r["big"] == true {

@@ -9,7 +9,7 @@ nav_order: 1.2
 The package brings the finished program along. There is nothing to compile, no server to start and no other package to install. It works on Linux, Windows and macOS with Node.js 20.19 or newer. Types for TypeScript are included.
 
 ```bash
-npm install https://github.com/Surendra9123/telegram-userbot-api/releases/download/v0.1.0/telegram-userbot-api-0.1.0.tgz
+npm install https://github.com/Surendra9123/telegram-userbot-api/releases/download/v0.2.0/telegram-userbot-api-0.2.0.tgz
 ```
 
 ## The first program
@@ -65,7 +65,14 @@ app.onMessage(filters.privateChat, filters.incoming, filters.photo, async (messa
 });
 ```
 
-Only the first handler whose filters fit gets the message. There are also `onEditedMessage`, `onDeletedMessages` and, for all other [kinds of updates](updates.md), `onUpdate("message_reaction_count", …)`.
+Only the first handler whose filters fit gets the message. If nothing but one simple thing should happen, no function is needed, and nothing answers faster:
+
+```js
+app.onMessage(filters.me, filters.command("ping")).reply("pong");
+app.onMessage(filters.chat("@news"), filters.contains("sale")).forward("me");
+```
+
+There are handlers for edited and deleted messages, albums, reactions, stories, typing, calls, join requests and [much more](handlers.md). The same page explains groups, questions with `ask`, errors, and handlers in several files.
 
 Messages that arrive while your program is not running are handed over at the next start. `{ skipUpdates: true }` leaves them out.
 
@@ -79,14 +86,20 @@ Messages that arrive while your program is not running are handed over at the ne
 | `command("ping")` | `.ping` and `/ping`, the words are then in `message.command` |
 | `command("ping", "!")` | `!ping` |
 | `regex(/(\d+) euros/)` | the result is then in `message.matches` |
-| `text`, `caption`, `photo`, `video`, `audio`, `voice`, `document`, `animation`, `sticker`, `videoNote`, `location`, `contact`, `poll`, `media` | the content |
-| `reply`, `forwarded`, `edited`, `service`, `bot`, `newChatMembers`, `leftChatMember` | other properties |
+| `contains(["sale", "discount"])` | one of these words is somewhere in the text |
+| `field("document.mime_type", "application/pdf")` | any field, with one of these values |
+| `create(function)` | your own function says yes |
+| `text`, `caption`, `photo`, `video`, `audio`, `voice`, `document`, `animation`, `sticker`, `videoNote`, `location`, `venue`, `contact`, `poll`, `dice`, `media`, `mediaGroup` | the content |
+| `reply`, `quote`, `forwarded`, `edited`, `mentioned`, `bot`, `viaBot`, `senderChat`, `forum`, `topic`, `linkedChannel`, `mediaSpoiler` | other properties |
+| `service`, `newChatMembers`, `leftChatMember`, `newChatTitle`, `newChatPhoto`, `pinnedMessage` | messages of Telegram about the chat |
 
 `filters.any(a, b)` fits if one of them does, `filters.not(a)` if it does not. A function works as a filter too: `(message) => message.text === "hi"`.
 
 ### What a message can do
 
-`reply`, `replyPhoto`, `replyVideo`, `replyDocument`, `replyAudio`, `replyVoice`, `replySticker`, `replyMediaGroup`, `answer` (without a quote), `edit`, `editCaption`, `editMedia`, `delete`, `forward("me")`, `copy("me")`, `pin`, `unpin`, `react`, `read`, `click`, `vote`, `translate`, `download`.
+`reply`, `replyPhoto`, `replyVideo`, `replyDocument`, `replyAudio`, `replyVoice`, `replySticker`, `replyMediaGroup`, `answer` (without a quote), `edit`, `editCaption`, `editMedia`, `delete`, `forward("me")`, `copy("me")`, `copyMediaGroup("me")`, `pin`, `unpin`, `react("👍")`, `read`, `click`, `vote`, `stopPoll`, `translate`, `transcribe`, `ask`, `download`.
+
+A chat, a person, a story, a call and the others have such methods too, for example `message.chat.mute()` or `message.from.block()`.
 
 `console.log(message)` shows everything that is in it. The names are the ones of the [Bot API](https://core.telegram.org/bots/api#message).
 
@@ -141,6 +154,7 @@ An error in a handler is printed and the program goes on. After an outage it con
 | `skipUpdates` | `false` | leave out what arrived while the program was not running |
 | `sleepThreshold` | `60` | the longest break in seconds that is waited for by itself |
 | `workdir` | the current folder | where the folder of the account is |
+| `plugins` | | a folder with files full of [handlers](handlers.md#several-files) |
 
 Everything else, such as limits and the log, can be written into `my_account/.env`, see [Settings](settings.md).
 

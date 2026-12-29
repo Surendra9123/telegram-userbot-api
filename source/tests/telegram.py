@@ -32,7 +32,7 @@ get_future_salts#b921bd04 num:int = FutureSalts;
 """
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCHEMA = tl.Schema(os.path.join(HERE, os.environ.get("SCHEMA", "api.tl")))
-_file = os.path.join(HERE, f".mtproto.{os.getpid()}.tl")
+_file = os.path.join(HERE, f".mtproto.{os.urandom(6).hex()}.tl")
 open(_file, "w").write(MTPROTO)
 _more = tl.Schema(_file)
 os.remove(_file)
@@ -163,6 +163,7 @@ class World:
         self.sent, self.seen, self.codes, self.asked = [], {}, {}, []
         self.tokens, self.log, self.unknown = {}, [], collections.Counter()
         self.refuse, self.flood = {}, None
+        self.ready, self.heard = {}, []
         self.rtt, self.push_delay = 0.002, 0.0
         self.lost_pushes = self.late_pushes = self.lost_answers = self.zipped = 0.0
         self.slow_dialogs = 0
@@ -352,6 +353,12 @@ class World:
     def wrap(self, person, updates, users=(), chats=()):
         return {"_": "updates", "updates": list(updates), "users": [u.user(person) for u in users], "chats": [c.chat(person) for c in chats], "date": int(self.time()), "seq": 0}
 
+    def all_of(self, person):
+        return {"chats": [r.chat(person) for r in [*self.rooms.values(), *self.groups.values()]], "users": [p.user(person) for p in self.people.values()]}
+
+    def tell(self, person, *updates):
+        self.push(person, {"_": "updates", "updates": list(updates), **self.all_of(person), "date": int(self.time()), "seq": 0})
+
     def push(self, person, body, but=None):
         for session in list(self.sessions.values()):
             if session.key.person is person and session.listening and session is not but and session.conn:
@@ -523,6 +530,10 @@ class World:
             return self.file_part(key, q)
         if key.dc != person.dc:
             raise Refusal(401, "AUTH_KEY_UNREGISTERED")
+        if name in self.ready:
+            self.heard.append(q)
+            given = self.ready[name]
+            return given(person, q) if callable(given) else given
         if q.get("schedule_date"):
             return self.office.desk.schedule(person, q)
         if name == "auth.exportAuthorization":

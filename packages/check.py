@@ -11,10 +11,10 @@ from telegram_userbot_api.engine import Engine, program_path
 folder = tempfile.mkdtemp()
 keys = {"API_ID": "1", "API_HASH": "0" * 32}
 quiet = lambda *_: None
-engine = Engine(folder, keys, 0, quiet, quiet)
+engine = Engine(folder, keys, 0, quiet, quiet, quiet)
 assert engine.ask("admin/getAccounts", {}).result(20)["accounts"] == []
 
-second = Engine(folder, keys, 0, quiet, quiet)
+second = Engine(folder, keys, 0, quiet, quiet, quiet)
 try:
     second.ask("admin/getAccounts", {}).result(20)
     sys.exit("the same folder was opened twice")
@@ -59,5 +59,8 @@ shutil.rmtree(folder)
 
 app = Client("nobody", workdir=folder)
 app.on_message(filters.me & filters.command("ping"))(lambda message: message.reply("pong"))
+app.on_album(filters.chat("me") & ~filters.regex("^no")).forward(["me", 5]).react("\N{THUMBS UP SIGN}")
+asked = [handler.wish(app, 1, 0) for handler, _ in app._placed.values()]
+assert [len(one["actions"]) for one in asked] == [0, 3] and asked[1]["filter"] == ["and", ["who", "chat", ["me"]], ["not", ["regex", "^no", ""]]], asked
 assert not os.path.exists(folder)
 print("Good:", platform.system(), platform.machine(), "Python", platform.python_version())

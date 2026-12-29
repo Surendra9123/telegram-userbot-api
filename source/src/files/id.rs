@@ -17,6 +17,7 @@ pub const FROM_MESSAGE: u8 = 0;
 pub const FROM_PROFILE: u8 = 1;
 pub const FROM_SET: u8 = 2;
 pub const FROM_EMOJI: u8 = 3;
+pub const FROM_STORY: u8 = 4;
 
 const BIG: &str = "c";
 const SMALL: &str = "a";

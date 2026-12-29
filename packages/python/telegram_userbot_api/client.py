@@ -9,6 +9,7 @@ import asyncio
 import atexit
 import getpass
 import inspect
+import itertools
 import logging
 import os
 import re
@@ -16,18 +17,22 @@ import signal
 import sys
 import threading
 import time
-from concurrent.futures import Future
+from concurrent.futures import Future, InvalidStateError
 from concurrent.futures import TimeoutError as NotYet
 from pathlib import Path
 from queue import SimpleQueue
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple, Union
 
+from . import filters as tests
 from .engine import ApiError, Engine
+from .events import Actions, ConnectHandler, DisconnectHandler, ErrorHandler, Handler, Life, LifeHandler, StartHandler, StopHandler, plugins
+from .handlers import Handlers, MessageHandler
 from .methods import Methods
-from .objects import shaped
-from .types import DeletedMessages, Message, User
+from .objects import ContinuePropagation, StopPropagation, shaped
+from .types import User
 
-NEW, EDITED, DELETED = ("message", "channel_post"), ("edited_message", "edited_channel_post"), ("deleted_messages",)
+SHAPES = {kind: one.shape for one in Handler.__subclasses__() for kind in one.kinds}
+FIRST = -(2 ** 60)
 ENDINGS = {"photo": "jpg", "video": "mp4", "animation": "mp4", "video_note": "mp4", "audio": "mp3", "voice": "ogg", "sticker": "webp"}
 WITH_FILES = ("document", "photo", "video", "animation", "audio", "voice", "video_note", "sticker")
 WHERE = "https://my.telegram.org"
@@ -52,37 +57,63 @@ def result_of(future: "Future[Any]") -> Any:
                 return future.result()
 
 
-def finished(value: Any) -> Any:
+def finished(value: Any = None) -> "Future[Any]":
     future: "Future[Any]" = Future()
     future.set_result(value)
-    return result_of(future)
+    return future
 
 
-def wants(handler: Callable[..., Any]) -> int:
+def after(future: "Future[Any]", value: Any) -> "Future[Any]":
+    out: "Future[Any]" = Future()
+    future.add_done_callback(lambda _: out.set_result(value))
+    return out
+
+
+def run_into(future: "Future[Any]", function: Callable[..., Any], *given: Any) -> None:
     try:
-        kinds = (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
-        return min(sum(p.kind in kinds and p.default is p.empty for p in inspect.signature(handler).parameters.values()), 2)
-    except (TypeError, ValueError):
-        return 1
+        settle(future, function(*given))
+    except BaseException as problem:
+        settle(future, problem=problem)
+
+
+def settle(future: "Future[Any]", value: Any = None, problem: Optional[BaseException] = None) -> bool:
+    try:
+        future.set_exception(problem) if problem else future.set_result(value)
+        return True
+    except InvalidStateError:
+        return False
 
 
 class Workers:
     def __init__(self, most: int):
         self.jobs: "SimpleQueue[Any]" = SimpleQueue()
+        self.lock = threading.Lock()
         self.most, self.count = most, 0
 
     def add(self, *job: Any) -> None:
         self.jobs.put(job)
-        if self.count < self.most:
+        with self.lock:
+            if self.count >= self.most:
+                return
             self.count += 1
-            threading.Thread(target=self._work, name="handler", daemon=True).start()
+        threading.Thread(target=self._work, name="handler", daemon=True).start()
 
     def _work(self) -> None:
-        for handler, *given in iter(self.jobs.get, None):
+        for work, *given in iter(self.jobs.get, None):
             try:
-                handler(*given)
-            except Exception:
+                work(*given)
+            except BaseException:
                 log.exception("A handler has failed")
+            with self.lock:
+                if self.count > self.most:
+                    self.count -= 1
+                    return
+
+    def change(self, more: int) -> None:
+        with self.lock:
+            self.most += more
+        if more > 0:
+            self.add(int)
 
     def end(self) -> None:
         for _ in range(self.count):
@@ -131,8 +162,13 @@ def by_count(page: Any, params: Dict[str, Any]) -> Tuple[Any, bool]:
     return page.members, params["offset"] < page.total_count
 
 
-class Client(Methods):
+class Client(Methods, Handlers):
     me: User
+    on_start = Life(StartHandler)
+    on_stop = Life(StopHandler)
+    on_connect = Life(ConnectHandler)
+    on_disconnect = Life(DisconnectHandler)
+    on_error = Life(ErrorHandler)
 
     def __init__(
         self,
@@ -148,38 +184,46 @@ class Client(Methods):
         sleep_threshold: float = 60,
         workers: int = 16,
         workdir: Union[str, "os.PathLike[str]"] = ".",
+        plugins: Union[None, str, Dict[str, Any]] = None,
     ):
         self.name, self.folder = name, Path(workdir, name).absolute()
         self.api_id, self.api_hash = api_id, api_hash
         self.phone_number, self.password, self.session_string = phone_number, password, session_string
         self.parse_mode, self.skip_updates, self.sleep_threshold, self.workers = parse_mode, skip_updates, sleep_threshold, workers
+        self.plugins = plugins
         self._engine: Optional[Engine] = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._own_loop = False
         self._workers: Optional[Workers] = None
-        self._handlers: List[Tuple[Tuple[str, ...], Optional[Callable[[Any], Any]], Callable[..., Any], int]] = []
-        self._heard: set = set()
+        self._placed: Dict[int, Tuple[Handler, int]] = {}
+        self._numbers = itertools.count(1)
+        self._heard: List[Dict[str, Any]] = []
+        self._expected: "Set[Future[Any]]" = set()
         self._ended: "Future[None]" = Future()
-        self._starting = threading.RLock()
+        self._starting, self._listening = threading.RLock(), threading.RLock()
+        self._stopping = self._plugged = False
 
     def __repr__(self) -> str:
         return f"<Client {self.name!r}>"
 
-    def _ask(self, method: str, params: Dict[str, Any], kind: str = "") -> "Future[Any]":
+    def _request(self, method: str, params: Dict[str, Any], kind: str = "") -> "Future[Any]":
         if not self._engine:
             self._start()
         return self._engine.ask(method, params, lambda result: shaped(result, kind, self), self._account)
 
     def _run(self, name: str, gives: str, more: Dict[str, Any], **params: Any) -> Any:
-        if self.parse_mode and "parse_mode" in params and params["parse_mode"] is None and not (params.get("entities") or params.get("caption_entities")):
-            params["parse_mode"] = self.parse_mode
-        return result_of(self._ask(name, {**params, **more}, gives))
+        return result_of(self._request(name, {**self._styled(params), **more}, gives))
+
+    def _styled(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        if not self.parse_mode or params.get("parse_mode", "") is not None or params.get("entities") or params.get("caption_entities"):
+            return params
+        return {**params, "parse_mode": self.parse_mode}
 
     def call(self, method: str, /, **params: Any) -> Any:
-        return result_of(self._ask(method, params))
+        return result_of(self._request(method, params))
 
     def invoke(self, method: str, /, **params: Any) -> Any:
-        return result_of(self._ask("raw/" + method, params))
+        return result_of(self._request("raw/" + method, params))
 
     def history(self, chat_id: Union[int, str], limit: int = 0, **more: Any) -> Pages:
         return self._pages("getChatHistory", "Messages", limit, 100, older, chat_id=chat_id, **more)
@@ -194,7 +238,7 @@ class Client(Methods):
         return self._pages("getChatMembers", "ChatMembers", limit, 200, by_count, chat_id=chat_id, **more)
 
     def _pages(self, method: str, kind: str, limit: int, step: int, go_on: Callable[[Any, Dict[str, Any]], Tuple[Any, bool]], **params: Any) -> Pages:
-        return Pages(lambda **given: self._ask(method, given, kind), limit, step, params, go_on)
+        return Pages(lambda **given: self._request(method, given, kind), limit, step, params, go_on)
 
     def download(self, what: Any, path: Optional[Union[str, "os.PathLike[str]"]] = None) -> Any:
         file_id, name = file_in(what)
@@ -207,88 +251,211 @@ class Client(Methods):
             self._start()
         return result_of(self._engine.ask("downloadFile", {"file_id": file_id, "path": whole}, lambda _: whole, self._account))
 
-    def on_message(self, test: Optional[Callable[[Message], Any]] = None) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
-        return self.on_update(NEW, test)
-
-    def on_edited_message(self, test: Optional[Callable[[Message], Any]] = None) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
-        return self.on_update(EDITED, test)
-
-    def on_deleted_messages(self, test: Optional[Callable[[DeletedMessages], Any]] = None) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
-        return self.on_update(DELETED, test)
-
-    def on_update(self, kinds: Union[str, Tuple[str, ...]], test: Optional[Callable[[Any], Any]] = None) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
-        if callable(test) and wants(test) == 0:
-            raise TypeError("a filter must take the message")
-
-        def add(handler: Callable[..., Any]) -> Callable[..., Any]:
-            self.add_handler(handler, test, kinds)
+    def on_update(self, kinds: Union[str, Iterable[str]], filters: Optional[Callable[..., Any]] = None, group: int = 0) -> Actions:
+        def make(callback: Optional[Callable[..., Any]], wanted: Any) -> Handler:
+            handler = Handler(callback, wanted)
+            handler.kinds = (kinds,) if isinstance(kinds, str) else tuple(kinds)
             return handler
-        return add
+        return Actions(self, make, filters, group)
 
-    def add_handler(self, handler: Callable[..., Any], test: Optional[Callable[[Any], Any]] = None, kinds: Union[str, Tuple[str, ...]] = NEW) -> None:
-        self._handlers.append(((kinds,) if isinstance(kinds, str) else tuple(kinds), test, handler, wants(handler)))
-        if self._engine:
-            self._listen()
+    def add_handler(self, handler: Union[Handler, Callable[..., Any]], group: int = 0) -> Tuple[Handler, int]:
+        ready = handler if isinstance(handler, Handler) else MessageHandler(handler)
+        with self._listening:
+            self._placed[next(self._numbers)] = (ready, group)
+        for one in tests.people_in(ready.filters) if ready.filters else ():
+            one.clients.add(self)
+        self._listen()
+        return ready, group
+
+    def remove_handler(self, handler: Union[Handler, Actions, Callable[..., Any]], group: Optional[int] = None) -> None:
+        wanted = [one for one, _ in handler.handlers] if isinstance(handler, Actions) else [handler]
+        with self._listening:
+            gone = [number for number, (one, place) in self._placed.items() if (one in wanted or one.callback in wanted) and group in (None, place)]
+            for number in gone:
+                del self._placed[number]
+        self._listen()
 
     def _listen(self, again: bool = False) -> None:
-        wanted = {kind for kinds, *_ in self._handlers for kind in kinds}
-        if wanted and (again or wanted != self._heard):
+        with self._listening:
+            if not self._engine:
+                return
+            wanted = [handler.wish(self, number, group) for number, (handler, group) in self._placed.items() if handler.kinds]
+            if wanted == self._heard and not (again and wanted):
+                return
             self._heard = wanted
-            self._engine.ask("receiveUpdates", {"allowed_updates": sorted(wanted)}, account=self._account).add_done_callback(self._listening)
+            self._engine.ask("receiveUpdates", {"handlers": wanted, "patience": self.sleep_threshold}, account=self._account).add_done_callback(self._listened)
 
-    def _listening(self, future: "Future[Any]") -> None:
-        if future.exception() and not self._engine.ending:
+    def _listened(self, future: "Future[Any]") -> None:
+        if future.exception() and self._engine and not self._engine.ending:
             log.error("No updates: %s", future.exception())
 
-    def _take(self, update: Dict[str, Any]) -> None:
+    def _take(self, update: Dict[str, Any], numbers: List[int]) -> None:
         kind = next((name for name in update if name != "update_id"), "")
-        shape = "DeletedMessages" if kind in DELETED else "Message" if kind in NEW + EDITED else ""
-        what = shaped(update[kind], shape, self)
-        self._loop.call_soon_threadsafe(self._hand_over, kind, what)
+        steps = [(abs(number), number > 0, *self._placed[abs(number)]) for number in numbers if abs(number) in self._placed]
+        if steps:
+            self._deal(shaped(update[kind], SHAPES.get(kind, ""), self), steps)
 
-    def _hand_over(self, kind: str, what: Any) -> None:
-        for kinds, test, handler, count in self._handlers:
-            try:
-                if kind not in kinds or test and not test(what):
-                    continue
-            except Exception:
-                log.exception("A filter has failed")
+    def _deal(self, what: Any, steps: List[Tuple[int, bool, Handler, int]]) -> None:
+        if not any(not handler.simple for _, _, handler, _ in steps):
+            self._workers.add(self._hand_over, what, steps)
+        else:
+            self._spawn(self._hand_out(what, steps, self._aside))
+
+    def _spawn(self, work: Any) -> None:
+        try:
+            future = asyncio.run_coroutine_threadsafe(work, self._loop)
+        except RuntimeError:
+            return work.close()
+        self._tasks.add(future)
+        future.add_done_callback(self._tasks.discard)
+
+    def _hand_over(self, what: Any, steps: List[Tuple[int, bool, Handler, int]]) -> None:
+        tests.at_once(self._hand_out(what, steps))
+
+    async def _aside(self, function: Callable[..., Any], *given: Any) -> Any:
+        future: "Future[Any]" = Future()
+        self._workers.add(run_into, future, function, *given)
+        return await asyncio.wrap_future(future)
+
+    async def _hand_out(self, what: Any, steps: List[Tuple[int, bool, Handler, int]], aside: tests.Aside = None) -> None:
+        done = None
+        for number, sure, handler, group in steps:
+            if done == group:
                 continue
-            given = (self, what)[2 - count:]
-            if inspect.iscoroutinefunction(handler):
-                work = self._loop.create_task(handler(*given))
-                self._tasks.add(work)
-                work.add_done_callback(self._handled)
-            else:
-                self._workers.add(handler, *given)
-            return
+            try:
+                if not (sure or await handler.filters.fits(what, aside)):
+                    continue
+            except Exception as problem:
+                await self._failed(problem, what, aside)
+                continue
+            try:
+                await self._run_one(number, handler, what, aside)
+            except ContinuePropagation:
+                continue
+            except StopPropagation:
+                return
+            except Exception as problem:
+                await self._failed(problem, what, aside)
+            if not isinstance(handler, LifeHandler):
+                done = group
 
-    def _handled(self, work: Any) -> None:
-        self._tasks.discard(work)
-        problem = None if work.cancelled() else work.exception()
-        if problem:
-            log.error("A handler has failed", exc_info=problem)
+    async def _run_one(self, number: int, handler: Handler, what: Any, aside: tests.Aside) -> None:
+        if not handler.callback:
+            self._engine.ask("runHandler", {"handler": number, "update": what.to_dict()}, account=self._account)
+        elif handler.waits:
+            await handler.callback(*handler.given(self, what))
+        elif aside:
+            await aside(handler.callback, *handler.given(self, what))
+        else:
+            handler.callback(*handler.given(self, what))
+
+    async def _failed(self, problem: Exception, what: Any = None, aside: tests.Aside = None) -> None:
+        for handler, _ in sorted(self._placed.values(), key=lambda placed: placed[1]):
+            if not isinstance(handler, ErrorHandler) or not isinstance(problem, handler.exceptions):
+                continue
+            try:
+                if handler.filters and (what is None or not await handler.filters.fits(what, aside)):
+                    continue
+                return await self._run_one(0, handler, (problem, what), aside)
+            except ContinuePropagation:
+                continue
+            except StopPropagation:
+                return
+            except Exception:
+                log.exception("An error handler has failed")
+        log.error("A handler has failed", exc_info=problem)
+
+    def _problem(self, problem: ApiError) -> None:
+        if not any(isinstance(handler, ErrorHandler) for handler, _ in self._placed.values()):
+            return log.warning("%s", problem)
+        self._spawn(self._failed(problem, None, self._aside))
+
+    def _live(self, kind: type) -> "Future[Any]":
+        steps = [(number, True, *placed) for number, placed in self._placed.items() if type(placed[0]) is kind]
+        if loop_here() or any(not handler.simple for _, _, handler, _ in steps):
+            work = self._hand_out(None, steps, self._aside)
+            here = loop_here()
+            loop = self._loop if self._loop.is_running() else here
+            if not loop:
+                asyncio.run(work)
+                return finished()
+            future = asyncio.run_coroutine_threadsafe(work, loop)
+            return future if here else finished(result_of(future))
+        else:
+            self._hand_over(None, steps)
+        return finished()
+
+    def listen(self, filters: Optional[Callable[..., Any]] = None, timeout: Optional[float] = None, kind: str = "message") -> Any:
+        if not self._engine:
+            self._start()
+        return self._wait(self._expect(filters, kind), timeout)
+
+    def ask(self, chat_id: Union[int, str], text: str, filters: Optional[Callable[..., Any]] = None, timeout: Optional[float] = None, *, parse_mode: Optional[str] = None, **more: Any) -> Any:
+        if not self._engine:
+            self._start()
+        here = tests.chat(chat_id)
+        wanted = here if "me" in here.who or self.me.id in here.who else here & tests.incoming
+        future = self._expect(wanted & filters if filters else wanted, "message")
+
+        def sent(sending: "Future[Any]") -> None:
+            if sending.exception():
+                settle(future, problem=sending.exception())
+            elif sending.result().chat.id not in here.who:
+                here.add(sending.result().chat.id)
+        self._request("sendMessage", self._styled({"chat_id": chat_id, "text": text, "parse_mode": parse_mode, **more}), "Message").add_done_callback(sent)
+        return self._wait(future, timeout)
+
+    def _expect(self, filters: Optional[Callable[..., Any]], kind: str) -> "Future[Any]":
+        future: "Future[Any]" = Future()
+
+        def answer(what: Any) -> None:
+            if not settle(future, what):
+                raise ContinuePropagation
+            raise StopPropagation
+        event = vars(Handlers)["on_" + kind]
+        handler = event.handler(answer, filters)
+        self._expected.add(future)
+        future.add_done_callback(lambda _: (self._expected.discard(future), self.remove_handler(handler)))
+        self.add_handler(handler, FIRST)
+        return future
+
+    def _wait(self, future: "Future[Any]", timeout: Optional[float]) -> Any:
+        if timeout is not None:
+            late = lambda: settle(future, problem=TimeoutError(f"no answer within {timeout} seconds"))
+            self._loop.call_soon_threadsafe(self._loop.call_later, timeout, late)
+        if loop_here():
+            return asyncio.wrap_future(future)
+        workers = self._workers
+        workers.change(1)
+        try:
+            return result_of(future)
+        finally:
+            settle(future)
+            workers.change(-1)
 
     def start(self) -> Any:
-        self._start()
-        return finished(self)
+        return result_of(after(self._start(), self))
 
-    def _start(self) -> None:
+    def _start(self) -> "Future[Any]":
         with self._starting:
             if self._engine:
-                return
+                return finished()
             self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
             hidden = self.folder / ".gitignore"
             if not hidden.exists():
                 hidden.write_text("*\n")
-            self._ended, self._heard, self._tasks, self._account = Future(), set(), set(), None
+            if self.plugins and not self._plugged:
+                for handler, group in plugins(self.plugins):
+                    self.add_handler(handler, group)
+                self._plugged = True
+            self._ended, self._heard, self._tasks, self._account = Future(), [], set(), None
             self._workers = Workers(self.workers)
             self._loop = loop_here()
             self._own_loop = not self._loop
             if self._own_loop:
                 self._loop = asyncio.new_event_loop()
                 threading.Thread(target=self._loop.run_forever, daemon=True).start()
-            engine = Engine(self.folder, self._keys(), self.sleep_threshold, self._take, lambda: self._listen(True))
+            engine = Engine(self.folder, self._keys(), self.sleep_threshold, self._take, self._problem, lambda: self._listen(True))
             try:
                 self._enter(engine)
             except BaseException:
@@ -300,6 +467,7 @@ class Client(Methods):
             if self.skip_updates:
                 engine.ask("getUpdates", {"offset": -1, "limit": 1, "timeout": 0}, self._forget, self._account).result()
             self._listen()
+        return self._live(StartHandler)
 
     def _forget(self, waiting: List[Dict[str, Any]]) -> None:
         if waiting:
@@ -375,23 +543,33 @@ class Client(Methods):
                 print(problem)
 
     def stop(self) -> Any:
-        self._stop()
-        return finished(None)
+        if not loop_here():
+            return self._stop()
+        future: "Future[Any]" = Future()
+        threading.Thread(target=run_into, args=(future, self._stop)).start()
+        return result_of(future)
 
     def _stop(self) -> None:
         with self._starting:
-            engine, self._engine = self._engine, None
-            if engine:
+            if not self._engine or self._stopping:
+                return
+            self._stopping = True
+        try:
+            self._live(StopHandler).result()
+        finally:
+            with self._starting:
                 atexit.unregister(self._stop)
-                engine.stop()
+                self._engine.stop()
+                self._engine, self._stopping = None, False
                 self._close()
 
     def _close(self) -> None:
+        for future in list(self._expected):
+            settle(future, problem=ApiError("the client has stopped"))
         self._workers.end()
         if self._own_loop:
             self._loop.call_soon_threadsafe(self._loop.stop)
-        if not self._ended.done():
-            self._ended.set_result(None)
+        settle(self._ended)
 
     def idle(self) -> Any:
         ended = self._ended
@@ -412,6 +590,8 @@ class Client(Methods):
             pass
         finally:
             self._stop()
+            while self._engine:
+                time.sleep(0.05)
             end()
 
     async def _run_main(self, main: Any) -> Any:
@@ -436,11 +616,10 @@ class Client(Methods):
         self._stop()
 
     async def __aenter__(self) -> "Client":
-        self._start()
-        return self
+        return await self.start()
 
     async def __aexit__(self, *_: Any) -> None:
-        self._stop()
+        await self.stop()
 
 
 def asked(question: str, pattern: str) -> str:

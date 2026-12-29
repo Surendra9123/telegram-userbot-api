@@ -3,9 +3,10 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
+use super::message::Recent;
 use super::text::from_telegram;
 use crate::accounts::peers::{chat_id_of, Peers};
-use crate::files::id::{FileId, Place};
+use crate::files::id::{FileId, Place, FROM_STORY};
 use crate::files::source::{ending_in, ending_of};
 use crate::schema::encode::from_base64;
 use serde_json::{json, Map, Value};
@@ -242,6 +243,81 @@ pub fn paid(paid: &Value, place: Place) -> Value {
         out
     };
     json!({ "star_count": paid["stars_amount"], "paid_media": paid["extended_media"].as_array().into_iter().flatten().map(one).collect::<Vec<_>>() })
+}
+
+pub fn who(out: &mut Value, id: i64, peers: &Peers, names: [&str; 2]) {
+    if id > 0 {
+        out[names[0]] = peers.user(id);
+    } else if id < 0 {
+        out[names[1]] = peers.chat(id);
+    }
+}
+
+pub fn status(out: &mut Value, status: &Value) {
+    out["status"] = match status["_"].as_str().unwrap_or("") {
+        "userStatusOnline" => {
+            out["next_offline_date"] = status["expires"].clone();
+            "online"
+        }
+        "userStatusOffline" => {
+            out["last_online_date"] = status["was_online"].clone();
+            "offline"
+        }
+        "userStatusRecently" => "recently",
+        "userStatusLastWeek" => "last_week",
+        "userStatusLastMonth" => "last_month",
+        _ => "long_ago",
+    }
+    .into();
+}
+
+pub fn story(item: &Value, chat: i64, peers: &Peers, recent: &mut Recent) -> Value {
+    let mut out = json!({ "story_id": item["id"], "chat": peers.chat(chat) });
+    for (name, there) in [("date", "date"), ("expire_date", "expire_date")] {
+        if item[there].is_i64() {
+            out[name] = item[there].clone();
+        }
+    }
+    let flags = [
+        ("outgoing", item["out"] == true),
+        ("is_deleted", item["_"] == "storyItemDeleted"),
+        ("is_skipped", item["_"] == "storyItemSkipped"),
+        ("is_pinned", item["pinned"] == true),
+        ("is_edited", item["edited"] == true),
+        ("is_for_close_friends", item["close_friends"] == true),
+        ("has_protected_content", item["noforwards"] == true),
+    ];
+    for (name, _) in flags.into_iter().filter(|f| f.1) {
+        out[name] = true.into();
+    }
+    if item["_"] != "storyItem" {
+        return out;
+    }
+    if let Some(from) = chat_id_of(&item["from_id"]) {
+        who(&mut out, from, peers, ["from", "sender_chat"]);
+    }
+    references(&item["media"]).into_iter().for_each(|(id, reference)| recent.learn(id, reference));
+    let place = Place { account: peers.me, chat, message: item["id"].as_i64().unwrap_or(0), from: FROM_STORY };
+    media(&item["media"], place).into_iter().for_each(|(name, value)| out[name] = value);
+    if item["caption"].as_str().is_some_and(|c| !c.is_empty()) {
+        out["caption"] = item["caption"].clone();
+        if item["entities"].as_array().is_some_and(|l| !l.is_empty()) {
+            out["caption_entities"] = from_telegram(&item["entities"], peers);
+        }
+    }
+    let views = &item["views"];
+    for (name, there) in [("views", "views_count"), ("forwards", "forwards_count"), ("reaction_count", "reactions_count")] {
+        if views[there].is_i64() {
+            out[name] = views[there].clone();
+        }
+    }
+    if views["reactions"].is_array() {
+        out["reactions"] = reactions(&json!({ "results": views["reactions"] }));
+    }
+    if item["sent_reaction"].is_object() {
+        out["my_reaction"] = reaction(&item["sent_reaction"]);
+    }
+    out
 }
 
 pub fn reaction(reaction: &Value) -> Value {

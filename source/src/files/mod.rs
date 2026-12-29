@@ -239,6 +239,7 @@ pub async fn renew(me: &Rc<Account>, file: &id::FileId) -> Result<Vec<u8>, ApiEr
         (id::FROM_PROFILE, _) => me.call("photos.getUserPhotos", &json!({ "user_id": place.chat, "offset": -1, "max_id": file.id, "limit": 1 })).await,
         (id::FROM_SET, _) => me.call("messages.getStickerSet", &json!({ "stickerset": { "_": "inputStickerSetID", "id": place.chat, "access_hash": place.message } })).await,
         (id::FROM_EMOJI, _) => me.call("messages.getCustomEmojiDocuments", &json!({ "document_id": [file.id] })).await,
+        (id::FROM_STORY, _) => me.call("stories.getStoriesByID", &json!({ "peer": place.chat, "id": [place.message] })).await,
         (_, Some(_)) => me.call("channels.getMessages", &json!({ "channel": place.chat, "id": ids })).await,
         _ => me.call("messages.getMessages", &json!({ "id": ids })).await,
     };

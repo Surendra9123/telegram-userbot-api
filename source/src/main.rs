@@ -209,7 +209,8 @@ async fn run(home: Option<PathBuf>) -> Result<(), String> {
     if let Some(pipe) = &pipe {
         let _ = tokio::time::timeout(std::time::Duration::from_secs_f64(LAST_WORDS), pipe.idle()).await;
     }
-    let ahead = || app.accounts.borrow().values().any(|a| a.inbox.borrow().is_ahead());
+    app.accounts.borrow().values().for_each(updates::finish);
+    let ahead = || app.accounts.borrow().values().any(|a| a.inbox.borrow().is_ahead() || a.inbox.borrow().acting > 0);
     while (server.busy.get() > 0 || hooks.iter().any(|h| h.flying.get() > 0) || ahead()) && util::now() < end {
         engine::pause(0.02).await;
     }

@@ -17,6 +17,17 @@ They ask for the login at the first start and then listen to commands that you w
 
 Photos that others send you privately are saved in the folder `downloads`.
 
+`python/handlers.py` and `javascript/handlers.mjs` show more [handlers](../docs/handlers.md), and actions that run completely inside the program:
+
+| | |
+|---|---|
+| `.ping` | answers "pong" |
+| `.save` | as a reply: forwards that message to your Saved Messages |
+| `.watch` | from now on forwards new messages of the chat to your Saved Messages |
+| `/order` | in a private chat, also from others: asks two questions |
+
+They also tell you in Saved Messages when somebody reacts to one of your messages, and print deleted messages and new logins.
+
 ## With the server
 
 Every program of the first table does the same:

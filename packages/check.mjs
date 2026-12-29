@@ -14,10 +14,10 @@ import { Engine, programPath } from "./node_modules/telegram-userbot-api/engine.
 const folder = mkdtempSync(join(tmpdir(), "check_"));
 const keys = { API_ID: "1", API_HASH: "0".repeat(32) };
 const quiet = () => {};
-const engine = new Engine(folder, keys, 0, quiet, quiet);
+const engine = new Engine(folder, keys, 0, { onUpdate: quiet, onProblem: quiet, onRestart: quiet });
 assert.deepEqual((await engine.ask("admin/getAccounts")).accounts, []);
 
-const second = new Engine(folder, keys, 0, quiet, quiet);
+const second = new Engine(folder, keys, 0, { onUpdate: quiet, onProblem: quiet, onRestart: quiet });
 await assert.rejects(second.ask("admin/getAccounts"), (problem) => console.log("Second program:", problem.message) ?? true);
 await second.stop();
 await assert.rejects(engine.ask("login", { qr: true }), (problem) => console.log("Telegram:", problem.message) ?? problem.message.includes("API_ID"));
@@ -30,5 +30,7 @@ rmSync(folder, { recursive: true });
 assert(spawnSync(programPath(), ["settings"], { encoding: "utf8" }).stdout.includes("API_ID="));
 const app = new Client("nobody", { workdir: folder });
 app.onMessage(filters.me, filters.command("ping"), (message) => message.reply("pong"));
+const quick = app.onAlbum(filters.chat("me"), filters.not(filters.regex(/^no/))).forward(["me", 5]).react("\u{1f44d}");
+app.removeHandler(quick);
 assert(!existsSync(folder));
 console.log("Good:", process.platform, process.arch, "Node.js", process.version);

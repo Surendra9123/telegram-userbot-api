@@ -4,6 +4,9 @@
 // SPDX-License-Identifier: MIT
 
 mod inbox;
+pub mod kinds;
+mod pattern;
+pub mod rules;
 pub mod webhook;
 
 pub use inbox::Inbox;
@@ -11,11 +14,12 @@ pub use inbox::Inbox;
 use crate::accounts::peers::{chat_id_of, CHANNEL_BASE};
 use crate::accounts::{Account, ApiError, App};
 use crate::engine::pause;
-use crate::methods::describe;
+use crate::methods::{self, Files, Params};
 use crate::engine::session::Event;
 use crate::store::Change;
 use crate::util;
 use inbox::{Held, Mark, Step, Wanted, COMMON};
+use rules::{Handler, Handlers};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -26,6 +30,7 @@ const LONGEST_WAIT: f64 = 50.0;
 const CHANNEL_LIMIT: i32 = 100;
 const RETRY_MAX: f64 = 5.0;
 const SHOW_REFUSED_AFTER: f64 = 5.0;
+const STATE: &str = " state";
 
 pub async fn run(me: Rc<Account>, mut events: mpsc::UnboundedReceiver<Event>) {
     while !me.closed.get() {
@@ -63,6 +68,9 @@ fn on_event(me: &Rc<Account>, event: Event) {
 }
 
 fn look(me: &Rc<Account>) -> f64 {
+    act(me);
+    kinds::connection(me);
+    let album = kinds::albums(me, util::now());
     let (due, loose, rest) = me.inbox.borrow_mut().due(util::now());
     for (place, steps) in loose {
         apply(me, place, steps);
@@ -73,7 +81,8 @@ fn look(me: &Rc<Account>) -> f64 {
     for place in due {
         tokio::task::spawn_local(catch_up(me.clone(), place));
     }
-    rest.min(LONGEST_REST)
+    act(me);
+    rest.min(album).min(LONGEST_REST)
 }
 
 fn place_of(update: &Value) -> i64 {
@@ -114,6 +123,9 @@ pub fn take(me: &Account, mut value: Value, first: bool, own: bool) {
         }
         "updates" | "updatesCombined" => {
             me.learn_from(&value);
+            if me.inbox.borrow().wants("chat_updated") {
+                note_chats(&mut value);
+            }
             if let Value::Array(all) = value["updates"].take() {
                 if own {
                     all.iter().for_each(|u| mark(me, u));
@@ -124,6 +136,20 @@ pub fn take(me: &Account, mut value: Value, first: bool, own: bool) {
         _ => {}
     }
     save(me);
+}
+
+fn note_chats(value: &mut Value) {
+    let chats = value["chats"].clone();
+    for update in value["updates"].as_array_mut().into_iter().flatten() {
+        let id = match update["_"].as_str() {
+            Some("updateChannel") => update["channel_id"].clone(),
+            Some("updateChat") => update["chat_id"].clone(),
+            _ => continue,
+        };
+        if let Some(chat) = chats.as_array().and_then(|all| all.iter().find(|c| c["id"] == id)) {
+            update[STATE] = chat.clone();
+        }
+    }
 }
 
 pub fn affected(me: &Account, channel: Option<i64>, answer: &Value) {
@@ -180,7 +206,8 @@ fn report(me: &Account, place: i64, pts: Option<i64>, update: Value) {
     tell(me, place, pts, update, false);
 }
 
-fn tell(me: &Account, place: i64, pts: Option<i64>, update: Value, held: bool) {
+fn tell(me: &Account, place: i64, pts: Option<i64>, mut update: Value, held: bool) {
+    let state = update.as_object_mut().and_then(|u| u.remove(STATE)).unwrap_or_default();
     let name = update["_"].as_str().unwrap_or("").to_string();
     let message = &update["message"];
     let id = message["id"].as_i64().filter(|_| name.starts_with("updateNew"));
@@ -211,26 +238,13 @@ fn tell(me: &Account, place: i64, pts: Option<i64>, update: Value, held: bool) {
         "updateEditMessage" | "updateEditChannelMessage" if message["edit_hide"] == true || !message["edit_date"].is_i64() => return,
         "updateEditMessage" | "updateEditChannelMessage" if message["post"] == true => "edited_channel_post",
         "updateEditMessage" | "updateEditChannelMessage" => "edited_message",
-        "updateDeleteMessages" | "updateDeleteChannelMessages" if me.inbox.borrow().wants("deleted_messages") => {
-            let mut gone = json!({ "message_ids": update["messages"] });
-            if place != COMMON {
-                gone["chat"] = me.peers.borrow().chat(-CHANNEL_BASE - place);
-            }
-            return push(me, "deleted_messages", &gone);
-        }
-        "updateMessageReactions" if me.inbox.borrow().wants("message_reaction_count") => {
-            let chat = chat_id_of(&update["peer"]).unwrap_or(0);
-            let body = json!({ "chat": me.peers.borrow().chat(chat), "message_id": update["msg_id"], "date": util::wall() as i64, "reactions": describe::reactions(&update["reactions"]) });
-            return push(me, "message_reaction_count", &body);
-        }
-        "updateMessagePoll" if me.inbox.borrow().wants("poll") => {
-            let whole = me.inbox.borrow_mut().recent.poll(&update);
-            let body = describe::poll(&whole, &me.peers.borrow());
-            return push(me, "poll", &body);
-        }
-        _ => return,
+        name => return kinds::others(me, name, &update, state),
     };
-    if let Some(body) = me.message(message).filter(|_| me.inbox.borrow().wants(kind)) {
+    let Some(body) = me.message(message) else { return };
+    if kind == "message" || kind == "channel_post" {
+        kinds::collect(me, &body);
+    }
+    if me.inbox.borrow().wants(kind) {
         push(me, kind, &body);
     }
 }
@@ -239,13 +253,82 @@ fn push(me: &Account, kind: &str, body: &Value) {
     if me.meter.blocked.get() || me.app.disk_is_full.get() {
         return;
     }
+    let handlers = me.inbox.borrow().handlers.clone();
+    let mut told = None;
+    if let Some((number, handlers)) = handlers {
+        let found = handlers.sort(me.id, kind, body);
+        plan(me, found.act, body);
+        if found.told.is_empty() {
+            return;
+        }
+        told = Some((number, found.told.into()));
+    }
     let mut inbox = me.inbox.borrow_mut();
-    if let Some((id, date, text)) = inbox.push(kind, body) {
+    if let Some((id, date, text)) = inbox.push(kind, body, told) {
         inbox.pending.push(Change::Update(id, date, text));
     } else if inbox.complain() {
         let (waiting, dropped) = (inbox.waiting(), inbox.dropped());
         crate::warning!("[{}] {waiting} updates are waiting and nobody collects them, new ones are dropped until there is room ({dropped} since the start)", me.id);
     }
+}
+
+fn plan(me: &Account, handlers: Vec<Rc<Handler>>, body: &Value) {
+    if !handlers.is_empty() {
+        let mut inbox = me.inbox.borrow_mut();
+        inbox.acts.extend(handlers.into_iter().map(|handler| (handler, body.clone())));
+        inbox.news.notify_one();
+    }
+}
+
+fn act(me: &Rc<Account>) {
+    let all = std::mem::take(&mut me.inbox.borrow_mut().acts);
+    let Some((_, handlers)) = me.inbox.borrow().handlers.clone().filter(|_| !all.is_empty()) else { return };
+    for (handler, body) in all {
+        let (me, handlers) = (me.clone(), handlers.clone());
+        me.inbox.borrow_mut().acting += 1;
+        tokio::task::spawn_local(async move {
+            carry_out(&me, &handlers, &handler, body).await;
+            me.inbox.borrow_mut().acting -= 1;
+        });
+    }
+}
+
+pub fn finish(me: &Rc<Account>) {
+    kinds::albums(me, f64::INFINITY);
+    act(me);
+}
+
+pub async fn carry_out(me: &Rc<Account>, handlers: &Handlers, handler: &Handler, body: Value) {
+    for action in &handler.actions {
+        let done = loop {
+            let params = Params { all: action.ready(&body), files: Files::default() };
+            let done = match me.enter() {
+                Ok(_pass) => methods::run(me, &action.method, params).await,
+                Err(e) => Err(e),
+            };
+            match done {
+                Err(e) if e.wait > 0 && e.wait as f64 <= handlers.patience => pause(e.wait as f64).await,
+                other => break other,
+            }
+        };
+        if let Err(e) = done {
+            crate::notice!("[{}] {} of handler {} failed: {}", me.id, action.method, handler.id, e.text);
+            (handlers.failed)(&ApiError { text: format!("{} of a handler failed: {}", action.method, e.text), ..e });
+            return;
+        }
+    }
+}
+
+pub fn told(me: &Account, id: i64, update: &str) -> Vec<i64> {
+    let Some((number, handlers)) = me.inbox.borrow().handlers.clone() else { return Vec::new() };
+    if let Some(told) = me.inbox.borrow().told(id, number) {
+        return told.to_vec();
+    }
+    let Ok(Value::Object(whole)) = serde_json::from_str(update) else { return Vec::new() };
+    let Some((kind, body)) = whole.iter().find(|(name, _)| *name != "update_id") else { return Vec::new() };
+    let found = handlers.sort(me.id, kind, body);
+    plan(me, found.act, body);
+    found.told
 }
 
 fn expire(me: &Account) {
@@ -421,7 +504,7 @@ pub fn forget(me: &Account, offset: i64) {
     save(me);
 }
 
-pub async fn texts(me: &Account, wanted: Vec<Wanted>) -> Result<Vec<String>, ApiError> {
+pub async fn texts(me: &Account, wanted: Vec<Wanted>) -> Result<Vec<(i64, String)>, ApiError> {
     let mut missing = wanted.iter().filter(|w| w.1.is_none()).map(|w| w.0);
     let mut found = match (missing.next(), missing.last()) {
         (None, _) => HashMap::new(),
@@ -433,7 +516,7 @@ pub async fn texts(me: &Account, wanted: Vec<Wanted>) -> Result<Vec<String>, Api
     let mut out = Vec::with_capacity(wanted.len());
     for (id, text) in wanted {
         if let Some(text) = text.or_else(|| found.remove(&id)) {
-            out.push(text);
+            out.push((id, text));
         } else if me.inbox.borrow_mut().delivered(id) {
             crate::error!("[{}] the waiting update {id} is damaged and left out", me.id);
             me.inbox.borrow_mut().pending.push(Change::Delivered(id));
@@ -452,7 +535,7 @@ pub fn end_reading(me: &Account) {
     inbox.wake.notify_waiters();
 }
 
-pub async fn next(me: &Account, offset: i64, limit: usize, timeout: f64, allowed: Option<Vec<String>>) -> Result<(i64, Vec<String>), ApiError> {
+pub async fn next(me: &Account, offset: i64, limit: usize, timeout: f64, allowed: Option<Vec<String>>, at_once: bool) -> Result<(i64, Vec<(i64, String)>), ApiError> {
     let end = util::now() + timeout.clamp(0.0, LONGEST_WAIT);
     let hooked = me.inbox.borrow().hook.is_some();
     let (wake, reader) = {
@@ -461,6 +544,7 @@ pub async fn next(me: &Account, offset: i64, limit: usize, timeout: f64, allowed
             inbox.allow(kinds);
         }
         inbox.reader += 1;
+        inbox.at_once = at_once;
         (inbox.wake.clone(), inbox.reader)
     };
     wake.notify_waiters();

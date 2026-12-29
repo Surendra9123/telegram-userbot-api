@@ -6,13 +6,12 @@
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { ApiError, Engine } from "./engine.js";
+import { Desk, TimeoutError, plugins } from "./events.js";
 import * as filters from "./filters.js";
-import { addMethods, wrap, withStyle } from "./objects.js";
+import { ContinuePropagation, StopPropagation, addMethods, wrap, withStyle } from "./objects.js";
+import { updates } from "./tables.js";
 import { Terminal } from "./terminal.js";
 
-const NEW = ["message", "channel_post"];
-const EDITED = ["edited_message", "edited_channel_post"];
-const DELETED = ["deleted_messages"];
 const ENDINGS = { photo: "jpg", video: "mp4", animation: "mp4", video_note: "mp4", audio: "mp3", voice: "ogg", sticker: "webp" };
 const WITH_FILES = ["document", "photo", "video", "animation", "audio", "voice", "video_note", "sticker"];
 const WHERE = "https://my.telegram.org";
@@ -46,35 +45,38 @@ const isFolder = (path) => existsSync(path) && statSync(path).isDirectory();
 export class Client {
   #engine;
   #starting;
+  #stopping;
   #account;
-  #handlers = [];
-  #heard = "";
+  #desk = new Desk(this, (method, params) => this.request(method, params));
+  #heard = "[]";
+  #plugged = false;
   #ended;
   #end = () => {};
 
-  constructor(name = "my_account", { apiId, apiHash, phoneNumber, password, sessionString, parseMode, skipUpdates = false, sleepThreshold = 60, workdir = "." } = {}) {
-    Object.assign(this, { name, apiId, apiHash, phoneNumber, sessionString, parseMode, skipUpdates, sleepThreshold });
+  constructor(name = "my_account", { apiId, apiHash, phoneNumber, password, sessionString, parseMode, skipUpdates = false, sleepThreshold = 60, workdir = ".", plugins } = {}) {
+    Object.assign(this, { name, apiId, apiHash, phoneNumber, sessionString, parseMode, skipUpdates, sleepThreshold, plugins });
+    this.#desk.changed = () => this.#engine && this.#listen();
     Object.defineProperty(this, "password", { value: password });
     this.folder = resolve(workdir, name);
     this.me = undefined;
   }
 
-  async ask(method, params = {}, kind = "") {
+  async request(method, params = {}, kind = "") {
     await this.start();
     return wrap(await this.#engine.ask(method, withStyle(method, params, this.parseMode), this.#account), kind, this);
   }
 
   call(method, params) {
-    return this.ask(method, params);
+    return this.request(method, params);
   }
 
   invoke(method, params) {
-    return this.ask(`raw/${method}`, params);
+    return this.request(`raw/${method}`, params);
   }
 
   async *#pages(method, kind, name, step, limit, params, goOn) {
     for (let count = 0; ; ) {
-      const page = await this.ask(method, { ...params, limit: limit ? Math.min(limit - count, step) : step }, kind);
+      const page = await this.request(method, { ...params, limit: limit ? Math.min(limit - count, step) : step }, kind);
       const found = page[name] ?? [];
       yield* limit ? found.slice(0, limit - count) : found;
       count += found.length;
@@ -109,54 +111,71 @@ export class Client {
     if (!path || /[\\/]$/.test(path) || isFolder(path)) target = freePlace(join(target, name));
     target = resolve(target);
     mkdirSync(dirname(target), { recursive: true });
-    await this.ask("downloadFile", { file_id, path: target });
+    await this.request("downloadFile", { file_id, path: target });
     return target;
   }
 
-  onMessage(...given) {
-    return this.onUpdate(NEW, ...given);
-  }
-
-  onEditedMessage(...given) {
-    return this.onUpdate(EDITED, ...given);
-  }
-
-  onDeletedMessages(...given) {
-    return this.onUpdate(DELETED, ...given);
-  }
-
   onUpdate(kinds, ...given) {
-    const handler = given.pop();
-    if (typeof handler !== "function" || given.some((test) => typeof test !== "function")) throw new TypeError("give filters and then the function for the message");
-    this.#handlers.push({ kinds: [kinds].flat(), tests: given, handler });
-    if (this.#engine) this.#listen();
+    return this.#desk.on([kinds].flat(), "Object", given);
+  }
+
+  static {
+    for (const [name, [kinds, shape]] of Object.entries(updates)) {
+      this.prototype[name] = function (...given) {
+        return this.#desk.on(kinds, shape, given);
+      };
+    }
+  }
+
+  onStart(...given) {
+    return this.#desk.life("start", given);
+  }
+
+  onStop(...given) {
+    return this.#desk.life("stop", given);
+  }
+
+  onConnect(...given) {
+    return this.#desk.life("connect", given, filters.field("is_connected", true));
+  }
+
+  onDisconnect(...given) {
+    return this.#desk.life("disconnect", given, filters.field("is_connected", false));
+  }
+
+  onError(...given) {
+    return this.#desk.life("error", given);
+  }
+
+  removeHandler(handler) {
+    this.#desk.remove(handler);
     return this;
   }
 
   #listen(again = false) {
-    const wanted = [...new Set(this.#handlers.flatMap((one) => one.kinds))].sort();
-    if (!wanted.length || (!again && wanted.join() === this.#heard)) return;
-    this.#heard = wanted.join();
-    this.#engine.ask("receiveUpdates", { allowed_updates: wanted }, this.#account).catch((problem) => {
+    const handlers = this.#desk.wishes(this.parseMode);
+    const wanted = JSON.stringify(handlers);
+    if (wanted === this.#heard && !(again && handlers.length)) return;
+    this.#heard = wanted;
+    this.#engine.ask("receiveUpdates", { handlers, patience: this.sleepThreshold }, this.#account).catch((problem) => {
       if (this.#engine) console.error("No updates:", problem.message);
     });
   }
 
-  #take(update) {
-    const kind = Object.keys(update).find((name) => name !== "update_id");
-    const what = wrap(update[kind], [...NEW, ...EDITED].includes(kind) ? "Message" : DELETED.includes(kind) ? "DeletedMessages" : "Object", this);
-    for (const { kinds, tests, handler } of this.#handlers) {
-      try {
-        if (!kinds.includes(kind) || !tests.every((test) => test(what))) continue;
-      } catch (problem) {
-        console.error("A filter has failed:", problem);
-        continue;
-      }
-      Promise.resolve()
-        .then(() => handler(what, this))
-        .catch((problem) => console.error("A handler has failed:", problem));
-      return;
-    }
+  async listen(...given) {
+    const { timeout, kind = "message" } = typeof given.at(-1) === "function" ? {} : (given.pop() ?? {});
+    await this.start();
+    return this.#desk.expect(given, kind, timeout).answer;
+  }
+
+  async ask(chat_id, text, ...given) {
+    const { timeout, ...more } = typeof given.at(-1) === "function" ? {} : (given.pop() ?? {});
+    await this.start();
+    const here = filters.chat(chat_id);
+    const mine = here.who.has("me") || here.who.has(this.me.id);
+    const { answer, end } = this.#desk.expect([here, ...(mine ? [] : [filters.incoming]), ...given], "message", timeout);
+    this.request("sendMessage", { chat_id, text, ...more }, "Message").then((sent) => here.who.has(sent.chat.id) || here.add(sent.chat.id), end);
+    return answer;
   }
 
   start() {
@@ -173,8 +192,14 @@ export class Client {
     const terminal = new Terminal();
     let engine;
     try {
+      if (this.plugins && !this.#plugged) await plugins(this.plugins, this);
+      this.#plugged = true;
       const keys = await this.#keys(terminal);
-      engine = new Engine(this.folder, keys, this.sleepThreshold, (update) => this.#take(update), () => this.#listen(true));
+      engine = new Engine(this.folder, keys, this.sleepThreshold, {
+        onUpdate: (update, numbers) => this.#desk.take(update, numbers),
+        onProblem: (problem) => this.#desk.problem(problem),
+        onRestart: () => this.#listen(true),
+      });
       await this.#enter(engine, terminal);
       if (this.skipUpdates) {
         const waiting = await engine.ask("getUpdates", { offset: -1, limit: 1, timeout: 0 }, this.#account);
@@ -189,6 +214,8 @@ export class Client {
     this.#engine = engine;
     this.#ended = new Promise((done) => (this.#end = done));
     this.#listen();
+    this.#starting = Promise.resolve(this);
+    await this.#desk.live("start");
     return this;
   }
 
@@ -262,10 +289,18 @@ export class Client {
   }
 
   async stop() {
+    if (this.#engine) this.#stopping ??= this.#stop();
+    await this.#stopping;
+  }
+
+  async #stop() {
+    await this.#desk.live("stop");
     const engine = this.#engine;
     this.#engine = this.#starting = undefined;
-    this.#heard = "";
-    await engine?.stop();
+    this.#heard = "[]";
+    this.#desk.close();
+    await engine.stop();
+    this.#stopping = undefined;
     this.#end();
   }
 
@@ -287,4 +322,4 @@ export class Client {
 
 addMethods(Client);
 
-export { ApiError, filters };
+export { ApiError, ContinuePropagation, StopPropagation, TimeoutError, filters };

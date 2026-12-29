@@ -1,6 +1,6 @@
 ---
 title: Methods for user accounts
-description: Chats, history, search, contacts, buttons of bots and scheduled messages
+description: Chats, history, search, contacts, stories, folders, privacy, buttons of bots and scheduled messages
 parent: Methods
 nav_order: 2
 ---
@@ -25,6 +25,11 @@ nav_order: 2
 | `createSupergroup`, `createChannel` | `title`, `description`, `is_forum` | the new chat |
 | `getContacts`, `addContact`, `deleteContacts` | `user_id` or `phone_number`, `first_name`, `last_name`; `user_ids` | |
 | `blockUser`, `unblockUser`, `getCommonChats` | `user_id` | |
+| `getBlockedUsers` | `limit` (up to 100), `offset` | `total_count`, `blocked` with `user` or `chat`, and `date` |
+| `importContacts` | `contacts`: a list of `phone_number`, `first_name`, `last_name` | `users`, `not_found`, `try_later` |
+| `searchChats` | `query`, `limit` | public chats and people: `my_chats` that you know, `chats` for all others |
+| `getSimilarChats` | `chat_id` of a channel, or none for suggestions | `total_count`, `chats` |
+| `getTopChats` | `filter`: `users`, `groups`, `channels`, `bots`, `inline_bots`, `web_apps`, `calls`, `forwards`; `limit`, `offset` | the chats you use most |
 | `votePoll` | `chat_id`, `message_id`, `option_ids` | the poll |
 | `setMyUsername` | `username` | |
 
@@ -43,6 +48,12 @@ nav_order: 2
 | `getMessageViewers` | `chat_id`, `message_id` | who read an own message in a small group, and when |
 | `translateText` | `to_language_code`, and `text` or `chat_id` with `message_id` or `message_ids` | `text`, `entities` |
 | `checkUsername` | `username`, `chat_id` for the name of a chat | whether it is free |
+| `getMediaGroup` | `chat_id`, `message_id` of any part | all messages of an album |
+| `copyMediaGroup`, `forwardMediaGroup` | `chat_id`, `from_chat_id`, `message_id` of any part | the new `message_id` of each part |
+| `transcribeAudio` | `chat_id`, `message_id` of a voice or video message | `text`, `is_final`. Needs Telegram Premium |
+| `addChecklistTasks` | `chat_id`, `message_id`, `tasks` | |
+| `markChecklistTasks` | `chat_id`, `message_id`, `done_task_ids`, `open_task_ids` | |
+| `getAvailableReactions` | | every emoji that works as a reaction |
 
 ## Chat list and settings of a chat
 
@@ -62,6 +73,69 @@ nav_order: 2
 | `getSendAsChats`, `setSendAsChat` | `chat_id`, `sender_chat_id` |
 | `setOnlineStatus` | `online` |
 
+## Folders of the chat list
+
+| Method | Parameters |
+|---|---|
+| `getChatFolders` | |
+| `createChatFolder` | `name`, `icon_emoji`, `included_chat_ids`, `excluded_chat_ids`, `pinned_chat_ids`, and what else belongs in it: `include_contacts`, `include_non_contacts`, `include_groups`, `include_channels`, `include_bots`, `exclude_muted`, `exclude_read`, `exclude_archived` |
+| `editChatFolder` | `folder_id`, and what changes |
+| `addChatsToFolder`, `removeChatsFromFolder` | `folder_id`, `chat_ids` |
+| `deleteChatFolder` | `folder_id` |
+| `setChatFolderOrder` | `folder_ids` |
+
+## Manage a chat
+
+| Method | Parameters | |
+|---|---|---|
+| `setChatOptions` | `chat_id`, and any of `is_forum` (with `has_topic_tabs`), `show_signatures`, `show_profiles`, `join_by_request`, `join_to_send_messages`, `has_visible_history`, `has_hidden_members`, `has_aggressive_anti_spam_enabled` | |
+| `setChatAvailableReactions` | `chat_id`, `available_reactions`: a list of emoji, `[]` for none, `"all"` for all; `allow_custom_emoji`, `max_reaction_count` | |
+| `setChatDiscussionGroup` | `chat_id` of a channel, `linked_chat_id`; without it the link is removed | |
+| `getChatEventLog` | `chat_id`, `event_types`, `user_ids`, `query`, `limit`, `offset` | what administrators and members did: `events`, `next_offset` |
+| `getChatOnlineCount` | `chat_id` | a number |
+| `deleteUserHistory` | `chat_id`, `user_id` | deletes everything this person wrote there |
+| `getChatInviteLinkMembers` | `chat_id`, `invite_link`, `query`, `limit` | who joined with it |
+| `deleteChatInviteLink` | `chat_id`, `invite_link`, which was revoked before | |
+| `approveAllChatJoinRequests`, `declineAllChatJoinRequests` | `chat_id`, `invite_link` | |
+| `startVideoChat` | `chat_id`, `title`, `schedule_date` | |
+| `setVideoChatTitle`, `inviteToVideoChat`, `endVideoChat` | `chat_id`; `title`; `user_ids` | |
+
+`event_types`: `join`, `leave`, `invite`, `ban`, `unban`, `restrict`, `unrestrict`, `promote`, `demote`, `info`, `settings`, `pin`, `edit`, `delete`, `video_chat`, `invite_link`, `send`, `topic`, `subscription`, `tag`.
+
+## Stories
+
+Without `chat_id` they are about your own stories, with it about those of a channel you manage or of somebody else.
+
+| Method | Parameters | Answer |
+|---|---|---|
+| `sendStory` | `photo` or `video`, `caption`, `active_period` in seconds (a day), `privacy`, `allowed_chat_ids`, `forbidden_chat_ids`, `post_to_chat_page`, `protect_content`, `chat_id` | the story |
+| `editStory` | `story_id`, and what changes | the story |
+| `deleteStories`, `pinStories`, `unpinStories` | `story_ids`, `chat_id` | |
+| `getChatStories` | `chat_id`, `filter`: `active`, `pinned`, `archived`; `limit`, `offset_id` | `stories` |
+| `getStories` | `chat_id`, `story_ids` | the stories |
+| `getActiveStories` | `archived`, `offset` | the stories of everybody you follow, `next_offset` |
+| `readStories` | `chat_id`, `story_id` (all if left out) | |
+| `setStoryReaction` | `chat_id`, `story_id`, `reaction` | |
+| `getStoryViewers` | `story_id`, `query`, `limit`, `offset` | `views`, `viewers`, `next_offset` |
+
+## Your account
+
+| Method | Parameters | |
+|---|---|---|
+| `getMySessions` | | every device and program that is logged in |
+| `terminateSession`, `confirmSession` | `session_id` | |
+| `terminateOtherSessions` | | logs out everything except this program |
+| `getPrivacy` | `setting` | who may see or do it |
+| `setPrivacy` | `setting`, `privacy`: `everybody`, `contacts`, `close_friends`, `nobody`; exceptions: `allowed_chat_ids`, `forbidden_chat_ids`, `allow_premium_users`, `allow_bots` | |
+| `setMyBirthday` | `day`, `month`, `year`; nothing removes it | |
+| `setMyPersonalChannel` | `chat_id`; nothing removes it | |
+| `setMyEmojiStatus` | `emoji_status_custom_emoji_id`, `emoji_status_expiration_date`; nothing removes it | needs Telegram Premium |
+| `getMyStickerSets`, `addStickerSet`, `removeStickerSet` | `name` or link | |
+| `getMyStarBalance` | | `amount` |
+| `declineCall` | `call_id` from the update `call` | |
+
+`setting`: `last_seen`, `profile_photo`, `bio`, `birthday`, `phone_number`, `find_by_phone_number`, `forwards`, `invites`, `calls`, `peer_to_peer_calls`, `voice_messages`, `messages`, `gifts`, `music`.
+
 ## Using bots
 
 | Method | Parameters | Answer |
@@ -70,6 +144,7 @@ nav_order: 2
 | `clickButton` | `chat_id`, `message_id`, and the button: `text`, or `row` and `column` from 0, or `callback_data` | `type`, `button`, and for `callback` the bot's answer: `text`, `show_alert`, `url`. A button of a reply keyboard sends its text |
 | `getInlineBotResults` | `bot`, `query`, `offset`, `chat_id` | `query_id`, `results`, `next_offset` |
 | `sendInlineBotResult` | `chat_id`, `query_id`, `result_id`, `hide_via_bot`, `reply_parameters`, `schedule_date` | the sent message |
+| `getWebAppUrl` | `bot`, and `name` of the app or `url` of a button; `start_parameter`, `chat_id`, `platform` | `url` with your login for this app. Keep it to yourself |
 
 Buttons under a message are in `reply_markup.inline_keyboard`, as in the Bot API. Data that is not text is in `callback_data_base64`. The keyboard of a bot is in `reply_keyboard`.
 

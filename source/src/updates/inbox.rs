@@ -3,6 +3,8 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
+use super::kinds::{Memory, CONNECTION};
+use super::rules::{Handler, Handlers};
 use super::webhook::Hook;
 use crate::methods::message::Recent;
 use crate::store::{Change, Waiting};
@@ -74,6 +76,7 @@ struct Entry {
     size: u32,
     on_disk: bool,
     text: Option<Box<str>>,
+    told: Option<(u64, Box<[i64]>)>,
 }
 
 pub type Wanted = (i64, Option<String>);
@@ -97,9 +100,14 @@ pub struct Inbox {
     pub wake: Rc<Notify>,
     pub news: Rc<Notify>,
     pub reader: u64,
+    pub at_once: bool,
     pub heard: f64,
     pub held: Vec<Held>,
     pub recent: Recent,
+    pub memory: Memory,
+    pub handlers: Option<(u64, Rc<Handlers>)>,
+    pub acts: Vec<(Rc<Handler>, Value)>,
+    pub acting: usize,
     pub hook: Option<Rc<Hook>>,
     pub pending: Vec<Change>,
     stored: i64,
@@ -181,15 +189,20 @@ impl Inbox {
             most: usize::MAX,
             most_bytes: usize::MAX,
             seconds: i64::MAX,
-            queue: updates.into_iter().map(|u| Entry { id: u.id, chat: u.chat, date: u.date, size: u.size as u32, on_disk: true, text: None }).collect(),
+            queue: updates.into_iter().map(|u| Entry { id: u.id, chat: u.chat, date: u.date, size: u.size as u32, on_disk: true, text: None, told: None }).collect(),
             next: number("next").max(last + 1),
             allowed: state["allowed"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect(),
             wake: Rc::new(Notify::new()),
             news: Rc::new(Notify::new()),
             reader: 0,
+            at_once: false,
             heard: util::now(),
             held: Vec::new(),
             recent: Recent::default(),
+            memory: Memory::default(),
+            handlers: None,
+            acts: Vec::new(),
+            acting: 0,
             hook: Hook::saved(&state["webhook"]),
             pending: Vec::new(),
             stored: last,
@@ -354,12 +367,24 @@ impl Inbox {
 
     pub fn allow(&mut self, kinds: Vec<String>) {
         if self.allowed != kinds {
+            self.memory.is_up &= self.wants(CONNECTION) || !kinds.iter().any(|k| k == CONNECTION);
             self.allowed = kinds;
             self.changed = true;
         }
     }
 
-    pub fn push(&mut self, kind: &str, body: &Value) -> Option<(i64, i64, String)> {
+    pub fn use_handlers(&mut self, handlers: Handlers) {
+        self.allow(handlers.kinds());
+        let number = self.handlers.as_ref().map_or(1, |old| old.0 + 1);
+        self.handlers = Some((number, Rc::new(handlers)));
+    }
+
+    pub fn told(&self, id: i64, number: u64) -> Option<&[i64]> {
+        let (of, told) = self.queue[self.place(id)?].told.as_ref()?;
+        (*of == number).then_some(told)
+    }
+
+    pub fn push(&mut self, kind: &str, body: &Value, told: Option<(u64, Box<[i64]>)>) -> Option<(i64, i64, String)> {
         let (id, date) = (self.next, util::wall() as i64);
         let text = format!("{{\"update_id\":{id},\"{kind}\":{body}}}");
         if self.queue.len() >= self.most || self.bytes + text.len() > self.most_bytes {
@@ -371,7 +396,10 @@ impl Inbox {
         self.bytes += text.len();
         self.in_memory += text.len();
         let chat = body["chat"]["id"].as_i64().unwrap_or(0);
-        self.queue.push_back(Entry { id, chat, date, size: text.len() as u32, on_disk: false, text: Some(text.as_str().into()) });
+        self.queue.push_back(Entry { id, chat, date, size: text.len() as u32, on_disk: false, text: Some(text.as_str().into()), told });
+        if self.at_once {
+            self.wake.notify_waiters();
+        }
         Some((id, date, text))
     }
 
@@ -468,7 +496,7 @@ impl Inbox {
     }
 
     pub fn first(&self, limit: usize) -> Vec<Wanted> {
-        self.queue.iter().take_while(|e| e.id <= self.stored).take(limit).map(|e| (e.id, e.text.as_deref().map(str::to_string))).collect()
+        self.queue.iter().take_while(|e| self.at_once || e.id <= self.stored).take(limit).map(|e| (e.id, e.text.as_deref().map(str::to_string))).collect()
     }
 
     pub fn after(&self, seen: i64) -> Vec<(i64, i64)> {

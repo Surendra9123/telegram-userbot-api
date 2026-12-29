@@ -3,9 +3,9 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
-use super::send::{formatted, plainly, reply_to, unchanged};
+use super::send::{formatted, plainly, reply_to};
 use super::text;
-use super::{target, target_of, Params};
+use super::{repeat, set, target, target_of, Params};
 use crate::accounts::peers::channel_id;
 use crate::accounts::{Account, ApiError};
 use crate::util;
@@ -13,15 +13,6 @@ use serde_json::{json, Value};
 use std::rc::Rc;
 
 const FOREVER: i64 = i32::MAX as i64;
-
-async fn set(me: &Rc<Account>, method: &str, ask: Value) -> Result<Value, ApiError> {
-    unchanged(me.call(method, &ask).await).map_err(|e| plainly(e, "")).map(|_| true.into())
-}
-
-pub async fn repeat(me: &Rc<Account>, method: &str, ask: Value) -> Result<Value, ApiError> {
-    while me.call(method, &ask).await.map_err(|e| plainly(e, ""))?["offset"].as_i64().unwrap_or(0) > 0 {}
-    Ok(true.into())
-}
 
 fn on(params: &Params, name: &str) -> bool {
     params.get(name).is_none() || params.flag(name)

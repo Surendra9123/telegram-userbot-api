@@ -333,6 +333,9 @@ pub fn convert(message: &Value, peers: &Peers, recent: &mut Recent) -> Option<Va
     if mine {
         out.put("outgoing", true);
     }
+    if message["mentioned"] == true {
+        out.put("is_mentioned", true);
+    }
     if let Some(reply) = message.get("reply_to") {
         add_reply(&mut out, reply, chat, peers, place, recent);
     }
