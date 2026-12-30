@@ -16,7 +16,9 @@ on:
       - packages/**
       - source/Cargo.*
       - source/setup
-      - source/raw_docs.py
+      - source/docs/**
+      - examples/**
+      - .env.example
       - source/tests/telegram.py
       - source/tests/tl.py
       - .github/workflows/docs.yml
@@ -65,18 +67,15 @@ jobs:
       url: ${{ steps.publish.outputs.page_url || steps.again.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
-      - run: python3 source/raw_docs.py docs/raw
-      - run: python3 packages/docs.py docs
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
       - uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           name: speed
-      - run: python3 source/bench/page.py speed.json docs
+      - run: bash source/setup docs _site speed.json
       - uses: actions/configure-pages@v6
-      - uses: actions/jekyll-build-pages@v1
-        with:
-          source: docs
-          destination: _site
       - uses: actions/upload-pages-artifact@v5
       - id: publish
         continue-on-error: true

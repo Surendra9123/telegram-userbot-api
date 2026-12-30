@@ -109,6 +109,12 @@ jobs:
           echo '{"private": true}' > package.json
           npm install --omit=optional ../dist/telegram-userbot-api-${{ matrix.place }}-*.tgz ../dist/telegram-userbot-api-[0-9]*.tgz
           node check.mjs
+      - name: Check the types for TypeScript
+        if: matrix.place == 'linux-x64'
+        run: |
+          cp packages/check.mts try && cd try
+          npm install --no-save typescript@6.0.3
+          npx tsc --noEmit --strict --target es2023 --module nodenext check.mts
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.place }}

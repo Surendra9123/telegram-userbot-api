@@ -22,6 +22,7 @@ PLACES = {
 IN_PYTHON = {"chat": "Who", "chats": "Union[Who, Sequence[Who]]", "file": "InputFile", "str": "str", "int": "int", "float": "float", "bool": "bool", "ints": "Union[int, Sequence[int]]", "list": "Sequence[Any]", "any": "Any", "object": "Dict[str, Any]"}
 IN_SCRIPT = {"chat": "Who", "chats": "Who | Who[]", "file": "InputFile", "str": "string", "int": "number", "float": "number", "bool": "boolean", "ints": "number | number[]", "list": "any[]", "any": "any", "object": "Record<string, any>"}
 ANSWER_ONLY = ("get", "translate")
+OWN_FIELDS = ("fullName", "command", "matches", "stopPropagation", "continuePropagation")
 SIMPLE = {"str": "string", "int": "number", "float": "number", "bool": "boolean", "Any": "any", "Object": "TelegramObject"}
 
 
@@ -248,7 +249,8 @@ def write_script(kinds, objects, methods, shortcuts, updates):
     with open(os.path.join(SCRIPT, "own.d.ts")) as file:
         own = file.read().split("\n\n", 1)[1]
     for name, rows in objects.items():
-        extra = {"Message": " extends TelegramObject, OwnMessage"}.get(name, " extends TelegramObject")
+        clash = [field for field, _, _ in rows if field in OWN_FIELDS]
+        extra = f" extends Omit<TelegramObject, {' | '.join(map(json.dumps, clash))}>" if clash else " extends TelegramObject, OwnMessage" if name == "Message" else " extends TelegramObject"
         lines = [f"export interface {name}{extra} {{", *[f"  {field}{'?' if free else ''}: {script_type(kind)};" for field, kind, free in rows]]
         lines += ["  ask(text: string, ...filtersAndMore: Asking): Promise<Message>;"] if name in ("Chat", "User") else []
         lines += [script_call(kinds, camel(given), methods[method], bound) for owner, given, method, bound in shortcuts if owner == name]
@@ -268,7 +270,7 @@ def generate():
 
 def check_installs():
     number, wrong = version(), []
-    for name in ("README.md", "docs/python.md", "docs/javascript.md", "packages/python/README.md", "packages/javascript/README.md"):
+    for name in ("README.md", "packages/python/README.md", "packages/javascript/README.md"):
         lines = re.findall(r"(?:pip|npm) install [^`\n]*", text_of(os.path.join(ROOT, name)).decode())
         wrong += [f"{name}: {line}" for line in lines if not re.search(rf"--find-links \S+/expanded_assets/v{re.escape(number)}$|/download/v{re.escape(number)}/telegram-userbot-api-{re.escape(number)}\.tgz$", line)] or ([] if lines else [f"{name}: no install command"])
     if wrong:
@@ -282,8 +284,11 @@ def check():
         for name in names:
             with open(os.path.join(place, name)) as file:
                 code += file.read()
-    kinds, _, methods, _, updates = read()
+    kinds, objects, methods, _, updates = read()
     known = lambda name: re.search(rf'"(?:[^"\n]* )?\??{name}(?:"|[>:=][^"\n]*(?:"|\\\\))', code)
+    twice = [f"{name}.{field}" for name, fields in objects.items() for field in {one[0] for one in fields} if sum(one[0] == field for one in fields) > 1]
+    if twice:
+        sys.exit(f"packages/types.txt: {', '.join(twice)} is there twice")
     unknown = [kind for names, _ in updates.values() for kind in names if f'"{kind}"' not in code]
     unknown += [name for name in methods if not any(f'"{one}"' in code for one in (name.lower(), snake(name).removeprefix("send_")))] + [name for name in kinds if not known(name)]
     if unknown:

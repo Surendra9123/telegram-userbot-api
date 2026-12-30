@@ -77,12 +77,15 @@ def load() -> None:
             if not is_other:
                 known = "".join(part.capitalize() for part in name.split("_") if part != "X")
                 known = known if known not in _names and known != "UnknownError" else f"{known}{code}"
+            name = name.replace("~", " ")
             _ids[code, name], _names[known] = known, (code, name)
 
 
 def __getattr__(name: str) -> Any:
     if not _names:
         load()
+    if name == "__all__":
+        return sorted({*_names, *(name for name, one in globals().items() if isinstance(one, type) and issubclass(one, Exception))})
     if name not in _names or name.startswith("__"):
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     code, about = _names[name]

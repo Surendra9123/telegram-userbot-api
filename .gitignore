@@ -8,9 +8,8 @@ examples/javascript/package.json
 examples/javascript/package-lock.json
 examples/rust/target/
 __pycache__/
-docs/raw/
 solo_data/
-docs/speed*
+speed.json
 dist/
 packages/python/telegram_userbot_api/types.py
 packages/python/telegram_userbot_api/handlers.py

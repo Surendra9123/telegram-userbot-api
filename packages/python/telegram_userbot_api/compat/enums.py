@@ -21,6 +21,8 @@ def value_of(word: str) -> Any:
 
 
 def __getattr__(name: str) -> Any:
+    if name == "__all__":
+        return sorted(by_name("enums"))
     row = by_name("enums").get(name)
     if row is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

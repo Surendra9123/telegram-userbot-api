@@ -31,12 +31,12 @@ app.onMessage(filters.chat("@news"), filters.contains("sale")).forward("me");
 app.onCall().decline().send("I cannot talk now, please write to me.");
 ```
 
-There are [handlers](https://surendra9123.github.io/telegram-userbot-api/handlers/) for messages, albums, reactions, stories, calls, join requests and more. What fits none of your filters never reaches JavaScript, so even a very busy account needs little of the computer.
+There are [handlers](https://surendra9123.github.io/telegram-userbot-api/javascript/handlers/) for messages, albums, reactions, stories, calls, join requests and more. What fits none of your filters never reaches JavaScript, so even a very busy account needs little of the computer.
 
 **Bots** work the same way, with the token of the bot, buttons, inline mode and payments: `new Client("my_bot", { botToken: "…" })`.
 
 Types for TypeScript are included. Works on Linux, Windows and macOS with Node.js 20.19 or newer.
 
-[Guide](https://surendra9123.github.io/telegram-userbot-api/javascript/) · [Handlers](https://surendra9123.github.io/telegram-userbot-api/handlers/) · [All methods](https://surendra9123.github.io/telegram-userbot-api/methods/) · [Source](https://github.com/Surendra9123/telegram-userbot-api)
+[Guide](https://surendra9123.github.io/telegram-userbot-api/javascript/) · [Handlers](https://surendra9123.github.io/telegram-userbot-api/javascript/handlers/) · [All methods](https://surendra9123.github.io/telegram-userbot-api/javascript/methods/) · [Source](https://github.com/Surendra9123/telegram-userbot-api)
 
 The folder `my_account` contains your login. Keep it like a password. Telegram bans accounts that send in bulk or write to many strangers.

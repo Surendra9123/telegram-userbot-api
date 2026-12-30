@@ -140,7 +140,9 @@ async def shared(_, message):
 
 def names():
     for part in (types, enums, handlers, errors):
-        words = [word for word in dir(part) if word[0].isupper() and isinstance(getattr(part, word), type) and getattr(part, word).__module__.startswith(lib)]
+        given = {}
+        exec(f"from {part.__name__} import *", given)
+        words = sorted(word for word, one in given.items() if word[0].isupper() and isinstance(one, type) and one.__module__.startswith(lib))
         yield [part.__name__[len(lib) + 1:], words]
 
 

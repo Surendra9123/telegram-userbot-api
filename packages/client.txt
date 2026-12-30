@@ -1,0 +1,157 @@
+[options The client]
+The settings of `Client`. All of them can be left out.
+
+name: Name of the account. The login is kept in a folder of this name. A path works too.
+api_id: From [my.telegram.org](https://my.telegram.org), together with {:api_hash}. Without them, the first start asks. They can also be in the environment as `API_ID` and `API_HASH`.
+api_hash: Belongs to {:api_id}.
+bot_token: Logs in a [bot](guide:bots) instead of a user account.
+phone_number: The phone number of the account. Without it, the first start asks.
+password: The two-step password. Without it, the first start asks if there is one.
+session_string: Goes on with a login from [here](guide:login), Pyrogram, Kurigram or Telethon. Stop the old program first.
+proxy: One [proxy](guide:proxies) or several.
+transport: [How packets are packed](guide:proxies#transports) on the way to Telegram.
+test_mode: Logs in on Telegram's test servers.
+parse_mode: How formatting is written in all texts: `HTML` or `MarkdownV2`. Without it, text is sent as it is.
+skip_updates: Leaves out what arrived while the program was not running.
+sleep_threshold: The longest break in seconds that is waited for by itself when Telegram asks for one.
+workers: How many handlers without `async` run at the same time.
+in_order: Handles the messages of a chat [one after the other](guide:handlers#one-after-the-other).
+workdir: The folder in which the folder of the account is.
+download_dir: The folder for downloads. Usually `downloads` in the current folder.
+plugins: A folder with files full of [handlers](guide:plugins).
+
+[functions What a client can do]
+Besides these, a client has every [method](page:methods) and a function for every [kind of update](page:updates).
+
+start: Connects, and logs in if that is needed. The first call does it by itself.
+stop: Ends the connection and saves everything.
+run: Starts the client and keeps it running until Ctrl+C. With a function, only until that is done.
+idle: Waits until Ctrl+C.
+me: The account itself, a `User`.
+call: Calls a method by its name.
+invoke: Calls one of [Telegram's own methods](raw:).
+download: Saves the file of a message, photo or `file_id` and gives its path.
+history: Goes through the messages of a chat, newest first, page by page.
+search: Goes through the messages with certain words, in one chat or in all.
+chats: Goes through your chats.
+members: Goes through the members of a chat.
+ask: Sends a question and [waits for the answer](guide:asking).
+listen: [Waits](guide:asking) for the next update that fits.
+add_handler: Adds a handler while the program runs.
+remove_handler: Takes a handler away again.
+on_update: Reacts to any kind of update by its name, or to several.
+on_start: Runs when the client is ready.
+on_stop: Runs before the client ends.
+on_connect: Runs when the connection to Telegram is there again.
+on_disconnect: Runs when the connection to Telegram is lost for more than about a second.
+on_error: Gets the errors of handlers, filters and actions.
+
+[filters Filters]
+What a handler can look for.
+
+me: Messages you have written yourself.
+outgoing: The same as `me`.
+incoming: Messages others have written.
+bot: The sender is a bot.
+private: A chat with one person.
+group: A group or supergroup.
+channel: A channel.
+forum: A group with topics.
+user: Written by one of these people: numbers, `@usernames` or `me`. Can be [changed while the program runs](guide:filters#lists-that-change).
+chat: In one of these chats: numbers, `@usernames` or `me`. Can be [changed while the program runs](guide:filters#lists-that-change).
+command: Begins with one of these commands, such as `/ping` or `.ping`. The words are then in `command`.
+regex: Fits a pattern. The result is then in `matches`.
+contains: One of these words is somewhere in the text, in small or capital letters.
+field: A field of the update has one of these values, or is there at all.
+create: Your own function says yes.
+all: Everything.
+every: All of these filters fit.
+any: One of these filters fits.
+not: This filter does not fit.
+text: Has text.
+caption: Has a caption.
+media: Has a photo, video, file or any other media.
+photo: Has a photo.
+video: Has a video.
+audio: Has music.
+voice: Is a voice message.
+document: Has a file.
+animation: Has a GIF.
+sticker: Is a sticker.
+video_note: Is a round video message.
+location: Has a place on the map.
+venue: Has a place with name and address.
+contact: Has a phone number.
+poll: Is a poll.
+dice: Is a dice or something like it.
+media_group: Is part of an album.
+media_spoiler: The media is blurred.
+reply: Answers another message.
+quote: Quotes a part of another message.
+forwarded: Was forwarded.
+edited: Was changed.
+mentioned: Mentions you or answers you.
+via_bot: Was sent with an inline bot.
+sender_chat: Was written in the name of a channel or group.
+topic: Is in a topic of a group.
+linked_channel: Is a channel post that came into the discussion group by itself.
+service: Is written by Telegram, such as "Anna has joined the group".
+new_chat_members: Somebody was added or has joined.
+left_chat_member: Somebody has left.
+new_chat_title: The chat has a new name.
+new_chat_photo: The chat has a new picture.
+pinned_message: A message was pinned.
+
+[updates Updates]
+What Telegram tells, and what you can react to.
+
+message: A new message, in chats and in channels.
+edited_message: A message was changed.
+  ! A reaction or a new number of views is no change, although Telegram sends both in the same way.
+deleted_messages: Messages were deleted.
+  ! Telegram says in which chat only for channels and supergroups.
+album: Several photos or files that were sent together, once for all of them.
+message_reaction: Somebody has reacted to one of your messages.
+message_reaction_count: The reactions to a message have changed.
+message_views: A post was seen or forwarded more often.
+messages_read: The other side has read your messages, or you have read theirs on another device.
+pinned_messages: Messages were pinned or unpinned.
+poll: New votes in a poll.
+poll_answer (bots): Somebody has voted in a poll of the bot that is not anonymous.
+story: A story is new, changed or deleted.
+chat_action: Somebody is typing, recording or sending a file.
+chat_join_request: Somebody wants to join a chat you manage.
+chat_updated: You have joined or left a chat, or your rights or the chat itself have changed.
+draft_message (users): A draft was changed on another device.
+user_status (users): Somebody came online or went offline.
+user_updated: Somebody has changed name, username, phone number or emoji status.
+user_blocked (users): You have blocked or unblocked somebody.
+call (users): A phone call rings, was accepted or has ended.
+video_chat: A video chat in a group has started, changed or ended.
+new_login (users): Somebody has logged in to your account.
+callback_query (bots): A button was pressed.
+inline_query (bots): Somebody asks in inline mode.
+chosen_inline_result (bots): Somebody has sent a result of the inline mode.
+pre_checkout_query (bots): Somebody wants to pay. Answer within 10 seconds.
+shipping_query (bots): Somebody has entered an address.
+purchased_paid_media (bots): Somebody has bought photos or videos.
+chat_member (bots): Somebody was added, removed, promoted or limited, or the bot itself was.
+chat_boost (bots): A chat was boosted.
+removed_chat_boost (bots): A boost has ended.
+business_connection (bots): A business account has connected the bot, or ended that.
+business_message (bots): A new message in a chat of a business account.
+edited_business_message (bots): Such a message was changed.
+deleted_business_messages (bots): Such messages were deleted.
+guest_message (bots): The bot was called in a chat it is not in.
+managed_bot (bots): A bot this bot manages was made or changed.
+subscription (bots): A subscription has changed.
+widget_query (bots): A widget asks for data.
+stopped_message_generation (bots): Somebody does not want to see the rest of a message that is still being written.
+scheduled_message (users): A message was planned.
+deleted_scheduled_messages (users): Planned messages were deleted or sent.
+star_balance: The number of your Telegram Stars has changed.
+wallet (users): Something has happened in the wallet.
+gift_auction (users): Something has happened in an auction.
+gift_craft_failed (users): A gift could not be made out of others.
+connection: The connection to Telegram was lost or is there again.
+raw_update: Everything, exactly as Telegram sends it.

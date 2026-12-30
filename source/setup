@@ -13,6 +13,7 @@ test_kurigram=git+https://github.com/KurimuzonAkuma/kurigram.git@41df549ee18f14d
 test_packages=(kuricrypt==0.1.2 httpx==0.28.1)
 call_packages=(py-tgcalls==4.0.0rc1 ntgcalls==4.0.0rc2)
 speed_packages=(kurigram==2.2.28 kuricrypt==0.1.2 telethon==1.46.0 cryptg==0.6.1 uvloop==0.24.0 httpx==0.28.1)
+docs_packages=(markdown-it-py==3.0.0 pygments==2.19.2)
 shared=${RUST_TOOLS:-/root/ubot_rust/source/tools}
 
 say() { echo "[setup] $*"; }
@@ -103,6 +104,17 @@ calls_for_tests() {
   mv "$place/calls.new" "$place/calls"
 }
 
+documentation() {
+  local py=$place/docs/bin/python3
+  if ! "$py" -c "import markdown_it, pygments" 2>/dev/null; then
+    say "Getting the two packages that make the documentation."
+    folder
+    new_python "$place/docs"
+    "$py" -m pip install -q "${docs_packages[@]}"
+  fi
+  "$py" "$source/docs/make.py" "$@"
+}
+
 fake_telegram() {
   tests=$place/tests
   mkdir -p "$tests/out"
@@ -133,14 +145,14 @@ run_tests() {
   if [ ${#names[@]} -eq 0 ]; then
     "$py" check_schema.py ./userbot_api 5 api.tl
     ./userbot_api convert
-    "$py" "$source/raw_docs.py" examples | ./userbot_api examples
+    "$py" "$source/docs/make.py" examples | ./userbot_api examples
     "$py" check_text.py ./userbot_api text_cases.json
     "$py" check_password.py ./userbot_api
     "$py" check_proxy.py ./userbot_api
     ./userbot_api pack < packed.json
     ./userbot_api crypt
     "$py" "$source/../packages/build.py" check
-    "$py" "$source/../packages/docs.py" check
+    documentation check
     mapfile -t names < <("$py" run.py names)
   fi
   say "Running ${#names[@]} tests, ${PARALLEL:-3} at a time, in a closed network with a fake Telegram."
@@ -193,7 +205,8 @@ case "${1:-}" in
   speed) speed "${2:-speed.json}" ;;
   measured) measured ;;
   packages) packages ;;
+  docs) documentation "${2:-$place/site}" "${@:3}"; [ -n "${2:-}" ] || say "To look at it: python3 -m http.server -b 127.0.0.1 -d $place/site 8000" ;;
   "") if [ -z "$(find "$source/src" "$source/schema" "$source"/Cargo.* -newer "$source/bin/userbot_api" 2>&1 | head -1)" ]; then say "The program is up to date."; else build; fi ;;
   clean) folder; rm -rf "$place"; say "Removed $place" ;;
-  *) echo "usage: bash $0 [build | test [names] | speed [result.json] | packages | clean]. Without a word it builds the program if needed."; exit 1 ;;
+  *) echo "usage: bash $0 [build | test [names] | speed [result.json] | docs [folder] | packages | clean]. Without a word it builds the program if needed."; exit 1 ;;
 esac

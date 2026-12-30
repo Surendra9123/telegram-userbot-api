@@ -3,19 +3,14 @@
 # Licensed under the MIT License, see the file LICENSE
 # SPDX-License-Identifier: MIT
 
-import json, os, shutil, sys
+import os, shutil
 
-SITE = "https://github.com/Surendra9123/telegram-userbot-api/blob/main"
 KINDS = ("server", "pipe", "kurigram", "telethon")
 COLORS = {
-    "light": {"back": "#ffffff", "ink": "#191919", "soft": "#666666", "line": "#e2e2e2", "own": "#257de0", "script": "#9cc4f2", "other": "#a3a3a3"},
-    "dark": {"back": "#191919", "ink": "#efefef", "soft": "#9c9c9c", "line": "#3a3a3a", "own": "#338ced", "script": "#24517f", "other": "#777777"},
+    "light": {"ink": "#191919", "soft": "#666666", "line": "#e2e2e2", "own": "#257de0", "script": "#9cc4f2", "other": "#a3a3a3"},
+    "dark": {"ink": "#efefef", "soft": "#9c9c9c", "line": "#3a3a3a", "own": "#338ced", "script": "#24517f", "other": "#777777"},
 }
 WIDTH, HEIGHT, ROW, MARGIN, GAP, NAMES, VALUES, THICK, STEP = 860, 126, 172, 20, 40, 92, 68, 18, 30
-
-
-def head():
-    return ["---", "title: Speed", "description: Processor time and memory compared with Python libraries, measured by GitHub", "nav_order: 12", "generated: true", "---", "", "# Speed", ""]
 
 
 def ms(value):
@@ -61,7 +56,7 @@ def chart(found, mode):
     text = lambda x, y, words, size=13, color="ink", weight=400, end="start": f'<text x="{x:.1f}" y="{y}" font-size="{size}" font-weight="{weight}" fill="{c[color]}" text-anchor="{end}">{words}</text>'
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {height}" width="{WIDTH}" height="{height}" role="img" font-family="-apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">']
     out += ["<title>" + "; ".join(f"{title}, {about}: " + ", ".join(f"{name} {show(a + b)}" for name, a, b in rows) for title, about, rows, show in panels(found)) + "</title>"]
-    out += [f'<rect width="{WIDTH}" height="{height}" rx="8" fill="{c["back"]}"/>', text(MARGIN, 38, "Userbot API compared with Python libraries", 19, weight=600), text(MARGIN, 60, "The same work against the same test server. Shorter is better.", 13, "soft")]
+    out += [text(MARGIN, 38, "Userbot API compared with Python libraries", 19, weight=600), text(MARGIN, 60, "The same work against the same test server. Shorter is better.", 13, "soft")]
     for number, (title, about, rows, show) in enumerate(panels(found)):
         left, top = MARGIN + number % 2 * (column + GAP), 92 + number // 2 * ROW
         out += [text(left, top + 12, title, 14, weight=600), text(left, top + 30, about, 12, "soft")]
@@ -86,22 +81,21 @@ def answers(about):
     found = about["results"]
     if "action" not in found:
         return []
-    names = {"action": "Python package, [action](handlers.md#actions)", "function": "Python package, function", "kurigram": f"Kurigram {about['versions']['Kurigram']}", "telethon": f"Telethon {about['versions']['Telethon']}"}
+    names = {"action": "Python package, [action](guide:actions)", "function": "Python package, function", "kurigram": f"Kurigram {about['versions']['Kurigram']}", "telethon": f"Telethon {about['versions']['Telethon']}"}
     rows = [
         (f"1,000 messages, {1000 // about['one_in']} of them commands", "busy_all", ms), ("1,000 messages, all of them commands", "answers_all", ms),
         ("One command until its answer is there", "wait", lambda value: f"{value:.2f} ms"),
     ]
-    out = ["## Handlers", "", "The program of a user who answers `/price` with a [handler](handlers.md). The first two lines are processor time of everything together, Python included. An action runs completely inside the program, and what fits no filter never reaches Python.", ""]
+    out = ["## Handlers", "", "The program of a user who answers `/price` with a [handler](guide:handlers). The first two lines are processor time of everything together, Python included. An action runs completely inside the program, and what fits no filter never reaches Python.", ""]
     out += ["| | " + " | ".join(names.values()) + " |", "|---" + "|---:" * len(names) + "|"]
     return out + ["| " + " | ".join([title, *[show(found[k][part]) for k in names]]) + " |" for title, part, show in rows] + [""]
 
 
 def page(about):
     found = about["results"]
-    names = {"server": "Userbot API", "pipe": "Userbot API, [without a server](pipe.md)", "kurigram": f"Kurigram {about['versions']['Kurigram']}", "telethon": f"Telethon {about['versions']['Telethon']}"}
-    out = head() + ["This page is made by GitHub: whenever the program changes, its computers do the same work with the Userbot API and with two well-known Python libraries, and write the results here.", ""]
-    picture = lambda mode: "{{ '/speed-" + mode + ".svg' | relative_url }}"
-    out += [f'<picture><source media="(prefers-color-scheme: dark)" srcset="{picture("dark")}"><img src="{picture("light")}" alt="Processor time, memory and start compared, the numbers are in the tables below"></picture>', ""]
+    names = {"server": "Userbot API", "pipe": "Userbot API, [without a server](guide:protocol)", "kurigram": f"Kurigram {about['versions']['Kurigram']}", "telethon": f"Telethon {about['versions']['Telethon']}"}
+    out = ["Whenever the program changes, computers of GitHub do the same work with it and with two well-known Python libraries, and write the results here.", ""]
+    out += ['<img class="only-light" src="@/speed-light.svg" alt="Processor time, memory and start compared, the numbers are in the tables below"><img class="only-dark" src="@/speed-dark.svg" alt="">', ""]
 
     def table(title, rows, note=""):
         lines = [f"## {title}", ""] + ([note, ""] if note else [])
@@ -128,22 +122,18 @@ def page(about):
         "* The libraries run as fast as they can: with uvloop and with their encryption modules in C or Rust (kuricrypt, cryptg)",
         "* The Userbot API also writes the updates to the disk, so that a crash loses none. The libraries keep them in memory", "",
         "Telegram lets a user account send only a few messages per second, so a real account never comes near these numbers. They show how much of the computer is left for other things, and how small a server can be.", "",
-        f"The programs behind it are in [source/bench]({SITE}/source/bench). On a Linux computer they run with", "", "```bash", "sudo bash source/setup speed result.json", "```", "",
-        "The numbers of this page as a file: [speed.json](speed.json)", "",
+        "The programs behind it are in [source/bench](repo:source/bench/). On a Linux computer they run with", "", "```bash", "sudo bash source/setup speed result.json", "```", "",
+        "The numbers of this page as a file: [speed.json](site:speed.json)", "",
     ]
     return out
 
 
-if __name__ == "__main__":
-    result, folder = sys.argv[1:]
-    if os.path.exists(result):
-        about = json.load(open(result))
-        for mode in COLORS:
-            with open(os.path.join(folder, f"speed-{mode}.svg"), "w") as file:
-                file.write(chart(about["results"], mode))
-        shutil.copy(result, os.path.join(folder, "speed.json"))
-        lines = page(about)
-    else:
-        lines = head() + ["There is no measurement yet.", ""]
-    with open(os.path.join(folder, "speed.md"), "w") as file:
-        file.write("\n".join(lines))
+def text(about):
+    return "\n".join(page(about) if about else ["There is no measurement yet.", ""])
+
+
+def write(about, path, folder):
+    for mode in COLORS:
+        with open(os.path.join(folder, f"speed-{mode}.svg"), "w", encoding="utf-8") as file:
+            file.write(chart(about["results"], mode))
+    shutil.copy(path, os.path.join(folder, "speed.json"))

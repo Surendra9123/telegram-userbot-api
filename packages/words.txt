@@ -1,0 +1,1395 @@
+[send Send messages]
+Text, files, places, polls and everything else that goes into a chat.
+
+sendMessage: Sends a text message.
+sendPhoto: Sends a photo.
+sendVideo: Sends a video that plays in the chat.
+sendAnimation: Sends a GIF, or a short video without sound that repeats.
+sendDocument: Sends any file, as it is.
+sendAudio: Sends music, shown with title and performer.
+  duration: Length in seconds.
+  title: Title of the song.
+sendVoice: Sends a voice message.
+sendVideoNote: Sends a round video message.
+sendSticker: Sends a sticker.
+  emoji: The emoji this sticker stands for.
+sendMediaGroup: Sends 2 to 10 photos, videos, files or songs as one album.
+  media: The parts: a list of objects with `type` (`photo`, `video`, `audio`, `document`), `media` (the file), and what the part has, such as `caption`.
+sendPaidMedia: Sends photos and videos that are blurred until somebody pays for them with Telegram Stars.
+  star_count: What it costs to see them, in Telegram Stars.
+  media: Up to 10 objects with `type` (`photo` or `video`) and `media` (the file).
+  payload: A text for yourself. It comes back when somebody buys, nobody else sees it.
+sendCachedMedia: Sends any file again that Telegram already has, whatever kind it is.
+sendLocation: Sends a place on the map. With `live_period` it can move.
+sendVenue: Sends a place with its name and address.
+  title: Name of the place.
+  address: Its address.
+sendContact: Sends a phone number with a name.
+  phone_number: The phone number that is sent.
+  first_name: First name of the person.
+  last_name: Last name of the person.
+sendDice: Sends a dice, or another emoji with a random result.
+  emoji: One of 🎲 🎯 🏀 ⚽ 🎳 🎰. A dice if left out.
+sendPoll: Sends a poll or a quiz.
+  type: `regular`, or `quiz` for one with right answers.
+  description: A text above the question.
+  options: 2 to 12 answers, as texts or as objects with `text`.
+  is_anonymous: Nobody sees who has voted for what. Usually true.
+sendChecklist: Sends a list of tasks that can be ticked off. Needs Telegram Premium.
+sendRichMessage: Sends a message with headings, tables, lists, formulas and media between the text.
+sendChatAction: Shows "typing…", "sending a photo…" and the like for 5 seconds, or until a message comes.
+sendScreenshotNotification (users): Tells the other side of a private chat that you have made a screenshot.
+  message_id: The message that is in the picture.
+sendMessageDraft (bots): Shows a message while it is still being written.
+  text: The text so far.
+sendRichMessageDraft (bots): Shows a rich message while it is still being written.
+sendWidget (bots): Sends a small web page inside a message.
+  width: Width of the page in pixels.
+  height: Height of the page in pixels.
+sendSharedWidget (bots): Sends a widget again that was sent with `is_shared`.
+sendGame (bots): Sends a game.
+
+[edit Edit, delete and pin]
+Change what was sent, take it back, or keep it at the top of the chat.
+
+editMessageText: Changes the text of a message.
+  text: The new text.
+  message_id: The message to change. It must be your own, or a post in a channel you manage.
+editMessageCaption: Changes the text under a photo, video or file.
+  caption: The new caption. Without it, the caption is removed.
+editMessageMedia: Puts another photo, video or file into a message.
+  media: The new content: an object with `type`, `media` (the file) and what else it has, such as `caption`.
+editMessageLiveLocation: Moves a live location.
+  live_period: How long it may still be moved, in seconds.
+stopMessageLiveLocation: Ends a live location before its time.
+editMessageChecklist: Changes a checklist.
+editMessageReplyMarkup (bots): Changes only the buttons under a message.
+  reply_markup: The new buttons. Without them, the old ones are removed.
+editMessageWidgetData (bots): Changes the data a widget in a message can read.
+editSharedWidgetData (bots): Changes the public data of a shared widget, everywhere it was sent.
+editEphemeralMessageText (bots): Changes the text of a message only one person sees.
+editEphemeralMessageCaption (bots): Changes the caption of a message only one person sees.
+editEphemeralMessageMedia (bots): Changes the media of a message only one person sees.
+  media: The new content: an object with `type`, `media` (the file) and what else it has, such as `caption`.
+editEphemeralMessageReplyMarkup (bots): Changes the buttons of a message only one person sees.
+deleteMessage: Deletes a message, for everybody unless you say otherwise.
+  revoke: `false` deletes it only for this account.
+deleteMessages: Deletes several messages of a chat at once.
+  revoke: `false` deletes them only for this account.
+deleteEphemeralMessage (bots): Deletes a message only one person sees.
+pinChatMessage: Pins a message in a chat.
+unpinChatMessage: Takes the pin from a message.
+  message_id: The pinned message. The newest one if left out.
+unpinAllChatMessages: Takes the pins from all messages of a chat.
+getScheduledMessages (users): Gives the messages of a chat that will be sent later.
+  message_ids: Only these. All of them if left out.
+sendScheduledMessages (users): Sends planned messages right now.
+deleteScheduledMessages (users): Deletes planned messages before they are sent.
+
+[forward Forward and copy]
+Pass messages on, with or without the name of who wrote them.
+
+forwardMessage: Forwards a message and shows where it comes from.
+forwardMessages: Forwards several messages of a chat at once.
+copyMessage: Sends the content of a message as a new one, without saying where it comes from.
+  caption: Another caption than the original.
+copyMessages: Copies several messages of a chat at once.
+copyMediaGroup: Copies a whole album.
+  message_id: Any part of the album.
+forwardMediaGroup: Forwards a whole album.
+  message_id: Any part of the album.
+
+[read Read and search]
+The history of chats, single messages and who has seen them.
+
+getChatHistory (users): Gives the messages of a chat, newest first.
+  limit: How many messages, up to 100.
+getMessages: Gives certain messages of a chat by their numbers.
+  message_ids: Up to 100 numbers.
+searchMessages (users): Searches for messages, in one chat or in all of them.
+  chat_id: Only in this chat. All chats if left out.
+  query: The words to look for.
+  filter: Only this kind: `photo`, `video`, `photo_video`, `document`, `url`, `animation`, `voice`, `audio`, `chat_photo`, `voice_or_video_note`, `video_note`, `mention`, `location`, `contact`, `pinned` or `poll`.
+searchPosts (users): Searches the posts of all public channels.
+  query: The words to look for.
+  star_count: How many Telegram Stars it may cost once the free searches are used up.
+getPostSearchLimits (users): Says how many free searches for public posts are left.
+  query: The search you plan.
+readChatHistory (users): Marks a chat as read.
+  message_id: Up to this message. Everything if left out.
+readMentions (users): Marks all mentions of you in a chat as read.
+readReactions (users): Marks all reactions to your messages in a chat as read.
+getMediaGroup: Gives all parts of an album.
+  message_id: Any part of the album.
+getMessageLink (users): Gives the link to a message in a channel or supergroup.
+getMessageByLink: Gives the message a link leads to.
+getDiscussionMessage (users): Gives the copy of a channel post in its discussion group, under which the comments are.
+  chat_id: The channel.
+  message_id: The post.
+getRichMessage (users): Gives the whole rich message, if only its beginning has arrived.
+getMessageViewers (users): Says who has read an own message in a small group, and when.
+viewMessages (users): Counts messages as seen and gives their numbers of views.
+transcribeAudio (users): Turns a voice or video message into text. Needs Telegram Premium.
+
+[react Reactions, polls and checklists]
+React, vote and tick things off.
+
+setMessageReaction: Reacts to a message, or takes the reaction back.
+deleteMessageReaction: Removes the reaction of one person from a message, as an administrator.
+  actor_chat_id: The channel or group whose reaction is removed, instead of `user_id`.
+  user_id: The person whose reaction is removed.
+deleteAllMessageReactions: Removes all reactions of one person in a chat, as an administrator.
+  ! Telegram can answer `true` although the reactions are still there. `deleteMessageReaction` removes a single one reliably.
+  actor_chat_id: The channel or group whose reactions are removed, instead of `user_id`.
+  user_id: The person whose reactions are removed.
+getMessageReactions (users): Says who has reacted to a message, and with what.
+getAvailableReactions (users): Gives every emoji that works as a reaction.
+getAvailableEffects (users): Gives the effects a message can arrive with.
+sendPaidReaction (users): Reacts with Telegram Stars.
+  star_count: How many Telegram Stars to give.
+  privacy: `anonymous`, or empty to show your name. A chat to react in its name.
+votePoll (users): Votes in a poll.
+  option_ids: The answers to vote for, counted from 0. An empty list takes the vote back.
+stopPoll: Closes a poll and gives the result.
+addPollOption (users): Adds an answer to a poll that allows it.
+  option: The new answer, as a text or as an object with `text`.
+deletePollOption (users): Removes an answer that was added to a poll.
+  option_id: The answer, its `persistent_id`.
+addChecklistTasks (users): Adds tasks to a checklist that allows it.
+markChecklistTasks (users): Ticks tasks off, or opens them again.
+
+[text Text and translation]
+Let Telegram translate, correct, write and summarize.
+
+translateText (users): Translates a text or messages. Needs `text`, or `chat_id` with `message_id` or `message_ids`.
+  text: The text to translate.
+composeText (users): Lets Telegram write a text anew.
+  text: The text to work on.
+fixText (users): Lets Telegram correct a text.
+  text: The text to correct.
+summarizeMessage (users): Gives the content of a long message in short.
+
+[chats Chats]
+Find, open, join, create and leave chats.
+
+getChat: Gives everything there is to know about a chat.
+getChats (users): Gives the list of your chats, each with its last message and what is unread.
+  limit: How many chats, up to 100.
+searchChats (users): Searches for public chats and people by name.
+  query: The name to look for.
+getSimilarChats (users): Gives channels similar to one, or channels Telegram suggests for you.
+  chat_id: A channel. Suggestions if left out.
+getTopChats (users): Gives the chats you use most.
+  filter: `users`, `groups`, `channels`, `bots`, `inline_bots`, `web_apps`, `calls` or `forwards`.
+getMyPublicChats (users): Gives your own chats that have a public name.
+getCommonChats (users): Gives the groups you and another person are both in.
+joinChat (users): Joins a chat, by its name or by an invite link.
+  chat_id: The public chat to join.
+  invite_link: Or the invite link.
+leaveChat: Leaves a chat.
+createGroup (users): Creates a small group.
+  title: Name of the group.
+  user_ids: Who is in it from the beginning.
+createSupergroup (users): Creates a supergroup.
+  title: Name of the group.
+  description: What it is about.
+createChannel (users): Creates a channel.
+  title: Name of the channel.
+  description: What it is about.
+deleteChat! (users): Deletes a channel or group of your own. It is gone for all members.
+deleteChatHistory! (users): Deletes the messages of a chat, for this account only unless you say otherwise.
+  revoke: `true` deletes them for the other side as well.
+  max_id: Only up to this message.
+saveDraft (users): Saves what stands in the text field of a chat. Without `text` it is deleted.
+  text: The text of the draft.
+setOnlineStatus (users): Shows this account as online or offline.
+getChatOnlineCount (users): Says how many members of a chat are online.
+
+[list Chat list and folders]
+Archive, pin, mute and sort chats.
+
+archiveChat (users): Moves a chat to the archive.
+unarchiveChat (users): Takes a chat out of the archive.
+pinChat (users): Pins a chat at the top of the list.
+unpinChat (users): Takes the pin from a chat.
+muteChat (users): Turns the notifications of a chat off. For good, unless you give a time.
+  duration: For so many seconds.
+  until_date: Until this time.
+unmuteChat (users): Turns the notifications of a chat on again.
+markChatUnread (users): Marks a chat as unread.
+setChatNotificationSettings (users): Sets how a chat notifies you.
+getChatFolders (users): Gives your folders.
+createChatFolder (users): Creates a folder.
+  name: Name of the folder.
+editChatFolder (users): Changes a folder. What you leave out stays as it is.
+  name: The new name.
+deleteChatFolder (users): Deletes a folder. The chats in it stay.
+addChatsToFolder (users): Puts chats into a folder.
+removeChatsFromFolder (users): Takes chats out of a folder.
+setChatFolderOrder (users): Sorts your folders.
+  folder_ids: All folders in their new order.
+setChatFolderTags (users): Shows or hides the names of folders beside the chats.
+createChatFolderInviteLink (users): Makes a link with which others get a folder and its chats.
+  name: Name of the link, only for you.
+  chat_ids: The chats that are shared.
+editChatFolderInviteLink (users): Changes the link of a folder.
+  name: Name of the link, only for you.
+  chat_ids: The chats that are shared.
+deleteChatFolderInviteLink (users): Deletes the link of a folder.
+getChatFolderInviteLinks (users): Gives the links of a folder.
+getChatFolderInviteLinkInfo (users): Says what is in a folder somebody shares, before you take it.
+joinChatFolder (users): Takes over a shared folder and joins its chats.
+  chat_ids: Which of its chats to join.
+getChatFolderNewChats (users): Gives the chats that were added to a shared folder since you took it.
+joinChatFolderNewChats (users): Joins chats that were added to a shared folder.
+getChatsToLeaveWithFolder (users): Gives the chats Telegram suggests to leave together with a folder.
+leaveChatFolder (users): Removes a shared folder.
+  chat_ids: Which of its chats to leave too.
+
+[manage Manage a chat]
+Name, picture, rules and looks of a chat you administrate.
+
+setChatTitle: Changes the name of a chat.
+  title: The new name.
+setChatDescription: Changes the description of a chat.
+  description: The new text. Without it, the description is removed.
+setChatPhoto: Changes the picture of a chat.
+deleteChatPhoto: Removes the picture of a chat.
+setChatPermissions: Sets what ordinary members may do in a group.
+setSlowMode (users): Sets how long members have to wait between two messages.
+setChatMessageAutoDeleteTime (users): Lets new messages of a chat disappear after some time.
+setChatProtectedContent: Forbids or allows to forward and save what is in a chat.
+setChatUsername (users): Gives a chat its public name, or takes it away.
+  username: The new name. Empty takes it away, the chat is private then.
+setChatUsernameActive (users): Turns one of several public names on or off.
+setChatUsernamesOrder (users): Sorts the public names of a chat.
+removeChatUsernames (users): Turns all public names of a chat off, so that it is private.
+setChatOptions (users): Changes several settings of a group or channel at once.
+setChatForumTopics (users): Turns topics in a group on or off.
+setChatAvailableReactions (users): Sets which reactions are allowed in a chat.
+setChatDiscussionGroup (users): Links a channel with its discussion group.
+  chat_id: The channel.
+getSuitableDiscussionChats (users): Gives your groups that can be linked with a channel.
+setChatStickerSet: Sets the stickers of a group.
+deleteChatStickerSet: Removes the stickers of a group.
+setChatEmojiStatus (users): Sets the emoji beside the name of a chat.
+setChatAccentColor (users): Sets the colour of the name and of quotes of a chat.
+setChatProfileAccentColor (users): Sets the colour of the profile of a chat.
+setChatMainProfileTab (users): Sets which tab of a channel's profile is open first.
+setChatDirectMessages (users): Lets people write to a channel, or stops that.
+  chat_id: The channel.
+  is_enabled: Whether people can write to it.
+  paid_message_star_count: What a message costs them, in Telegram Stars.
+getChatSettings (users): Gives what Telegram's apps offer in a chat with somebody new.
+answerChatProtectedContentRequest (users): Answers whether the messages of a private chat may be forwarded again.
+  message_id: The message with the question.
+transferChatOwnership! (users): Gives a chat to somebody else. You cannot take it back.
+  user_id: The new owner. It must be an administrator already.
+  password: The two-step password of this account.
+getChatEventLog (users): Gives what administrators and members did in the last 48 hours.
+  user_ids: Only what these people did.
+  query: Only events with these words.
+boostChat (users): Gives boosts of your Telegram Premium to a chat.
+getMyBoosts (users): Gives your boosts, and where they are in use.
+getChatBoostStatus (users): Gives the level and the boosts of a chat.
+getUserChatBoosts (bots): Gives the boosts somebody has given to a chat.
+getSendAsChats (users): Gives the names in which you can write in a chat.
+setSendAsChat (users): Sets in whose name you write in a chat.
+  sender_chat_id: The channel or group to write as, or yourself.
+approveSuggestedPost: Agrees to a post that was suggested for a channel.
+declineSuggestedPost: Refuses a post that was suggested for a channel.
+getChatShareThemeBackdrops (users): Gives the backgrounds for sharing a chat as a picture.
+verifyChat (bots): Verifies a chat in the name of the organisation the bot stands for.
+removeChatVerification (bots): Takes the verification of a chat back.
+
+[members Members and rights]
+Who is in a chat, and what they may do.
+
+getChatMember: Gives one member of a chat, with rights and role.
+getChatMembers: Gives the members of a chat.
+  limit: How many members, up to 200.
+  offset: How many members to skip.
+  query: Only names with these letters, together with the filter `search`.
+  filter: `recent`, `search`, `administrators`, `bots`, `contacts`, `restricted` or `banned`.
+getChatMemberCount: Says how many members a chat has.
+getChatAdministrators: Gives the administrators of a chat.
+addChatMembers (users): Adds people to a chat, and says who could not be added.
+banChatMember: Removes somebody from a chat, who then cannot come back.
+  until_date: Until this time. For good if left out.
+unbanChatMember: Lets somebody who was banned come back.
+restrictChatMember: Limits what a member of a supergroup may do.
+  until_date: Until this time. For good if left out.
+promoteChatMember: Makes a member an administrator, changes the rights, or takes them all away.
+  custom_title: The title that stands beside the name.
+setChatAdministratorCustomTitle: Sets the title of an administrator.
+setChatMemberTag: Sets the word that stands beside the name of a member.
+deleteUserHistory! (users): Deletes everything a member has written in a supergroup.
+banChatSenderChat: Forbids a channel to write in a group.
+unbanChatSenderChat: Allows a channel to write in a group again.
+
+[invites Invite links and join requests]
+Links into a chat, and those who knock at the door.
+
+exportChatInviteLink: Makes a new main link of a chat. The old one no longer works.
+createChatInviteLink: Makes another invite link, with a limit or with approval if you like.
+  name: Name of the link, only for administrators.
+editChatInviteLink: Changes an invite link that was made with `createChatInviteLink`.
+  name: Name of the link, only for administrators.
+createChatSubscriptionInviteLink: Makes a link with which people join a channel for Telegram Stars every month.
+  name: Name of the link, only for administrators.
+  subscription_period: How long a payment lasts. Always 2592000, that is 30 days.
+editChatSubscriptionInviteLink: Changes the name of such a link.
+  name: Name of the link, only for administrators.
+revokeChatInviteLink: Makes an invite link useless.
+deleteChatInviteLink (users): Deletes an invite link that was revoked.
+deleteRevokedChatInviteLinks (users): Deletes all revoked links of an administrator.
+  user_id: The administrator. You yourself if left out.
+getChatInviteLink (users): Gives one invite link with its numbers.
+getChatInviteLinks (users): Gives the invite links of an administrator.
+  user_id: The administrator. You yourself if left out.
+  offset_date: Go on after the link with this date, together with `offset_link`.
+getChatInviteLinkMembers (users): Says who has joined with a link.
+  query: Only names with these letters.
+getChatAdministratorsWithInviteLinks (users): Says which administrators have made how many links.
+getInviteLinkInfo (users): Says what is behind an invite link, without joining.
+getChatJoinRequests (users): Gives those who want to join a chat.
+  query: Only names with these letters.
+  invite_link: Only those who came through this link.
+approveChatJoinRequest: Lets somebody in.
+declineChatJoinRequest: Refuses to let somebody in.
+approveAllChatJoinRequests (users): Lets everybody in who waits.
+  invite_link: Only those who came through this link.
+declineAllChatJoinRequests (users): Refuses everybody who waits.
+  invite_link: Only those who came through this link.
+
+[topics Topics]
+Topics of a group, and the direct messages of a channel.
+
+createForumTopic: Creates a topic.
+  name: Name of the topic.
+editForumTopic: Changes the name or the emoji of a topic.
+  name: The new name.
+closeForumTopic: Closes a topic, so that only administrators can write in it.
+reopenForumTopic: Opens a closed topic again.
+deleteForumTopic!: Deletes a topic with all its messages.
+unpinAllForumTopicMessages: Takes the pins from all messages of a topic.
+getForumTopics (users): Gives the topics of a group.
+  query: Only topics with these words in the name.
+  limit: How many topics, up to 100.
+getForumTopicsById: Gives certain topics by their numbers.
+pinForumTopic (users): Pins a topic.
+unpinForumTopic (users): Takes the pin from a topic.
+editGeneralForumTopic: Changes the name of the topic "General".
+  name: The new name.
+closeGeneralForumTopic: Closes the topic "General".
+reopenGeneralForumTopic: Opens the topic "General" again.
+hideGeneralForumTopic: Hides the topic "General".
+unhideGeneralForumTopic: Shows the topic "General" again.
+unpinAllGeneralForumTopicMessages: Takes the pins from all messages of the topic "General".
+getForumTopicIconStickers: Gives the emoji that can be the picture of a topic.
+getDirectMessagesTopics (users): Gives the people who have written to a channel, each as a topic.
+getDirectMessagesTopicsById (users): Gives certain people who have written to a channel.
+getDirectMessagesTopicHistory (users): Gives what one person and the channel have written.
+deleteDirectMessagesTopicHistory! (users): Deletes what one person and the channel have written.
+  max_id: Only up to this message.
+markDirectMessagesTopicUnread (users): Marks the messages of one person as unread.
+
+[calls Calls and video chats]
+Video chats of groups, and phone calls.
+
+startVideoChat (users): Starts a video chat, now or later.
+  title: Name of the video chat.
+  schedule_date: When it begins. At once if left out.
+endVideoChat (users): Ends the video chat of a chat for all.
+setVideoChatTitle (users): Changes the name of a video chat.
+  title: The new name.
+inviteToVideoChat (users): Invites people to the video chat.
+getVideoChatMembers (users): Says who is in the video chat.
+declineCall (users): Declines a phone call.
+
+[people People and contacts]
+Who somebody is, your contacts, and whom you do not want to hear from.
+
+getMe: Gives the account itself.
+getUsers: Gives people, with status and phone number if you may see them.
+  user_ids: Up to 200 people.
+resolvePeer: Finds a person or chat and gives what raw methods need for it.
+  phone_number: A phone number instead of `chat_id`.
+checkUsername (users): Says whether a public name is still free.
+  chat_id: The chat it is for. Your own account if left out.
+getContacts (users): Gives your contacts.
+addContact (users): Adds somebody to your contacts. Needs `user_id` or `phone_number`.
+  first_name: First name in your contacts.
+  last_name: Last name in your contacts.
+  phone_number: The phone number.
+  note: A note about the contact that only you see.
+importContacts (users): Adds many phone numbers to your contacts, and says who uses Telegram.
+deleteContacts (users): Removes people from your contacts.
+setContactNote (users): Writes a note about a contact that only you see.
+  note: The note. Without it, the note is removed.
+suggestBirthday (users): Suggests to somebody which birthday to put into the profile.
+blockUser (users): Blocks somebody.
+unblockUser (users): Unblocks somebody.
+getBlockedUsers (users): Gives those you have blocked.
+getUserProfilePhotos: Gives the profile photos of somebody.
+getUserProfileAudios: Gives the music in somebody's profile.
+getUserPersonalChatMessages: Gives the last messages of the channel in somebody's profile.
+verifyUser (bots): Verifies a person in the name of the organisation the bot stands for.
+removeUserVerification (bots): Takes the verification of a person back.
+
+[stories Stories]
+Post, change, watch and react. Without `chat_id` it is about your own stories.
+
+sendStory (users): Posts a story, as yourself or as a channel. Needs `photo` or `video`.
+  chat_id: The channel to post as. You yourself if left out.
+  privacy: Who may see it: `everybody`, `contacts`, `close_friends` or `selected`.
+  allowed_chat_ids: Those who may see it as well.
+  forbidden_chat_ids: Those who may not see it.
+editStory: Changes a story. What you leave out stays as it is.
+  privacy: Who may see it: `everybody`, `contacts`, `close_friends` or `selected`.
+  allowed_chat_ids: Those who may see it as well.
+  forbidden_chat_ids: Those who may not see it.
+deleteStory: Deletes a story.
+deleteStories (users): Deletes several stories.
+postStory (bots): Posts a story for a business account.
+repostStory (bots): Posts a story of one business account as another one.
+forwardStory: Sends a story into a chat.
+getStories (users): Gives certain stories of somebody.
+getChatStories (users): Gives the stories of somebody or of a channel.
+  filter: `active`, `pinned` or `archived`.
+getActiveStories (users): Gives the stories of everybody you follow.
+  archived: Those of the people you have hidden.
+readStories (users): Marks stories as seen.
+  story_id: Up to this story. All if left out.
+viewStories (users): Counts stories as seen, without saying by whom.
+getStoryViewers (users): Says who has seen a story of yours.
+  query: Only names with these letters.
+setStoryReaction (users): Reacts to a story, or takes the reaction back.
+pinStories (users): Keeps stories in the profile.
+unpinStories (users): Takes stories out of the profile.
+hideChatStories (users): Moves the stories of somebody to the archive.
+showChatStories (users): Shows the stories of somebody again.
+getStoryLimit (users): Says how many stories you can still post.
+setStoryStealthMode (users): Hides that you have watched stories. Needs Telegram Premium.
+
+[stickers Stickers and GIFs]
+Use, find and make them.
+
+getStickerSet: Gives a sticker set with all its stickers.
+  name: Name of the set, as in `t.me/addstickers/<name>`.
+getMyStickerSets (users): Gives the sticker sets you have added.
+getOwnedStickerSets (users): Gives the sticker sets you have made.
+addStickerSet (users): Adds a sticker set.
+  name: Name of the set or a link to it.
+removeStickerSet (users): Removes a sticker set from your list.
+  name: Name of the set or a link to it.
+archiveStickerSet (users): Moves a sticker set to the archive.
+  name: Name of the set.
+setStickerSetOrder (users): Sorts your sticker sets.
+getCustomEmojiStickers: Gives custom emoji by their numbers.
+searchStickers (users): Searches for stickers by emoji or words.
+  query: The words to look for.
+searchStickerSets (users): Searches for sticker sets by name.
+  query: The name to look for.
+searchEmojiStickerSets (users): Searches for sets of custom emoji by name.
+  query: The name to look for.
+getFeaturedStickerSets (users): Gives the sticker sets Telegram recommends.
+getFavoriteStickers (users): Gives your favourite stickers.
+addFavoriteSticker (users): Adds a sticker to your favourites.
+removeFavoriteSticker (users): Removes a sticker from your favourites.
+getRecentStickers (users): Gives the stickers you used last.
+addRecentSticker (users): Puts a sticker among those you used last.
+removeRecentSticker (users): Removes a sticker from those you used last.
+clearRecentStickers (users): Forgets which stickers you used last.
+getGifs (users): Gives the GIFs you have saved.
+addGif (users): Saves a GIF.
+removeGif (users): Removes a saved GIF.
+createNewStickerSet: Creates a sticker set.
+  name: Name of the set in its link. For a bot it must end with `_by_<name of the bot>`.
+  title: The title people see.
+  stickers: Up to 50 objects with `sticker` (the file), `format` (`static`, `animated`, `video`) and `emoji_list`, and if you like `keywords` and `mask_position`.
+  user_id: The owner. Only bots need it.
+uploadStickerFile: Uploads a file for a sticker, to use it later.
+  sticker: The file.
+addStickerToSet: Adds a sticker to a set of your own.
+  name: Name of the set.
+  sticker: An object with `sticker` (the file), `format` and `emoji_list`.
+replaceStickerInSet: Puts another sticker in the place of an old one.
+  name: Name of the set.
+  sticker: The new one: an object with `sticker` (the file), `format` and `emoji_list`.
+deleteStickerFromSet: Removes a sticker from a set of your own.
+setStickerPositionInSet: Moves a sticker to another place in its set.
+  position: The new place, counted from 0.
+setStickerEmojiList: Sets the emoji a sticker stands for.
+setStickerKeywords: Sets the words with which a sticker is found.
+setStickerMaskPosition: Sets where a mask sits on a face.
+setStickerSetTitle: Changes the title of a sticker set.
+  name: Name of the set.
+  title: The new title.
+setStickerSetThumbnail: Sets the small picture of a sticker set.
+  name: Name of the set.
+setCustomEmojiStickerSetThumbnail: Sets the small picture of a set of custom emoji.
+  name: Name of the set.
+deleteStickerSet!: Deletes a sticker set of your own, for everybody.
+  name: Name of the set.
+getSuggestedStickerSetName (users): Suggests a free name for a new sticker set.
+  title: The title of the set.
+
+[profile Your profile]
+How others see this account.
+
+getMyName: Gives the name of the account.
+setMyName: Changes the name of the account.
+  name: The new first name, or the name of the bot.
+  last_name: The new last name. Without it, the last name stays.
+getMyDescription: Gives the bio, or what a bot shows before the first message.
+setMyDescription: Changes the bio, or what a bot shows before the first message.
+  description: The new text. Without it, the text is removed.
+getMyShortDescription: Gives the bio, or the short text in the profile of a bot.
+setMyShortDescription: Changes the bio, or the short text in the profile of a bot.
+setMyUsername (users): Changes the public name of the account.
+  username: The new name. Without it, the name is removed.
+setMyUsernameActive (users): Turns one of several public names on or off.
+setMyUsernamesOrder (users): Sorts the public names of the account.
+setMyProfilePhoto: Changes the profile photo.
+  is_public: Sets the photo for people who may not see the real one.
+removeMyProfilePhoto: Removes the profile photo.
+  is_public: Removes the photo for people who may not see the real one.
+deleteProfilePhotos: Deletes old profile photos.
+setMyBirthday (users): Sets the birthday in the profile. Without values it is removed.
+setMyPersonalChannel (users): Shows a channel in the profile.
+  chat_id: Your channel. Without it, the channel is removed.
+setMyEmojiStatus (users): Sets the emoji beside the name. Needs Telegram Premium.
+getDefaultEmojiStatuses: Gives the emoji Telegram suggests as a status.
+setMyAccentColor (users): Sets the colour of your name and quotes. Needs Telegram Premium.
+setMyProfileAccentColor (users): Sets the colour of your profile. Needs Telegram Premium.
+setMyMainProfileTab (users): Sets which tab of your profile is open first.
+addProfileAudio (users): Adds music to the profile.
+removeProfileAudio (users): Removes music from the profile.
+setProfileAudioPosition (users): Moves music in the profile.
+
+[account Account and privacy]
+Logins, privacy, the two-step password, and the connection.
+
+getMySessions (users): Gives every device and program that is logged in.
+terminateSession! (users): Logs a device or program out.
+terminateOtherSessions! (users): Logs everything out except this program.
+confirmSession (users): Says that a new login was you.
+setSessionLifetime (users): Sets after how long an unused device is logged out.
+  days: So many days.
+getPrivacy (users): Says who may see or do something.
+setPrivacy (users): Sets who may see or do something.
+  privacy: `everybody`, `contacts`, `close_friends` or `nobody`.
+  allowed_chat_ids: People and groups who always may.
+  forbidden_chat_ids: People and groups who never may.
+getGlobalPrivacySettings (users): Gives the settings for new chats and messages from strangers.
+setGlobalPrivacySettings (users): Changes the settings for new chats and messages from strangers.
+getMyPasswordState (users): Says whether there is a two-step password.
+setMyPassword (users): Sets, changes or removes the two-step password.
+confirmMyRecoveryEmail (users): Confirms the mail address for a forgotten password.
+  code: The code from the mail.
+getAccountLifetime (users): Says after how long without use Telegram deletes the account.
+setAccountLifetime (users): Sets after how long without use Telegram deletes the account.
+  days: So many days.
+getAppConfig (users): Gives the limits and settings of Telegram's own apps.
+exportSessionString: Gives the login as one line of text, to use it somewhere else.
+logOut!: Ends the login at Telegram and deletes the account here.
+getLimits: Gives the limits of this account, and how much of them is in use.
+setProxy: Sets the proxies of this account.
+deleteProxy: Goes back to the proxies of the settings.
+getProxy: Says which proxies this account uses, and which one now.
+checkProxy: Says which proxies work, and how quick they are.
+  proxy: The proxies to try. Those in use if left out.
+reconnect: Ends all connections and opens new ones. It is hardly ever needed.
+
+[usebots Use bots]
+Press buttons, ask inline bots, open web apps.
+
+startBot (users): Starts a bot, also with a parameter.
+  chat_id: The bot.
+clickButton (users): Presses a button under a message and gives the answer of the bot.
+  text: The text on the button.
+  password: Your two-step password, if the bot asks for it.
+getInlineBotResults (users): Asks an inline bot and gives its results.
+  query: What stands behind the name of the bot.
+sendInlineBotResult (users): Sends a result of an inline bot.
+getWebAppUrl (users): Gives the address of a web app with your login for it. Keep it to yourself.
+  name: Short name of the app, as in `t.me/bot/name`.
+  url: Or the address of a button.
+getWidgetQueryAnswer (users): Asks the widget of a bot in a message.
+getBotProfileWidgetData (users): Gives the public data of the widget in the profile of a bot.
+  user_id: The bot.
+getBotProfileWidgetQueryAnswer (users): Asks the widget in the profile of a bot.
+  user_id: The bot.
+
+[answers Answer as a bot]
+What a bot does when somebody presses a button, writes inline or wants to pay.
+
+answerCallbackQuery (bots): Answers a pressed button. Do it always, or the button keeps loading.
+  text: A short text at the top of the screen.
+  url: An address that is opened, for games and links to the bot.
+answerInlineQuery (bots): Answers somebody who asks in inline mode.
+  results: Up to 50 results, as in the Bot API.
+  button: A button above the results: an object with `text` and `web_app` or `start_parameter`.
+answerPreCheckoutQuery (bots): Says whether somebody may pay. It must come within 10 seconds.
+answerShippingQuery (bots): Gives the ways of shipping, or says why it is not possible.
+answerWebAppQuery (bots): Sends a message in the name of somebody who uses a web app.
+  result: The message, as a result of the inline mode.
+answerGuestQuery (bots): Answers in a chat the bot is not in.
+  result: The answer, as a result of the inline mode.
+answerWidgetQuery (bots): Gives a widget the data it asks for.
+  data: The answer, up to 1 MB of text.
+answerChatJoinRequestQuery (bots): Decides about somebody who wants to join.
+  result: `approve`, `decline` or `queue`, which leaves it to the administrators.
+sendChatJoinRequestWebApp (bots): Shows a web app to somebody who wants to join.
+savePreparedInlineMessage (bots): Prepares a message somebody can share from a web app.
+  result: The message, as a result of the inline mode.
+savePreparedKeyboardButton (bots): Prepares a button a web app can use.
+  button: The button, as in a keyboard.
+setGameScore (bots): Sets the score of somebody in a game.
+getGameHighScores (bots): Gives the best scores of a game.
+setPassportDataErrors (bots): Says what is wrong with the documents somebody has sent.
+
+[setbots Set up bots]
+Commands, menus and settings of a bot, and bots of your own.
+
+getMyCommands (bots): Gives the commands of the bot.
+setMyCommands (bots): Sets the commands of the bot.
+deleteMyCommands (bots): Removes the commands of the bot.
+getChatMenuButton (bots): Gives the button beside the text field.
+  chat_id: Only for this private chat. For all if left out.
+setChatMenuButton (bots): Sets the button beside the text field.
+  chat_id: Only for this private chat. For all if left out.
+getMyDefaultAdministratorRights (bots): Gives the rights the bot asks for as an administrator.
+setMyDefaultAdministratorRights (bots): Sets the rights the bot asks for as an administrator.
+setUserEmojiStatus (bots): Sets the emoji status of somebody who has allowed it.
+setBotProfileWidgetData (bots): Sets the public data of the widget in the bot's profile.
+setBotProfileWidgetChatData (bots): Sets the data of that widget for one person.
+getMyBots (users): Gives the bots you own.
+checkBotUsername (users): Says whether a name for a bot is free.
+  username: The name. It must end with `bot`.
+createBot (users): Creates a bot.
+  name: Name of the bot.
+  username: Its public name. It must end with `bot`.
+setBotSettings: Changes the settings of a bot. What you leave out stays as it is.
+  user_id: The bot. Not needed if the bot itself asks.
+getManagedBotToken: Gives the token of a bot you own or manage.
+  user_id: The bot.
+replaceManagedBotToken!: Makes a new token for a bot. The old one no longer works.
+  user_id: The bot.
+getManagedBotAccessSettings: Says who may use a bot.
+  user_id: The bot.
+setManagedBotAccessSettings: Sets who may use a bot.
+  user_id: The bot.
+
+[pay Payments and Telegram Stars]
+Invoices, subscriptions, balances and gift codes.
+
+sendInvoice (bots): Sends an invoice.
+  title: Name of what is sold.
+  description: What it is.
+  payload: A text for yourself. It comes back with the payment, nobody else sees it.
+createInvoiceLink (bots): Makes a link to an invoice.
+  title: Name of what is sold.
+  description: What it is.
+  payload: A text for yourself. It comes back with the payment, nobody else sees it.
+  subscription_period: For a subscription: 2592000, that is 30 days.
+refundStarPayment (bots): Gives Telegram Stars back.
+editUserStarSubscription (bots): Ends the subscription of somebody, or lets it go on.
+getMyStarBalance: Gives your Telegram Stars.
+getMyTonBalance: Gives the TON of your account, channel or bot.
+  chat_id: An own channel or bot. Your account if left out.
+getStarTransactions: Gives what came in and went out in Telegram Stars.
+  chat_id: An own channel or bot. Your account if left out.
+getTonTransactions (users): Gives what came in and went out in TON.
+  chat_id: An own channel or bot. Your account if left out.
+getStarSubscriptions (users): Gives your subscriptions for Telegram Stars.
+editStarSubscription (users): Ends a subscription, or lets it go on.
+reuseStarSubscription (users): Joins the channel of a paid subscription again.
+getPaymentForm (users): Says what an invoice costs and what has to be filled in. Needs `invoice_link`, or `chat_id` and `message_id`.
+payInvoice! (users): Pays an invoice. Needs `invoice_link`, or `chat_id` and `message_id`.
+  star_count: Pay only if it costs exactly this.
+getGiftCodeInfo (users): Says what is behind a gift code for Telegram Premium.
+  code: The code or its link.
+applyGiftCode (users): Uses a gift code for Telegram Premium.
+  code: The code or its link.
+
+[gifts Gifts]
+Send, show, collect, upgrade, trade and win gifts.
+
+getAvailableGifts: Gives the gifts that can be bought.
+canSendGift (users): Says whether you can send a gift.
+sendGift!: Buys a gift for somebody. Needs `user_id` or `chat_id`.
+  text: A text that goes with the gift.
+  star_count: Pay only if it costs exactly this.
+giftPremiumSubscription!: Gives somebody Telegram Premium.
+  star_count: Pay only if it costs exactly this.
+  text: A text that goes with the gift.
+getMyGifts: Gives the gifts you have received.
+getUserGifts: Gives the gifts somebody shows.
+getChatGifts: Gives the gifts of a channel.
+showGift (users): Shows a gift in the profile.
+hideGift (users): Hides a gift.
+setPinnedGifts (users): Pins gifts at the top of the profile.
+setChatGiftNotifications (users): Tells you about new gifts of a channel, or stops that.
+  is_enabled: Whether you want to be told.
+convertGiftToStars!: Turns a gift into Telegram Stars.
+deleteGift! (users): Deletes a gift.
+getGiftCollections (users): Gives the collections of gifts in a profile.
+  chat_id: Whose profile. Your own if left out.
+createGiftCollection (users): Makes a collection of gifts.
+  name: Name of the collection.
+editGiftCollection (users): Changes a collection of gifts.
+  name: The new name.
+  owned_gift_ids: The gifts in their new order.
+deleteGiftCollection (users): Deletes a collection. The gifts stay.
+setGiftCollectionOrder (users): Sorts the collections.
+getGiftUpgradePreview (users): Says what a gift can turn into and what it costs.
+getGiftUpgradeVariants (users): Gives everything a gift can turn into.
+upgradeGift!: Turns a gift into a unique one.
+  star_count: What it costs, 0 if it is paid already.
+buyGiftUpgrade! (users): Pays the upgrade of a gift for somebody else.
+  star_count: What it costs.
+transferGift!: Gives a unique gift to somebody else.
+  star_count: What it costs.
+dropGiftOriginalDetails! (users): Removes from a unique gift who has given it.
+  star_count: What it costs.
+getUniqueGift: Gives a unique gift by its name.
+getUniqueGiftValue (users): Says what a unique gift is worth.
+searchResaleGifts (users): Searches for unique gifts that are for sale.
+setGiftResalePrice (users): Offers a unique gift for sale.
+  price: The price. Without it, the gift is no longer for sale.
+buyResaleGift! (users): Buys a unique gift from somebody.
+  user_id: Who gets it. You yourself if left out.
+  text: A text that goes with the gift.
+sendGiftPurchaseOffer (users): Offers somebody a price for a unique gift.
+  chat_id: The owner.
+  duration: How long the offer stands, in seconds.
+answerGiftPurchaseOffer! (users): Accepts or declines such an offer.
+  message_id: The message with the offer.
+getGiftsForCrafting (users): Gives your gifts that can be crafted into another one.
+craftGift! (users): Makes one gift out of several. If it does not work, they are gone.
+  owned_gift_ids: The gifts that are used up.
+getActiveGiftAuctions (users): Gives the auctions you take part in.
+getGiftAuction (users): Gives an auction. Needs `gift_id` or `auction_name`.
+placeGiftAuctionBid! (users): Bids in an auction.
+  star_count: Your bid in Telegram Stars.
+  text: A text that goes with the gift.
+getGiftAuctionAcquiredGifts (users): Gives what you have won in an auction.
+
+[wallet TON wallet]
+The wallet inside Telegram. The program has no key to it, so nothing here moves TON without your signature.
+
+getWallet (users): Gives your wallet.
+createWallet (users): Opens a wallet for somebody who has none, so that TON can be sent there.
+  user_id: The person. You yourself if left out.
+getWalletAddresses (users): Gives the addresses of people, or the people behind addresses.
+  user_ids: The people.
+getWalletTransactions (users): Gives what came in and went out.
+getWalletNfts (users): Gives the NFTs in your wallet.
+setWalletCard (users): Changes the look of your wallet's card.
+  stickers: A list of objects with `nft_address` and `position`.
+getWalletGaslessInfo (users): Says how to send without having TON for the fee.
+sendWalletTransfer! (users): Passes on a transfer that was signed with the key of the wallet.
+  user_id: Who gets it.
+  data: The signed transfer in base64.
+getWalletProofChallenge (users): Gives what has to be signed for the next three methods.
+replaceWallet! (users): Makes a new wallet. The account loses its current one.
+enableWalletBackup (users): Stores the key at Telegram, in parts.
+disableWalletBackup! (users): Removes the stored key from Telegram.
+getWalletBackupDcs (users): Says where the parts of a stored key are.
+getWalletStakingInfo (users): Says how much is staked and what it brings.
+stakeWallet (users): Gives what has to be signed to stake TON.
+unstakeWallet (users): Gives what has to be signed to get staked TON back.
+getTonConnectSessions (users): Gives the websites and programs that are connected with the wallet.
+createTonConnectSession (users): Connects a website or program with the wallet.
+registerTonConnectKey (users): Registers the key of a connection.
+  session_id: The connection.
+getTonConnectRequests (users): Gives what connected programs ask for.
+  session_id: Only from this connection.
+getTonConnectNextEventId (users): Gives the next number for an event.
+  session_id: The connection.
+submitTonConnectResult (users): Answers a program that wants to connect.
+  session_id: The connection.
+claimTonConnectRequest (users): Takes a request, so that no other device answers it.
+  session_id: The connection.
+  message_id: The number of the request.
+submitTonConnectResponse (users): Answers a request of a connected program.
+  session_id: The connection.
+  message_id: The number of the request.
+closeTonConnectSession (users): Ends a connection.
+  session_id: The connection.
+getCurrencyRates (users): Gives the rates of currencies.
+getCryptoProviders (users): Gives the companies that sell crypto inside Telegram.
+getCryptoBaseCurrencies (users): Gives the currencies a company accepts.
+getCryptoAvailability (users): Says whether a company sells to you.
+getCryptoLimits (users): Says how much can be bought at once.
+getCryptoQuote (users): Says what it costs. Needs `base_amount` or `crypto_amount`.
+createCryptoPurchase (users): Gives the address of the page where it is paid. Nothing is bought before that.
+  address: The address of the wallet that gets it.
+
+[business Business accounts]
+A bot that answers for a business account, and the account itself.
+
+getBusinessConnection (bots): Gives the connection to a business account, with the rights of the bot.
+readBusinessMessage (bots): Marks a message of a business account as read.
+deleteBusinessMessages (bots): Deletes messages of a business account.
+setBusinessAccountName (bots): Changes the name of a business account.
+  first_name: The new first name.
+  last_name: The new last name.
+setBusinessAccountBio (bots): Changes the bio of a business account.
+setBusinessAccountUsername (bots): Changes the public name of a business account.
+  username: The new name.
+setBusinessAccountProfilePhoto (bots): Changes the profile photo of a business account.
+  is_public: Sets the photo for people who may not see the real one.
+removeBusinessAccountProfilePhoto (bots): Removes the profile photo of a business account.
+  is_public: Removes the photo for people who may not see the real one.
+setBusinessAccountGiftSettings (bots): Sets which gifts a business account accepts.
+getBusinessAccountStarBalance (bots): Gives the Telegram Stars of a business account.
+transferBusinessAccountStars! (bots): Moves Telegram Stars of a business account to the bot.
+  star_count: How many Telegram Stars.
+getBusinessAccountGifts (bots): Gives the gifts of a business account.
+deleteBusinessAccountGift! (bots): Deletes a gift of a business account.
+getBusinessConnections (users): Gives the bots that are connected with your business account.
+pauseBusinessBot (users): Stops the connected bot in a chat, or lets it go on.
+removeBusinessBotFromChat (users): Takes the connected bot out of a chat for good.
+getBusinessChatLinks (users): Gives your links that open a chat with a prepared text.
+createBusinessChatLink (users): Makes such a link.
+  text: The prepared text.
+  title: Name of the link, only for you.
+editBusinessChatLink (users): Changes such a link.
+  text: The new text.
+  title: Name of the link, only for you.
+deleteBusinessChatLink (users): Deletes such a link.
+
+[feed Newsfeed and advertisements]
+The posts of all channels in one list, and what Telegram recommends.
+
+getNewsfeed (users): Gives the posts of your channels in one list.
+  position: Go on here: the `next_position` of the page before.
+readNewsfeed (users): Marks the newsfeed as read.
+  position: Up to here: a `position` from the newsfeed.
+getRecommendedNewsfeed (users): Gives posts Telegram recommends.
+  query: Only posts with these words.
+getNewsfeedCategories (users): Gives the topics you can choose for recommendations.
+setNewsfeedCategories (users): Chooses the topics for recommendations.
+setNewsfeedMessageInterest (users): Says whether a recommended post interests you.
+getSponsoredMessages (users): Gives the advertisements of a channel, bot or video.
+  message_id: The video, for its advertisements.
+getNewsfeedSponsoredMessages (users): Gives the advertisements of the newsfeed.
+viewSponsoredMessage (users): Says that an advertisement was seen.
+clickSponsoredMessage (users): Says that an advertisement was clicked.
+reportSponsoredMessage (users): Reports an advertisement.
+  option_id: The answer to the question of the step before.
+
+[receive Updates and files]
+Only for the HTTP server and other languages. The packages for Python and JavaScript do this by themselves.
+
+getUpdates: Gives what has happened since the last time, and waits for something new.
+  offset: The first `update_id` you want: the last one you had, plus 1. Everything before it is confirmed and gone.
+  limit: How many updates, up to 100.
+  timeout: How many seconds to wait for something new, up to 50.
+  allowed_updates: The [kinds of updates](guide:updates) you want.
+getFile: Gives what is needed to download a file.
+setWebhook: Lets the server bring the updates to an address of yours.
+  url: The address that gets them.
+  secret_token: Comes with every update in the header `X-Telegram-Bot-Api-Secret-Token`.
+  max_connections: How many updates are sent at the same time. Usually 40.
+  allowed_updates: The [kinds of updates](guide:updates) you want.
+  drop_pending_updates: Forget what is waiting.
+  ip_address: Use this address instead of asking for the name.
+  certificate: Your own certificate, if it is not from a known authority.
+deleteWebhook: Goes back to `getUpdates`.
+  drop_pending_updates: Forget what is waiting.
+getWebhookInfo: Gives the state of the webhook.
+
+[parameters]
+chat_id: The chat: its number, an `@username`, a `t.me` link, or `me` for Saved Messages.
+from_chat_id: The chat it comes from.
+user_id: The person: a number, an `@username`, or `me`.
+sender_chat_id: The channel or group.
+from_user_id: Only messages of this person.
+bot: The bot.
+linked_chat_id: The group for the comments.
+new_owner_chat_id: Who gets it.
+receiver_user_id: Only this member of the group sees the message.
+manager_bot_id: The bot that manages the new one.
+bot_user_id: A bot this account manages, instead of the account itself.
+user_ids: The people: numbers or `@usernames`.
+allowed_chat_ids: Those who may.
+forbidden_chat_ids: Those who may not.
+chat_ids: The chats: numbers, `@usernames` or links.
+pinned_chat_ids: Chats at the top of the folder.
+included_chat_ids: Chats that are always in the folder.
+excluded_chat_ids: Chats that are never in the folder.
+added_user_ids: Those who may use it if it is restricted.
+topic_ids: The people whose topics you want.
+topic_id: The person whose topic it is.
+photo: The photo.
+video: The video.
+document: The file.
+audio: The music.
+voice: The recording, best as OGG with Opus.
+animation: The GIF or video without sound.
+video_note: The video. It should be square and not longer than a minute.
+sticker: The sticker, usually its `file_id`.
+thumbnail: A small picture for the file, a JPEG of at most 320 pixels.
+cover: The picture that is shown before the video plays.
+old_sticker: The `file_id` of the sticker to replace.
+file_id: The `file_id` of the file.
+text: The text.
+caption: The text under the media.
+parse_mode: How formatting is written in the text: `HTML`, `MarkdownV2` or `Markdown`.
+text_parse_mode: How formatting is written in the text: `HTML`, `MarkdownV2` or `Markdown`.
+question_parse_mode: How formatting is written in the question.
+explanation_parse_mode: How formatting is written in the explanation.
+description_parse_mode: How formatting is written in the description.
+entities: The formatting as a list instead of `parse_mode`: objects with `type`, `offset` and `length`.
+caption_entities: The formatting of the caption as a list instead of `parse_mode`.
+text_entities: The formatting as a list instead of `text_parse_mode`.
+question_entities: The formatting of the question as a list.
+explanation_entities: The formatting of the explanation as a list.
+description_entities: The formatting of the description as a list.
+title: The title.
+description: The description.
+name: The name.
+username: The public name, without `@`.
+usernames: All public names in their new order.
+query: What to look for.
+filter: Only this kind.
+action: What you are doing: `typing`, `upload_photo`, `record_video`, `upload_video`, `record_voice`, `upload_voice`, `upload_document`, `choose_sticker`, `find_location`, `record_video_note`, `upload_video_note` or `cancel`.
+first_name: The first name.
+last_name: The last name.
+phone_number: The phone number, with the code of the country.
+vcard: More about the person as a vCard.
+address: The address.
+question: The question.
+explanation: What is shown after a wrong answer in a quiz.
+emoji: The emoji.
+performer: Who plays it.
+custom_title: The title, up to 16 letters.
+tag: The word. Without it, the word is removed.
+invite_link: The invite link.
+link: The link, such as `t.me/name/5`.
+url: The address.
+offset: Where to go on: the `next_offset` of the page before.
+offset_link: Go on after this link, together with `offset_date`.
+to_language_code: The language you want, such as `en`.
+translate_to_language_code: Also translate it into this language, such as `en`.
+language_code: Only for people with this language, such as `en`.
+language_codes: The languages of the words, such as `en`.
+start_parameter: The word behind `/start`, as in links like `t.me/bot?start=word`.
+callback_data: The data of the button, instead of its text.
+row: The row of the button, counted from 0.
+column: The place of the button in its row, counted from 0.
+result_id: The number of the result.
+query_id: The `query_id` that came with the results.
+short_description: The new text. Without it, the text is removed.
+foursquare_id: Number of the place at Foursquare.
+foursquare_type: Kind of the place at Foursquare.
+google_place_id: Number of the place at Google.
+google_place_type: Kind of the place at Google.
+message_effect_id: The effect the message arrives with. Only in private chats.
+icon_custom_emoji_id: The custom emoji that is the picture of the topic.
+icon_color: Colour of the picture: 7322096, 16766590, 13338331, 9367192, 16749490 or 16478047.
+sticker_set_name: Name of the sticker set.
+payload: A text for yourself.
+setting: What it is about: `last_seen`, `profile_photo`, `bio`, `birthday`, `phone_number`, `find_by_phone_number`, `forwards`, `invites`, `calls`, `peer_to_peer_calls`, `voice_messages`, `messages`, `gifts` or `music`.
+privacy: Who may.
+session_id: The login, from {getMySessions}.
+emoji_status_custom_emoji_id: The custom emoji. Without it, the status is removed.
+emoji_status_expiration_date: When the status ends.
+icon_emoji: The emoji that is the picture of the folder.
+call_id: The call, from the update about it.
+platform: The kind of device to say, such as `android` or `web`.
+code: The code.
+style: The style, such as `formal`, `short` or `friendly`.
+tone: The tone of the summary.
+add_emojis: Also put emoji into the text.
+comment: Why not.
+gift_name: Name of the unique gift, as in `t.me/nft/<name>`.
+gift_id: The kind of gift.
+owned_gift_id: The gift, from the list of gifts or from the message about it.
+owned_gift_ids: The gifts.
+added_gift_ids: Gifts to add.
+removed_gift_ids: Gifts to remove.
+collection_id: The collection.
+collection_ids: All collections in their new order.
+order: Sorted by `price`, `number` or `date`.
+attributes: Only gifts with these properties: a list of objects as in the gift.
+prepaid_upgrade_hash: The code from the message about the gift.
+invoice_link: The link of the invoice.
+payment_form_id: The number of the form, from {getPaymentForm}. For payments with real money.
+credentials: The data of the payment provider. For payments with real money.
+tip_amount: A tip, in the smallest unit of the currency.
+currency: The currency, such as `EUR`. For Telegram Stars `XTR`.
+prices: The parts of the price: a list of objects with `label` and `amount`. For Telegram Stars exactly one.
+provider_token: The token of the payment provider. Empty for Telegram Stars.
+provider_data: More data for the payment provider, as JSON.
+max_tip_amount: The highest tip, in the smallest unit of the currency.
+suggested_tip_amounts: Up to 4 suggested tips.
+photo_url: Address of a picture of what is sold.
+photo_width: Width of the picture.
+photo_height: Height of the picture.
+photo_size: Size of the picture in bytes.
+need_name: Ask for the name.
+need_phone_number: Ask for the phone number.
+need_email: Ask for the mail address.
+need_shipping_address: Ask where to send it.
+send_phone_number_to_provider: Give the phone number to the payment provider.
+send_email_to_provider: Give the mail address to the payment provider.
+is_flexible: The price depends on the way of shipping.
+payment_method: The way to pay.
+telegram_payment_charge_id: The number of the payment, from the message with `successful_payment`.
+subscription_id: The subscription.
+subscription_price: What it costs for each period, in Telegram Stars.
+subscription_period: How long a payment lasts, in seconds.
+is_canceled: `true` ends it, `false` lets it go on.
+missing_balance: Only those that cannot go on because there are too few Telegram Stars.
+direction: Only `in` or only `out`.
+month_count: For 3, 6 or 12 months.
+star_count: How many Telegram Stars.
+sponsored_message_id: The advertisement.
+option_id: The answer.
+option_ids: The answers.
+public_data: Data everybody can read, as text.
+chat_data: Data for this one chat or person, as text.
+data: The data, as text.
+html: The page.
+widget_id: The number of the shared widget.
+allow_queries: The page may ask the bot for data.
+is_shared: The widget can be sent again elsewhere.
+inline_message_id: A message that was sent in inline mode, instead of `chat_id` and `message_id`.
+business_connection_id: Do it for this business account.
+callback_query_id: The press of the button, from the update `callback_query`.
+inline_query_id: The question, from the update `inline_query`.
+pre_checkout_query_id: The question, from the update `pre_checkout_query`.
+shipping_query_id: The question, from the update `shipping_query`.
+web_app_query_id: The question, from the web app.
+guest_query_id: The question, from the update `guest_message`.
+widget_query_id: The question, from the update `widget_query`.
+chat_join_request_query_id: The question, from the update `chat_join_request`.
+web_app_url: Address of the web app.
+ok: Whether it is all right.
+error_message: If not: why, for the person who wants to pay.
+shipping_options: The ways: a list of objects with `id`, `title` and `prices`.
+next_offset: What the next question gets as `offset`, if there are more results.
+switch_pm_text: Text on a button that leads to the bot.
+switch_pm_parameter: What the bot then gets behind `/start`.
+is_personal: The answer is only for this person.
+is_gallery: Show the results as pictures side by side.
+cache_time: How many seconds Telegram may remember it.
+show_alert: Show the text in a window that has to be closed.
+result: The result.
+results: The results.
+game_short_name: Short name of the game, from @BotFather.
+score: The score.
+force: Also if it is lower than before.
+disable_edit_message: Do not show the new score in the message.
+business_chat_link: The link.
+bio: The new text. Without it, the bio is removed.
+main_profile_tab: The tab, such as `posts`, `gifts`, `media`, `files`, `music`, `links` or `voice`.
+custom_description: What stands beside the verification.
+callback_mode: How the bot is told about pressed buttons.
+inline_placeholder: What stands in the text field in inline mode.
+old_password: The old password, if there is one.
+new_password: The new password. Without it, the password is removed.
+password: The two-step password.
+hint: A hint for a forgotten password.
+recovery_email: Mail address for a forgotten password.
+sticker_type: `regular`, `mask` or `custom_emoji`.
+sticker_format: `static`, `animated` or `video`.
+format: `static`, `animated` or `video`.
+needs_repainting: The emoji take on the colour of the text.
+emoji_list: 1 to 20 emoji.
+keywords: Up to 20 words. Without them, all are removed.
+mask_position: Where the mask sits: an object with `point`, `x_shift`, `y_shift` and `scale`.
+custom_emoji_id: The custom emoji.
+custom_emoji_ids: Up to 200 numbers.
+sticker_set_ids: The sets in their new order.
+offset_sticker_set_id: Go on after this set.
+emojis: The emoji to look for.
+is_custom_emoji: Search for custom emoji.
+exclude_featured: Leave out what Telegram recommends.
+is_attached: Those that were put on photos and videos.
+unsave: Do not keep it among your saved GIFs.
+transport: How packets are packed: `abridged`, `intermediate`, `padded`, `full`, or one of the first three with `obfuscated_` in front.
+proxy: One [proxy](guide:proxies) or several.
+data_gasless: The signed transfer without a fee, in base64.
+public_key: The public key of a wallet you already have.
+proof: The signed challenge from {getWalletProofChallenge}.
+anchor_public_key: The key that belongs to the proof.
+new_public_key: The new public key.
+parts: The parts of the encrypted key.
+confirm: Must be `true`, because the old wallet is lost.
+all: `true` for everything.
+amount: How much, in billionths of a TON.
+addresses: The addresses.
+transaction_ids: Only these transactions.
+message_hashes: Only transactions with these messages.
+background_nft_address: The NFT that is the background.
+app_client_id: The number of the program.
+client_id: The number of the wallet's side.
+manifest_url: Address of the description of the program.
+challenge_answer: The signed answer.
+body: The encrypted answer.
+trace_id: A number to follow the request.
+request_id: The number of the request inside the message.
+is_error: The answer is an error.
+is_declined: The person has said no.
+provider: The company, from {getCryptoProviders}.
+crypto_currency: What to buy, such as `TON`.
+base_currency: With what to pay, such as `EUR`.
+base_amount: For so much money.
+crypto_amount: Or so much crypto.
+memo: A note for the transfer, if the address needs one.
+theme: `light` or `dark`.
+success_url: Where to go afterwards.
+fail_url: Where to go if it does not work.
+hashtag: A hashtag, instead of `query`.
+collectible_id: The colours of a unique gift, instead of a number.
+auction_name: Name of the auction, as in its link.
+accent_color_id: The number of the colour.
+background_custom_emoji_id: The custom emoji in the background.
+draft_id: A number of your choice. The same one replaces what was shown before.
+can_stop: The reader can end it.
+keep_on_stop: What was shown stays when the reader ends it.
+after_audio: Put it behind this one. First place if left out.
+note: The note.
+message_id: The number of the message.
+message_ids: The numbers of the messages.
+reply_to_message_id: Answer this message.
+reply_parameters: What it answers, with more choice: an object with `message_id`, and if you like `chat_id` and `quote`.
+message_thread_id: The topic of the group.
+message_thread_ids: The topics.
+schedule_date: Send it at this time.
+repeat_period: Send it again and again, with so many seconds in between. Needs `schedule_date`.
+limit: How many, at most.
+offset_id: Go on with what is older than this number.
+offset_date: Only what is older than this time.
+offset_user_id: Go on after this person.
+offset_topic: Go on after this topic.
+offset_message_id: Go on after this message.
+offset_topic_id: Go on after this person.
+min_id: Only messages after this number.
+max_id: Only messages before this number.
+add_offset: Skip so many more, below 0 for newer ones.
+min_date: Only what is newer than this time.
+max_date: Only what is older than this time.
+duration: Length in seconds.
+width: Width in pixels.
+height: Height in pixels.
+length: Width and height in pixels, both are the same.
+until_date: Until this time.
+expire_date: When the link stops working.
+member_limit: How many people can join with it.
+live_period: For so many seconds it can be moved.
+heading: In which direction it moves, 1 to 360 degrees.
+proximity_alert_radius: Tell both sides when they are closer than so many metres.
+latitude: Degrees north.
+longitude: Degrees east.
+horizontal_accuracy: How exact the place is, in metres.
+start_timestamp: At which second the video begins.
+video_start_timestamp: At which second the video begins.
+open_period: Close it after so many seconds.
+close_date: Close it at this time.
+options: The answers.
+correct_option_id: The right answer of a quiz, counted from 0.
+correct_option_ids: The right answers of a quiz, counted from 0.
+allows_multiple_answers: More than one answer can be chosen.
+allows_revoting: A vote can be changed.
+is_closed: The poll is closed from the beginning.
+is_anonymous: Whoever writes is not named.
+shuffle_options: Everybody sees the answers in another order.
+allow_adding_options: Others can add answers.
+hide_results_until_closes: The result is shown when the poll is closed.
+members_only: Only members can vote.
+slow_mode_delay: 0, 10, 30, 60, 300, 900 or 3600 seconds.
+message_auto_delete_time: After so many seconds: a day, a week or a month. 0 for never.
+story_id: The number of the story.
+story_ids: The numbers of the stories.
+from_story_id: The number of the story.
+active_period: How long it can be seen: 21600, 43200, 86400 or 172800 seconds. Usually a day.
+post_to_chat_page: Also keep it in the profile.
+areas: Places that can be pressed: links, reactions, locations.
+album_ids: Put it into these albums.
+content: The photo or video: an object with `type` and `photo` or `video`.
+contacts_only: Only your contacts.
+reactions_first: Those who have reacted come first.
+forwards_first: Those who have passed it on come first.
+past: Hide what you have watched in the last 5 minutes.
+future: Hide what you watch in the next 25 minutes.
+day: The day.
+month: The month.
+year: The year. It can be left out.
+birthday: An object with `day`, `month` and, if known, `year`.
+folder_id: The number of the folder, from {getChatFolders}.
+folder_ids: The folders.
+include_contacts: All contacts.
+include_non_contacts: Everybody who is no contact.
+include_groups: All groups.
+include_channels: All channels.
+include_bots: All bots.
+exclude_muted: Leave out muted chats.
+exclude_read: Leave out chats without anything new.
+exclude_archived: Leave out chats in the archive.
+are_tags_enabled: Whether the names are shown.
+archived: The chats in the archive.
+max_reaction_count: How many different ones a message can have.
+available_reactions: A list of emoji, `[]` for none, or `all`.
+allow_custom_emoji: Custom emoji are allowed too.
+direct_messages_topic_id: The person to answer, in the direct messages of a channel.
+suggested_post_parameters: Suggest it as a post, with `price` and `send_date`.
+paid_message_star_count: How many Telegram Stars you agree to pay, if a message costs something there.
+allow_paid_broadcast: Send up to 1000 messages in a second, for 0.1 Telegram Stars each. Only bots.
+days: The days.
+mute_until: No notifications until this time.
+show_preview: Show the text in the notification.
+is_silent: Notify without a sound.
+mute_stories: No notifications about stories.
+show_story_poster: Show who has posted the story.
+ephemeral_message_id: The number of the message, from the answer when it was sent.
+inline_feedback_share_denominator: Tell the bot about one of so many chosen results.
+send_date: When it is published.
+incoming_paid_message_star_count: What a message from a stranger costs, in Telegram Stars.
+disable_notification: It arrives without a sound.
+protect_content: It cannot be forwarded or saved.
+has_spoiler: It is blurred until somebody presses it.
+show_caption_above_media: The caption stands above the media.
+supports_streaming: It can be watched while it loads.
+disable_content_type_detection: Send it as a file, whatever is in it.
+only_for_me: Only you see the pin. In private chats.
+is_big: Show it with a big animation.
+remove_caption: Leave the captions out.
+remove: The account leaves this program and stays logged in, so that you can use it elsewhere.
+revoke: Delete it for everybody.
+is_forum: The group has topics.
+has_topic_tabs: The topics are shown as tabs.
+has_topic_sidebar: The topics are shown at the side.
+show_signatures: Posts show the name of their author.
+show_profiles: Posts lead to the profile of their author.
+join_by_request: New members have to be let in.
+join_to_send_messages: Only members can write.
+has_visible_history: New members see what was written before.
+has_hidden_members: Nobody sees who is in the group.
+has_aggressive_anti_spam_enabled: Telegram deletes spam more strictly.
+revoke_messages: Also delete everything the person has written.
+only_if_banned: Do nothing if the person is not banned. Otherwise a member is removed.
+use_independent_chat_permissions: Take every permission as it is, without those that belong to it.
+permissions: What is allowed: an object such as `{"can_send_messages": true}`.
+creates_join_request: Whoever uses the link has to be let in.
+revoked: Those that no longer work.
+keep_unchanged: What you leave out stays as it is.
+return_bots: Bots too.
+return_messages: Answer with the whole messages.
+return_message: Answer with the message about it, if there is one.
+share_phone_number: Show the person your own number.
+unread: `false` takes the mark away.
+is_unread: `false` takes the mark away.
+keep_chat: The empty chat stays in the list.
+has_protected_content: Whether it is forbidden.
+online: `false` for offline.
+in_thread: The link opens the comments or the topic.
+hide_via_bot: Do not show which bot it comes from.
+is_short: Only what is known without asking Telegram for everything.
+is_simple: For an app that is opened from a keyboard.
+for_paid_reactions: For reactions with Telegram Stars.
+is_public: The one for people who may not see the real one.
+approve: `true` allows it.
+accept: `true` accepts it.
+via_link: The bot is made with a link.
+is_media_click: The picture was clicked.
+from_fullscreen: It was open on the whole screen.
+from_read_position: Begin where you have stopped reading.
+for_personal_channel: Only those that can stand in your profile.
+for_recommendations: For the recommended posts.
+exclude_pinned: Leave out pinned ones.
+refresh: Begin anew.
+category_ids: The topics.
+is_interesting: `false` if you do not want to see such posts.
+is_paused: `false` lets it go on.
+is_enabled: Whether it is on.
+is_active: Whether it is on.
+supports_inline_queries: The bot can be asked in every chat.
+supports_inline_location: The bot gets the location in inline mode.
+can_join_groups: The bot can be added to groups.
+can_read_all_group_messages: The bot gets every message in groups.
+can_connect_to_business: The bot can answer for business accounts.
+can_manage_bots: The bot can manage other bots.
+supports_guest_queries: The bot can be called in chats it is not in.
+supports_join_request_queries: The bot decides who may join.
+has_topics_enabled: The private chat with the bot has topics.
+allows_users_to_create_topics: People can make topics there themselves.
+can_message_bots: The bot can write to other bots.
+is_access_restricted: Only certain people may use it.
+increment: `false` only asks and does not count.
+replied_by: Only messages these people have answered.
+exclude_unsaved: Leave out hidden ones.
+exclude_saved: Leave out those that are shown.
+exclude_unlimited: Leave out those anybody can buy.
+exclude_limited_upgradable: Leave out rare ones that can be upgraded.
+exclude_limited_non_upgradable: Leave out rare ones that cannot be upgraded.
+exclude_unique: Leave out unique ones.
+exclude_from_blockchain: Leave out those that are on the blockchain.
+exclude_without_colors: Leave out those without colours for the profile.
+sort_by_price: Sort by price instead of date.
+is_private: Only the person who gets it sees who has given it.
+pay_for_upgrade: Also pay the upgrade.
+keep_original_details: Keep who has given it, with the text.
+show_name: Show your name.
+is_increase: Raise your bid instead of making a new one.
+for_crafting: Only those that can be crafted.
+for_stars: Only those that cost Telegram Stars.
+for_toncoins: Only those that cost TON.
+for_channels: The rights in channels. Without it, those in groups.
+rights: The rights: an object such as `{"can_delete_messages": true}`. Without them, all are removed.
+allow_user_chats: It can be sent to people.
+allow_bot_chats: It can be sent to bots.
+allow_group_chats: It can be sent to groups.
+allow_channel_chats: It can be sent to channels.
+show_gift_button: Show a button for gifts in the text field.
+accepted_gift_types: Which gifts are accepted: an object such as `{"unlimited_gifts": true}`.
+archive_and_mute_new_chats: Chats with strangers go to the archive at once.
+keep_unmuted_chats_archived: Chats that are not muted stay in the archive too.
+keep_chats_from_folders_archived: Chats from folders stay in the archive too.
+show_read_date: Others see when you have read a message.
+allow_new_chats_from_unknown_users: Strangers may write to you.
+local: Only look at what is known here, without asking Telegram.
+slots: The boosts to use, from {getMyBoosts}. A free one if left out.
+done_task_ids: The tasks that are done.
+open_task_ids: The tasks that are open again.
+tasks: The new tasks: a list of objects with `text`.
+checklist: The list: an object with `title` and `tasks`, each with `id` and `text`.
+contacts: A list of objects with `phone_number`, `first_name` and `last_name`.
+event_types: Only these kinds: `join`, `leave`, `invite`, `ban`, `unban`, `restrict`, `unrestrict`, `promote`, `demote`, `info`, `settings`, `pin`, `edit`, `delete`, `video_chat`, `invite_link`, `send`, `topic`, `subscription` or `tag`.
+photos: The `file_id` of each photo.
+commands: A list of objects with `command` and `description`.
+stickers: The stickers.
+scope: For whom: an object such as `{"type": "all_private_chats"}`.
+menu_button: The button: an object with `type` (`commands`, `web_app` or `default`). Without it, the usual one.
+button: The button.
+errors: The errors: a list of objects as in the Bot API.
+media: The content.
+reaction: An emoji such as `👍`, or a list of objects as in the Bot API. Without it, the reaction is taken back.
+reply_markup: [Buttons](guide:bots) under the message or a keyboard. Only bots.
+link_preview_options: How the preview of a link looks, such as `{"is_disabled": true}`.
+rich_message: The [content](guide:rich): an object with `html`, `markdown` or `blocks`.
+price: The price: `{"currency": "XTR", "amount": 500}`, for TON in billionths.
+position: The place.
+option: The answer.
+can_change_info: May change name, picture and settings.
+can_post_messages: May write posts in a channel.
+can_edit_messages: May change the posts of others in a channel.
+can_delete_messages: May delete the messages of others.
+can_invite_users: May invite people.
+can_restrict_members: May limit and ban members.
+can_pin_messages: May pin messages.
+can_promote_members: May make others administrators.
+can_manage_chat: May see the log, hidden members and statistics.
+can_manage_video_chats: May manage video chats.
+can_manage_topics: May create, change and close topics.
+can_post_stories: May post stories.
+can_edit_stories: May change the stories of others.
+can_delete_stories: May delete the stories of others.
+allow_premium_users: Everybody with Telegram Premium may too.
+allow_bots: Bots may too.

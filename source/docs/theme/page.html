@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en" data-area="%area%" data-lang="%lang%"%langs%>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>%title%</title>
+<meta name="description" content="%about%">
+<link rel="canonical" href="%address%">
+<meta property="og:title" content="%title%">
+<meta property="og:description" content="%about%">
+<link rel="icon" href="@/theme/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="@/theme/style.css?v=%version%">
+<script>(()=>{const h=document.documentElement,s={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch{}}},t=s.get("theme"),a=(h.dataset.langs||"").split(" "),w=new URLSearchParams(location.search).get("lang");if(t)h.dataset.theme=t;const l=[w,s.get(h.dataset.area==="raw"?"last":"lang")].find(x=>x&&a.includes(x));if(l)h.dataset.lang=l;const n=h.dataset.lang;s.set("last",n);if(h.dataset.area==="languages")s.set("lang",n)})()</script>
+<script defer src="@/theme/script.js?v=%version%"></script>
+</head>
+<body data-index="%index%" data-raw-index="%raw_index%">
+<a class="skip" href="#content">Skip to the content</a>
+<header>
+<div class="top">
+<button class="open-menu" type="button" aria-label="Menu" aria-expanded="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg></button>
+<a class="logo" href="@/"><img src="@/theme/icon.svg" alt="" width="24" height="24"><b>%name%</b><span>%version%</span></a>
+<button class="find" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13.2 13.2 17 17"/></svg><span>Search</span><kbd>/</kbd></button>
+<button class="light" type="button" aria-label="Light or dark"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16.5 12.2A7 7 0 0 1 7.8 3.5a7 7 0 1 0 8.7 8.7z"/></svg></button>
+<a class="code-place" href="%repository%" rel="noopener">GitHub</a>
+</div>
+<nav class="langs" aria-label="Language">%tabs%</nav>
+</header>
+<div class="frame">
+<nav class="menu" aria-label="Pages">
+%menu%</nav>
+<main id="content">
+%crumbs%%head%%body%%near%<footer><a href="%source%" rel="noopener">Improve this page</a><span>Version %version%, <a href="%repository%/blob/main/LICENSE" rel="noopener">MIT License</a></span></footer>
+</main>
+<aside>%toc%</aside>
+</div>
+</body>
+</html>

@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
+__all__ = ["Auth", "Session"]
+
 
 class Auth:
     def __init__(self, client: Any, dc_id: int, *_: Any, **__: Any) -> None:

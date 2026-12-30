@@ -34,12 +34,12 @@ app.on_message(filters.chat("@news") & filters.contains("sale")).forward("me")
 app.on_call().decline().send("I cannot talk now, please write to me.")
 ```
 
-There are [handlers](https://surendra9123.github.io/telegram-userbot-api/handlers/) for messages, albums, reactions, stories, calls, join requests and more. What fits none of your filters never reaches Python, so even a very busy account needs little of the computer.
+There are [handlers](https://surendra9123.github.io/telegram-userbot-api/python/handlers/) for messages, albums, reactions, stories, calls, join requests and more. What fits none of your filters never reaches Python, so even a very busy account needs little of the computer.
 
-**Bots** work the same way, with the token of the bot, buttons, inline mode and payments: `Client("my_bot", bot_token="…")`. And a program written for Pyrogram or Kurigram [runs here with another import](https://surendra9123.github.io/telegram-userbot-api/pyrogram/), with a third of the memory.
+**Bots** work the same way, with the token of the bot, buttons, inline mode and payments: `Client("my_bot", bot_token="…")`. And a program written for Pyrogram or Kurigram [runs here with another import](https://surendra9123.github.io/telegram-userbot-api/python/pyrogram/), with a third of the memory.
 
 Works on Linux, Windows and macOS with Python 3.9 or newer.
 
-[Guide](https://surendra9123.github.io/telegram-userbot-api/python/) · [Handlers](https://surendra9123.github.io/telegram-userbot-api/handlers/) · [All methods](https://surendra9123.github.io/telegram-userbot-api/methods/) · [Source](https://github.com/Surendra9123/telegram-userbot-api)
+[Guide](https://surendra9123.github.io/telegram-userbot-api/python/) · [Handlers](https://surendra9123.github.io/telegram-userbot-api/python/handlers/) · [All methods](https://surendra9123.github.io/telegram-userbot-api/python/methods/) · [Source](https://github.com/Surendra9123/telegram-userbot-api)
 
 The folder `my_account` contains your login. Keep it like a password. Telegram bans accounts that send in bulk or write to many strangers.

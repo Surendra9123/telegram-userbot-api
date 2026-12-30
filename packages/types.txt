@@ -14,11 +14,11 @@ via_bot:User? The bot whose inline mode was used for it
 sender_boost_count:int? How many boosts the sender has given to the group
 paid_star_count:int? How many Telegram Stars the sender paid to write it
 is_mentioned:bool? It mentions this account or answers it
-is_scheduled:bool? It is not sent yet, see [Later](../user-methods.md#later)
+is_scheduled:bool? It is not sent yet, see [Later](guide:later)
 is_from_offline:bool? It was sent by itself, for example as the greeting of a business
 sender_tag:str? What is written next to the name of the sender
 sender_business_bot:User? The bot that wrote it in the name of a business
-business_connection_id:str? The business connection it came through, see [BusinessConnection](business.md#businessconnection)
+business_connection_id:str? The business connection it came through, see {BusinessConnection}
 guest_query_id:str? Give this to `answerGuestQuery`. Only in the update `guest_message`
 guest_bot_caller_user:User? Who has called a bot that is not in the chat
 guest_bot_caller_chat:Chat? The same, if it was a channel or group
@@ -141,7 +141,7 @@ passport_data:PassportData? Papers from Telegram Passport, encrypted
 -- Only in messages of Telegram itself, about money
 successful_payment:SuccessfulPayment? A bill was paid
 refunded_payment:SuccessfulPayment? The money was given back
-gift:ReceivedGift? A gift, see [Gifts](money.md#receivedgift)
+gift:ReceivedGift? A gift, see [Gifts](type:ReceivedGift)
 unique_gift:ReceivedUniqueGift? A gift that exists only once
 gift_upgrade_sent:ReceivedGift? Somebody has paid for the upgrade of a gift
 gift_purchase_offer:GiftPurchaseOffer? Somebody wants to buy a gift. `answerGiftPurchaseOffer` answers
@@ -162,7 +162,7 @@ suggested_post_approval_failed:SuggestedPostChange? It could not be paid
 suggested_post_declined:SuggestedPostChange? It was refused
 suggested_post_paid:SuggestedPostChange? The money for it has arrived
 suggested_post_refunded:SuggestedPostChange? The money for it was given back
-ton_wallet_transfer:WalletTransfer? TON were sent from one [wallet](wallet.md) to another
+ton_wallet_transfer:WalletTransfer? TON were sent from one [wallet](type:Wallet) to another
 ton_connect_request:TonConnectRequest? A program asks the wallet for something
 
 MessageEntity: A part of a text that is more than plain text
@@ -189,13 +189,13 @@ text:str The quoted words
 position:int Where they begin in the other message, counted in UTF-16 units
 is_manual:bool? The writer chose these words, Telegram did not
 entities:MessageEntity[]? Bold words, links and so on in them
-rich_texts:Any[]? The same, if they come from a [RichMessage](rich.md#richmessage)
+rich_texts:Any[]? The same, if they come from a {RichMessage}
 
 ExternalReply: The message somebody answers from another chat
 origin:Origin Who wrote it
 chat:Chat? Where it is, if this account can know that
 message_id:int? Its number there
-media_type:str? Its kind of media, as in [Message](#message). The media itself is in a field of this name
+media_type:str? Its kind of media, as in {Message}. The media itself is in a field of this name
 photo:PhotoSize[]? The photo in all its sizes
 video:Video? A video
 live_photo:LivePhoto? A photo that moves
@@ -313,7 +313,7 @@ is_persistent:bool? It is always shown
 selective:bool? Only some people see it
 input_field_placeholder:str? What is written in the empty text field
 
-Button: A button. Beside `text` it has one more field that says what it does. [clickButton](../user-methods.md#using-bots) presses it
+Button: A button. Beside `text` it has one more field that says what it does. {clickButton} presses it
 text:str What is written on it
 url:str? Opens this address
 callback_data:str? Sends this to the bot
@@ -371,7 +371,7 @@ url:str The address, **with your login for this app**. Keep it to yourself
 date:int When it was made. It is only good for a short time
 
 [media Files and media]
-What a message or a story can carry. A `file_id` can be sent again without uploading, and [downloaded](../files.md).
+What a message or a story can carry. A `file_id` can be sent again without uploading, and [downloaded](guide:files).
 
 PhotoSize: A photo in one size, or a small picture of another file
 file_id:str Sends or downloads the file
@@ -489,7 +489,7 @@ next_offset:int? Give this as `offset` to get the next page
 StickerSetName: A name for a sticker set that is still free
 name:str The name
 
-File: A file that is ready for download. How to get it: [Files](../files.md)
+File: A file that is ready for download. How to get it: [Files](guide:files)
 file_id:str Sends or downloads the file
 file_unique_id:str Always the same for the same file
 file_path:str? Goes behind `/file/user<token>/` in the address of the download, only from `getFile`
@@ -544,7 +544,7 @@ poll_id:str Number of the poll
 user:User? Who, if it was a person
 voter_chat:Chat? Who, if it was a channel
 option_ids:int[] What they have chosen, counted from 0. Empty if the vote was taken back
-option_persistent_ids:str[] The same as `persistent_id` of each [answer](#polloption)
+option_persistent_ids:str[] The same as `persistent_id` of each [answer](type:PollOption)
 
 PollOption: One answer of a poll
 persistent_id:str Number of the answer that never changes, also if answers are added
@@ -663,7 +663,7 @@ has_automatic_translation:bool? Posts are translated by themselves
 has_forum_tabs:bool? Topics are shown as tabs
 has_forum_sidebar:bool? Topics are shown at the side
 has_direct_messages_group:bool? People can write to the channel
-denied_permissions:str[]? What members of the group may not do, with the names of [ChatPermissions](#chatpermissions). Empty if they may do everything, missing if it is not known
+denied_permissions:str[]? What members of the group may not do, with the names of {ChatPermissions}. Empty if they may do everything, missing if it is not known
 member_count:int? How many members it has. Only from `getChat` and `getSimilarChats`
 missing_user_ids:int[]? Who could not be added because of their privacy settings. Only from `createGroup`
 administrator_rights:ChatAdministratorRights? What this account may do there. Only from `getChat`
@@ -687,9 +687,10 @@ gift_count:int? How many gifts it shows
 folder_id:int? 1: it is in the archive
 community_id:int? The community it belongs to
 is_translations_disabled:bool? The app does not offer to translate it
-can_schedule_messages:bool? There are messages waiting, see [Later](../user-methods.md#later)
+can_schedule_messages:bool? There are messages waiting, see [Later](guide:later)
 is_stories_unavailable:bool? It has no stories you can see
 is_pinned_stories_available:bool? It has stories in its profile
+can_view_revenue:bool? You may see what it earns: a bot, a group or a channel
 -- Only from getChat, for a person
 bio:str? What they write about themselves
 phone_number:str? The phone number, if you may see it
@@ -712,7 +713,7 @@ first_profile_audio:Audio? The first piece of music in the profile
 business_intro:BusinessIntro? The greeting of a business
 business_location:BusinessLocation? The address of a business
 business_opening_hours:BusinessOpeningHours? When a business is open
-ton_wallet_card:WalletCard? The [wallet](wallet.md) in the profile
+ton_wallet_card:WalletCard? The [wallet](type:Wallet) in the profile
 display_gifts_button:bool? The app shows a button for gifts
 is_phone_calls_available:bool? You can call them
 is_phone_calls_private:bool? They do not take calls from you
@@ -722,7 +723,6 @@ is_contact_require_premium:bool? Only people with Telegram Premium can write to 
 is_blocked_my_stories_from:bool? They do not see your stories
 is_wallpaper_overridden:bool? They have chosen the background of the chat for both of you
 is_ads_enabled:bool? They see advertisements
-can_view_revenue:bool? You may see what this bot earns
 bot_can_manage_emoji_status:bool? This bot may change the emoji behind your name
 uses_unofficial_app:bool? They use a program Telegram warns about
 -- Only from getChat, for a group or channel
@@ -765,7 +765,6 @@ can_view_participants:bool? You may see the members
 can_set_username:bool? You may change its public name
 can_set_location:bool? You may change its place
 can_view_stats:bool? You may see its statistics
-can_view_revenue:bool? You may see what it earns
 can_view_stars_revenue:bool? The same for Telegram Stars
 can_delete_channel:bool? You may delete it
 is_ads_restricted:bool? It shows no advertisements
@@ -855,9 +854,9 @@ member_count:int? How many members it has
 description:str? Its description
 creates_join_request:bool? An administrator has to agree
 
-Peer: A person or chat with everything the [raw methods](../raw.md) need
+Peer: A person or chat with everything the [raw methods](raw:) need
 chat:Chat Who it is
-access_hash:str? The key to it, only good for this account. As text, because many languages cannot hold such a large number. See [Access hashes](../access-hashes.md)
+access_hash:str? The key to it, only good for this account. As text, because many languages cannot hold such a large number. See [Access hashes](guide:access-hashes)
 input_peer:Object The same in the way raw methods take it
 
 AvailableName: Whether a name for a bot is free
@@ -922,7 +921,7 @@ can_post_messages:bool? Write posts, in channels
 can_edit_messages:bool? Change posts of others, in channels
 can_manage_direct_messages:bool? Answer messages to the channel, in channels
 -- Only for somebody restricted
-can_send_messages:bool? This and all that follow as in [ChatPermissions](#chatpermissions)
+can_send_messages:bool? This and all that follow as in {ChatPermissions}
 can_send_audios:bool? Music
 can_send_documents:bool? Files
 can_send_photos:bool? Photos
@@ -1138,7 +1137,7 @@ old_photo:PhotoSize[]? The photo before
 new_photo:PhotoSize[]? The photo now
 old_sticker_set_name:str? The stickers before, empty for none
 new_sticker_set_name:str? The stickers now, empty for none
-old_available_reactions:Any? The reactions before: a list of [ReactionType](messages.md#reactiontype), or `all`
+old_available_reactions:Any? The reactions before: a list of {ReactionType}, or `all`
 new_available_reactions:Any? The reactions now
 old_linked_chat_id:int? The linked chat before
 new_linked_chat_id:int? The linked chat now
@@ -1181,7 +1180,7 @@ is_boosted_by_me:bool This account has boosted it
 my_boost_slots:int[]? With these slots
 
 StartedVideoChat: A video chat that was started or planned
-video_chat_id:str? Its number, as in the update [VideoChat](updates.md#videochat)
+video_chat_id:str? Its number, as in the update {VideoChat}
 
 VideoChatMembers: A page of everybody in a video chat
 total_count:int How many there are altogether
@@ -1296,7 +1295,7 @@ date:int When it was logged in
 last_active_date:int When it was last used
 
 Privacy: Who may see something or do something
-setting:str Which [setting](../user-methods.md#your-account) it is
+setting:str Which [setting](method:setPrivacy) it is
 privacy:str `everybody`, `contacts`, `close_friends` or `nobody`
 allowed_chats:Chat[] People and members of these groups may, whatever `privacy` says
 forbidden_chats:Chat[] People and members of these groups may not, whatever `privacy` says
@@ -1338,25 +1337,25 @@ name:str First and last name
 MyDescription: What the profile says
 description:str The bio
 
-MyShortDescription: The same as [MyDescription](#mydescription), under the other name the Bot API has for it
+MyShortDescription: The same as {MyDescription}, under the other name the Bot API has for it
 short_description:str The bio
 
 Limits: What this account may use here, and what it uses
-limits:Object The limits by name, in small letters as in [Settings](../settings.md), such as `requests_per_second`. 0: no limit
+limits:Object The limits by name, in small letters as in [Settings](guide:settings), such as `requests_per_second`. 0: no limit
 used:LimitUse What is used now
 
 LimitUse: What an account uses now
 updates:int Updates that wait to be fetched
 updates_bytes:int Their size
 requests_at_once:int Requests that are running
-known_people:int People whose [access hash](../access-hashes.md) is stored
+known_people:int People whose [access hash](guide:access-hashes) is stored
 known_chats:int The same for groups and channels
 disk_bytes:int Size of the database
 
 ProxyState: How this account reaches Telegram
 proxies:Proxy[] The proxies, in the order you gave them. The first one that works is used
 current:str? The one in use, such as `socks5://10.0.0.1:1080`, or `direct`
-transport:str How the packets are packed, see [Proxies](../proxies.md#transports)
+transport:str How the packets are packed, see [Proxies](guide:proxies#transports)
 is_own:bool Only for this account. `false`: from the settings of the program
 is_connected:bool There is a connection right now
 
@@ -1375,7 +1374,7 @@ seconds:float? How long that took
 error:str? Why it does not work
 
 [service Messages of Telegram itself]
-What is inside the messages Telegram writes itself: somebody has joined, paid or changed the chat. They are fields of [Message](messages.md#message).
+What is inside the messages Telegram writes itself: somebody has joined, paid or changed the chat. They are fields of {Message}.
 
 InvitedUsers: People were invited to a video chat
 users:User[] Who
@@ -1587,7 +1586,7 @@ public_data:str? Data everybody sees
 chat_data:str? Data for this chat
 
 [bots Bots]
-What only a bot gets: questions, payments, and its settings. A bot logs in with its token, see [Bots](../bots.md).
+What only a bot gets: questions, payments, and its settings. A bot logs in with its token, see [Bots](guide:bots).
 
 CallbackQuery: A button was pressed
 id:str Give this to `answerCallbackQuery`
@@ -1834,7 +1833,7 @@ opening_minute:int From
 closing_minute:int Until
 
 [money Stars and gifts]
-Telegram Stars, gifts, auctions and payments. How to use them: [Stars, gifts and wallet](../money.md).
+Telegram Stars, gifts, auctions and payments. How to use them: [Stars, gifts and wallet](guide:money).
 
 Price: What something costs
 currency:str `XTR` for Telegram Stars or `TON`
@@ -2101,7 +2100,7 @@ next_offset:str? Give this as `offset` to get the next page
 
 OwnedGift: A gift that belongs to somebody
 type:str `regular` or `unique`
-gift:Any A [Gift](#gift), or for `unique` a [UniqueGift](#uniquegift)
+gift:Any A {Gift}, or for `unique` a {UniqueGift}
 owned_gift_id:str? Its number, for `upgradeGift`, `transferGift` and others. Only for own gifts and those of channels
 sender_user:User? Who has given it, if it was a person
 sender_chat:Chat? Who has given it, if it was a channel
@@ -2233,7 +2232,7 @@ GiftCraftFailed: A gift could not be made out of others. They are gone
 date:int When
 
 [wallet The TON wallet]
-The wallet inside Telegram. What works and what does not: [Stars, gifts and wallet](../money.md#the-ton-wallet). Amounts of TON are texts with billionths, because many languages cannot hold such large numbers.
+The wallet inside Telegram. What works and what does not: [Stars, gifts and wallet](guide:money#the-ton-wallet). Amounts of TON are texts with billionths, because many languages cannot hold such large numbers.
 
 Wallet: The wallet of this account
 exists:bool There is one
@@ -2388,7 +2387,7 @@ trace_id:str? Its own number for it
 app_name:str? Its name
 
 [rich Rich messages]
-Messages with headings, tables, lists, formulas, buttons and media between the text. How to write them: [Rich messages](../rich.md).
+Messages with headings, tables, lists, formulas, buttons and media between the text. How to write them: [Rich messages](guide:rich).
 
 RichMessage: The content of a rich message
 blocks:RichBlock[] The parts, from top to bottom
@@ -2397,7 +2396,7 @@ is_partial:bool? It is only the beginning. `getRichMessage` gets all of it
 
 RichBlock: One part of a rich message. Which fields it has depends on `type`
 type:str `paragraph`, `heading`, `pre`, `footer`, `divider`, `mathematical_expression`, `anchor`, `list`, `blockquote`, `expandable_blockquote`, `pullquote`, `collage`, `slideshow`, `table`, `details`, `map`, `buttons`, `thinking`, `photo`, `video`, `animation`, `audio`, `voice_note`, `document` or `unsupported`
-text:Any? The words: a text, a [RichText](#richtext), or a list of both. For `paragraph`, `heading`, `pre`, `footer`, `pullquote` and `thinking`
+text:Any? The words: a text, a {RichText}, or a list of both. For `paragraph`, `heading`, `pre`, `footer`, `pullquote` and `thinking`
 size:int? How large a heading is, from 1 (large) to 6
 language:str? The programming language, for `pre`
 expression:str? The formula, for `mathematical_expression`
@@ -2424,7 +2423,7 @@ audio:Audio? The piece of music
 voice_note:Voice? The voice message
 document:Document? The file
 has_spoiler:bool? The media is hidden until it is touched
-caption:Any? A [RichCaption](#richcaption) under the media. For a table the words above it, as `text`
+caption:Any? A {RichCaption} under the media. For a table the words above it, as `text`
 
 RichListItem: One line of a list
 label:str What stands in front of it, such as `•` or `3.`
@@ -2435,7 +2434,7 @@ has_checkbox:bool? It has a box to tick
 is_checked:bool? The box is ticked
 
 RichCell: One field of a table
-text:Any? The words: a text, a [RichText](#richtext), or a list of both
+text:Any? The words: a text, a {RichText}, or a list of both
 is_header:bool? It belongs to the head of the table
 align:str `left`, `center` or `right`
 valign:str `top`, `middle` or `bottom`
@@ -2443,7 +2442,7 @@ colspan:int? How many columns it takes
 rowspan:int? How many rows it takes
 
 RichCaption: The words under media
-text:Any The words: a text, a [RichText](#richtext), or a list of both
+text:Any The words: a text, a {RichText}, or a list of both
 credit:Any? Whose work it is
 
 RichText: Words that are more than plain text. Which fields it has depends on `type`
@@ -2470,8 +2469,8 @@ anchor_name:str? Where an `anchor_link` leads
 reference_name:str? Where a `reference_link` leads
 old_text:Any? What stood there before, for `diff`
 
-RichButton: A button inside the text. What it does is said as in [Button](buttons.md#button)
-text:Any What is written on it: a text, a [RichText](#richtext), or a list of both
+RichButton: A button inside the text. What it does is said as in {Button}
+text:Any What is written on it: a text, a {RichText}, or a list of both
 style:str? `primary`, `danger`, `success` or `link`
 url:str? Opens this address
 callback_data:str? Sends this to the bot
@@ -2579,7 +2578,7 @@ forwards:int? How often it was forwarded
 reply_count:int? How many comments it has
 
 [updates Updates]
-What a program is told without asking. Which kinds there are and how to get them: [Updates](../updates.md) and [Handlers](../handlers.md).
+What a program is told without asking. Which kinds there are and how to get them: [Updates](guide:updates) and [Handlers](guide:handlers).
 
 Update: One update. Beside `update_id` it has exactly one more field, and the name of that field is the kind of the update
 update_id:int Its number. The next one is higher by one
@@ -2604,10 +2603,10 @@ draft_message:DraftMessage? A draft was changed on another device
 user_status:UserStatus? Somebody came online or went offline
 user_updated:UserUpdated? Somebody has changed the profile
 user_blocked:UserBlocked? This account has blocked or unblocked somebody
-scheduled_message:Message? A message was planned, see [Later](../user-methods.md#later)
+scheduled_message:Message? A message was planned, see [Later](guide:later)
 deleted_scheduled_messages:DeletedScheduledMessages? Planned messages were deleted or sent
 star_balance:StarAmount? The balance of Telegram Stars has changed
-wallet:WalletUpdate? Something has happened in the [wallet](wallet.md)
+wallet:WalletUpdate? Something has happened in the [wallet](type:Wallet)
 gift_auction:GiftAuctionUpdate? Something has happened in an auction
 gift_craft_failed:GiftCraftFailed? A gift could not be made out of others
 call:Call? A phone call

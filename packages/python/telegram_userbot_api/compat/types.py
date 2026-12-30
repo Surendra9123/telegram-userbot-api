@@ -35,6 +35,8 @@ def made(name: str) -> Any:
 
 
 def __getattr__(name: str) -> Any:
+    if name == "__all__":
+        return __dir__()
     if name.startswith("_"):
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     found = globals()[name] = READY.get(name) or (__getattr__(SAME_TYPES[name]) if name in SAME_TYPES else made(name))
@@ -42,4 +44,4 @@ def __getattr__(name: str) -> Any:
 
 
 def __dir__() -> Listing[str]:
-    return sorted([*SAME_TYPES, *by_name("types", "(")])
+    return sorted({*READY, *SAME_TYPES, *by_name("types", "(")})

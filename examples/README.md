@@ -2,7 +2,7 @@
 
 ## The easiest start
 
-`python/easy.py` and `javascript/easy.mjs` need no server, only the package for [Python](../docs/python.md) or [JavaScript](../docs/javascript.md):
+`python/easy.py` and `javascript/easy.mjs` need no server, only the package for [Python](https://surendra9123.github.io/telegram-userbot-api/python/) or [JavaScript](https://surendra9123.github.io/telegram-userbot-api/javascript/):
 
     python3 python/easy.py
     node javascript/easy.mjs
@@ -17,7 +17,7 @@ They ask for the login at the first start and then listen to commands that you w
 
 Photos that others send you privately are saved in the folder `downloads`.
 
-`python/handlers.py` and `javascript/handlers.mjs` show more [handlers](../docs/handlers.md), and actions that run completely inside the program:
+`python/handlers.py` and `javascript/handlers.mjs` show more [handlers](https://surendra9123.github.io/telegram-userbot-api/python/handlers/), and actions that run completely inside the program:
 
 | | |
 |---|---|
@@ -28,7 +28,7 @@ Photos that others send you privately are saved in the folder `downloads`.
 
 They also tell you in Saved Messages when somebody reacts to one of your messages, and print deleted messages and new logins.
 
-`python/buttons.py` and `javascript/buttons.mjs` are not for a user account but for a [bot](../docs/bots.md): coloured buttons, inline mode and payment in Telegram Stars. `python/pyrogram_bot.py` is a small bot written for [Pyrogram](../docs/pyrogram.md), only its import is another one. All three take the token of the bot from [@BotFather](https://t.me/BotFather) and your `api_id` and `api_hash`:
+`python/buttons.py` and `javascript/buttons.mjs` are not for a user account but for a [bot](https://surendra9123.github.io/telegram-userbot-api/python/bots/): coloured buttons, inline mode and payment in Telegram Stars. `python/pyrogram_bot.py` is a small bot written for [Pyrogram](https://surendra9123.github.io/telegram-userbot-api/python/pyrogram/), only its import is another one. All three take the token of the bot from [@BotFather](https://t.me/BotFather) and your `api_id` and `api_hash`:
 
     export API_ID=12345 API_HASH=0123456789abcdef0123456789abcdef
     read -rsp "Token: " BOT_TOKEN; export BOT_TOKEN
@@ -36,7 +36,7 @@ They also tell you in Saved Messages when somebody reacts to one of your message
 
 ## Without a server
 
-One program in each language, without a running API: it starts `userbot_api` itself and talks to it directly, see [Any language, no server](../docs/pipe.md). Take the finished program from the [releases](https://github.com/Surendra9123/telegram-userbot-api/releases/latest) or build it with `bash source/setup build`, and log in once:
+One program in each language, without a running API: it starts `userbot_api` itself and talks to it directly, see [Requests and answers](https://surendra9123.github.io/telegram-userbot-api/languages/protocol/). Take the finished program from the [releases](https://github.com/Surendra9123/telegram-userbot-api/releases/latest) or build it with `bash source/setup build`, and log in once:
 
     export PROGRAM=/path/to/userbot_api FOLDER=/path/to/my_data
     "$PROGRAM" login "$FOLDER"
@@ -73,7 +73,7 @@ Every program of the first table does the same:
 
 ## Before you start
 
-The API must be running (`bash start` in the main folder) and an account must be logged in, see [Log in](../docs/login.md).
+The API must be running (`bash start` in the main folder) and an account must be logged in, see [Log in](https://surendra9123.github.io/telegram-userbot-api/languages/login/).
 
 Give the programs the token this way, so it does not end up in the shell history:
 
@@ -135,7 +135,7 @@ Every method of this API is there: `getChatHistory` is `app.get_chat_history(…
 | `.mute` | mutes the chat for an hour | ✓ | |
 | `.clean 10` | deletes your last messages in the chat, for everyone | ✓ | |
 
-`python3 python/raw.py` calls [methods of Telegram itself](../docs/raw.md): it reads the last messages in Saved Messages, sends one there, changes it and deletes it again.
+`python3 python/raw.py` calls [methods of Telegram itself](https://surendra9123.github.io/telegram-userbot-api/raw/): it reads the last messages in Saved Messages, sends one there, changes it and deletes it again.
 
 ### With a Bot API library
 

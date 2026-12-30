@@ -51,5 +51,8 @@ def _error(self: Any, callback: Callable[..., Any], exceptions: Any = None, filt
 globals()["ErrorHandler"].__init__ = _error
 
 
+__all__ = [_name for _name in globals() if _name.endswith("Handler")]
+
+
 def __getattr__(name: str) -> Any:
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

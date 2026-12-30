@@ -1,19 +1,19 @@
 ---
-title: Home
-description: Programs for Telegram user accounts, with Python, JavaScript or any language
-nav_order: 1
+title: Telegram Userbot API
+about: Programs for Telegram user accounts and bots, with Python, JavaScript or any other language.
+for: front
 ---
 
-# Telegram Userbot API
+<p class="lead">Programs for Telegram user accounts and bots, in a few lines and very fast.</p>
 
-Programs for Telegram **user accounts**, in a few lines and very fast.
-{: .fs-6 .fw-300 }
+## Choose your language
 
-[Python](python.md){: .btn .btn-primary .mr-2 }
-[JavaScript](javascript.md){: .btn .btn-primary .mr-2 }
-[Any language](pipe.md){: .btn .btn-primary .mr-2 }
-[Server](start.md){: .btn .btn-primary .mr-2 }
-[Source code](https://github.com/Surendra9123/telegram-userbot-api){: .btn }
+Each language has its own documentation, with the same methods and with examples only in that language.
+
+```made start
+```
+
+## A complete program
 
 ```python
 from telegram_userbot_api import Client, filters
@@ -27,44 +27,22 @@ def ping(message):
 app.run()
 ```
 
-The [Python](python.md) and [JavaScript](javascript.md) packages bring the finished program along, for Linux, Windows and macOS. Nothing has to be compiled.
+It answers your own `.ping` in any chat with "pong". The first start asks for your phone number and the code from Telegram.
 
-Every other language uses the [program itself](pipe.md), one file and no server. From the shell:
+## What it can do
 
-```bash
-curl -L https://github.com/Surendra9123/telegram-userbot-api/releases/latest/download/userbot_api-linux-x64.tar.gz | tar xz
-cd userbot_api
-./userbot_api login my_data
-./userbot_api call my_data sendMessage chat_id=me text=Hello
-```
+* **Everything an account can do.** Read chats and their history, search, join, react, post stories, schedule messages, press the buttons of bots. There are over 500 [methods](page:methods), each explained with an example.
+* **Bots too.** They [log in with their token](guide:bots) and need no Bot API server.
+* **Fast and small.** The work is done by one program written in Rust. [Filters and simple actions](guide:handlers) run there, so what you do not want never reaches your own program. [Compared with Python libraries](guide:speed)
+* **What is new in Telegram.** [Rich messages](guide:rich), [gifts, Telegram Stars and the wallet](guide:money), newsfeed, business accounts.
+* **All of Telegram.** Every [method of Telegram itself](raw:) can be called directly.
+* **Programs for Pyrogram and Kurigram.** They [run here with another import](guide:pyrogram).
+* **Nothing gets lost.** Updates survive a crash, and [gaps are fetched](guide:behaviour) after an outage.
+* **Through every firewall.** SOCKS, HTTP, MTProto and web [proxies](guide:proxies), several at once.
+* **Many accounts.** Each has its own encrypted database and its own [limits](guide:settings).
 
-If several programs or computers share the accounts, it can also be an HTTP [server](start.md) that works like the Bot API:
+It speaks Telegram's protocol (MTProto) itself, with Telegram's types from [grammers](https://codeberg.org/Lonami/grammers) by Lonami. The [source code](repo:) is under the MIT License.
 
-```bash
-curl http://127.0.0.1:8090/user<token>/sendMessage -d chat_id=me -d text=Hello
-```
-
-```json
-{"ok":true,"result":{"message_id":42,"from":{…},"chat":{…},"date":1798416000,"text":"Hello"}}
-```
-
-It runs on your own computer and speaks Telegram's protocol (MTProto) itself, with Telegram's types from [grammers](https://codeberg.org/Lonami/grammers) by Lonami.
-
-* **Fast and small**: one program written in Rust that needs only a few megabytes. [Compared with Python libraries](https://surendra9123.github.io/telegram-userbot-api/speed/)
-* **Any language**: there are [ready programs](examples.md) in nine languages
-* **Bot API libraries**: aiogram and grammY work after changing the [server address](requests.md#libraries-made-for-bots)
-* **Bots too**: they [log in with their token](bots.md) and need no Bot API server
-* **Programs for Pyrogram and Kurigram**: they [run here with another import](pyrogram.md), and all bots share one small program
-* **No server needed**: a program [starts it and talks to it directly](pipe.md), the way TDLib is used
-* **More than bots can do**: read [chats and their history](user-methods.md), search, join, press the buttons of bots, schedule messages, stories, folders, privacy
-* **What is new in Telegram**: [rich messages](rich.md), [gifts, Telegram Stars and the wallet](money.md), newsfeed, business accounts
-* **All of Telegram**: [every method](raw.md) of the Telegram API can be called directly, with an example for each
-* **Everything explained**: [what every method answers](types.md), field by field, with examples
-* **Files**: up to 2 GB, with Telegram Premium [4 GB](files.md)
-* **Handlers in Rust**: [say what to react to](handlers.md), and filters and simple actions run without a line of Python or JavaScript
-* **Behind a firewall**: SOCKS, HTTP, MTProto and web [proxies](proxies.md), several at once, the quickest one that works is used
-* **Nothing gets lost**: [updates](updates.md) survive a crash, and gaps are fetched after an outage
-* **Many accounts**: every account has its own encrypted database and its own [limits](settings.md)
-
-{: .warning }
-Telegram bans user accounts that send in bulk or write to many strangers, much sooner than bots. See [Limits](behaviour.md#limits).
+::: warning
+Telegram bans user accounts that send in bulk or write to many strangers, much sooner than bots. See [Limits](guide:limits).
+:::

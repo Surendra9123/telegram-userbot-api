@@ -134,6 +134,8 @@ class Space(ModuleType):
         self.__dict__.update(_inside=inside, __path__=[])
 
     def __getattr__(self, name: str) -> Any:
+        if name == "__all__":
+            return dir(self)
         if name.startswith("_"):
             raise AttributeError(f"module {self.__name__!r} has no attribute {name!r}")
         found = made(f"{self.__dict__['_inside']}.{name}")
@@ -145,7 +147,8 @@ class Space(ModuleType):
     def __dir__(self) -> Listing[str]:
         kind, _, space = self.__dict__["_inside"].partition(".")
         names = [line[2:].split(" ", 1)[0] for line in rows().splitlines() if line.startswith(kind[0] + " ")]
-        return sorted(big(name).rpartition(".")[2] for name in names if name.rpartition(".")[0] == space)
+        parts = [name for name, one in self.__dict__.items() if isinstance(one, Space)]
+        return sorted([*parts, *(big(name).rpartition(".")[2] for name in names if name.rpartition(".")[0] == space)])
 
 
 class Base(ModuleType):
@@ -165,6 +168,7 @@ def space(kind: str) -> Space:
     return whole
 
 
+__all__ = ["base", "core", "functions", "types"]
 __path__: Listing[str] = []
 types, functions = space("types"), space("functions")
 base = Base(f"{__name__}.base")
