@@ -59,6 +59,7 @@ jobs:
           docker run --rm -e RUST -e CARGO_NET_RETRY -v "$PWD:/work" -w /work/source "quay.io/pypa/${{ matrix.image }}" bash -ec '
             curl -fsSL --retry 5 https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-toolchain "$RUST"
             . "$HOME/.cargo/env"
+            for try in 1 2 3 4 5 6 7 8 9 10; do cargo fetch --locked && break; echo "The download failed. Trying again in 30 s."; sleep 30; done
             cargo build --release --locked --target-dir target' 2>&1 | tee build.log
           sudo chown -R "$USER" source/target
       - name: Build for macOS and Windows
@@ -68,7 +69,9 @@ jobs:
           RUSTFLAGS: ${{ matrix.place == 'win32-x64' && '-C target-feature=+crt-static' || '' }}
         run: |
           rustup toolchain install "$RUST" --profile minimal --target ${{ matrix.target }} --no-self-update
-          (cd source && cargo "+$RUST" build --release --locked --target-dir target) 2>&1 | tee build.log
+          (cd source
+            for try in 1 2 3 4 5 6 7 8 9 10; do cargo "+$RUST" fetch --locked && break; echo "The download failed. Trying again in 30 s."; sleep 30; done
+            cargo "+$RUST" build --release --locked --target-dir target) 2>&1 | tee build.log
       - name: Show why the build failed
         if: failure()
         run: |

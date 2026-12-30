@@ -54,6 +54,16 @@ compiler() {
     rm "$place/rustup-init"
     use_rust "$place"
   fi
+  libraries
+}
+
+libraries() {
+  local pause
+  for pause in 5 10 20 30 30 30; do
+    (cd "$source" && cargo fetch --locked -q --target "$(uname -m)-unknown-linux-gnu") && return
+    say "The libraries could not be downloaded. Trying again in $pause s."
+    sleep "$pause"
+  done
 }
 
 build() {
