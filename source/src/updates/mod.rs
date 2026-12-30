@@ -461,8 +461,11 @@ fn expire(me: &Account) {
     let mut inbox = me.inbox.borrow_mut();
     if inbox.expire() {
         let oldest = inbox.oldest();
-        crate::info!("[{}] waiting updates that nobody collected in time were removed, {} are left", me.id, inbox.waiting());
+        crate::debug!("[{}] updates that nobody collected in time are removed, {} are left", me.id, inbox.waiting());
         inbox.pending.push(Change::Confirmed(oldest));
+    }
+    if let Some(count) = inbox.expired() {
+        crate::info!("[{}] {count} updates were not collected in time and are gone, {} are waiting, this is told once an hour", me.id, inbox.waiting());
     }
 }
 

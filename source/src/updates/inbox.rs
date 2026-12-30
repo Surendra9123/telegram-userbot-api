@@ -122,6 +122,7 @@ pub struct Inbox {
     in_memory: usize,
     light: i64,
     dropped: u64,
+    expired: (u64, f64),
     most: usize,
     most_bytes: usize,
     seconds: i64,
@@ -220,6 +221,7 @@ impl Inbox {
             in_memory: 0,
             light: last,
             dropped: 0,
+            expired: (0, f64::NEG_INFINITY),
             most: usize::MAX,
             most_bytes: usize::MAX,
             seconds: i64::MAX,
@@ -536,7 +538,17 @@ impl Inbox {
     pub fn expire(&mut self) -> bool {
         let first = (utils::wall() as i64).saturating_sub(self.seconds);
         let count = self.queue.iter().take_while(|e| e.date < first).count();
+        self.expired.0 += count as u64;
         self.remove_first(count)
+    }
+
+    pub fn expired(&mut self) -> Option<u64> {
+        let (count, told_at) = self.expired;
+        if count == 0 || utils::now() - told_at <= COMPLAIN_EVERY {
+            return None;
+        }
+        self.expired = (0, utils::now());
+        Some(count)
     }
 
     pub fn is_stored(&mut self, id: i64, on_disk: bool) {

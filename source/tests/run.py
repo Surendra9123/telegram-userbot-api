@@ -1524,11 +1524,18 @@ async def full_queue():
     rows = [r[0] for r in db.execute("SELECT id FROM updates ORDER BY id")]
     same(len(rows), 5, "in the database")
     db.execute("UPDATE updates SET date = date - 86410 WHERE id < ?", [rows[3]])
+    db.execute("UPDATE updates SET date = ? WHERE id = ?", [int(time.time()) - 86396, rows[3]])
     db.commit()
     db.close()
     await program.start()
     await settle(2)
     same([u["message"]["text"] for u in await me("getUpdates")], ["9003", "9004"], "expired updates are gone")
+    end = time.time() + 15
+    while (await waiting())["pending_update_count"] > 1 and time.time() < end:
+        await asyncio.sleep(0.2)
+    same([u["message"]["text"] for u in await me("getUpdates")], ["9004"], "the next one is gone too")
+    told = [line.split(" : ")[1] for line in program.log().splitlines() if "in time and are gone" in line]
+    same(told, ["[1001] 3 updates were not collected in time and are gone, 2 are waiting, this is told once an hour"], "told once")
     assert "new ones are dropped until there is room" in program.log(), "the log does not say that updates are dropped"
     return world, program
 
