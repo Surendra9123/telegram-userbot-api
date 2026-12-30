@@ -3,50 +3,24 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
-use crate::accounts::peers::{channel_id, CHANNEL_BASE};
+use crate::accounts::peers::channel_id;
 use crate::accounts::{Account, ApiError};
+use crate::constants::names::{NEW_CHAT_PRIVACY, PRIVACY_AUDIENCES, PRIVACY_SETTINGS};
+use crate::constants::telegram::CHANNEL_BASE;
 use crate::methods::errors::plainly;
 use crate::methods::params::{chats_in, Params};
 use crate::shapes::gift;
 use serde_json::{json, Value};
 use std::rc::Rc;
 
-const SETTINGS: [(&str, &str); 14] = [
-    ("last_seen", "StatusTimestamp"),
-    ("profile_photo", "ProfilePhoto"),
-    ("bio", "About"),
-    ("birthday", "Birthday"),
-    ("phone_number", "PhoneNumber"),
-    ("find_by_phone_number", "AddedByPhone"),
-    ("forwards", "Forwards"),
-    ("invites", "ChatInvite"),
-    ("calls", "PhoneCall"),
-    ("peer_to_peer_calls", "PhoneP2P"),
-    ("voice_messages", "VoiceMessages"),
-    ("messages", "NoPaidMessages"),
-    ("gifts", "StarGiftsAutoSave"),
-    ("music", "SavedMusic"),
-];
-
-const AUDIENCES: [(&str, &str); 4] = [("everybody", "AllowAll"), ("contacts", "AllowContacts"), ("close_friends", "AllowCloseFriends"), ("nobody", "DisallowAll")];
-
 pub fn one_of<'a, T>(table: &'a [T], name: impl Fn(&T) -> &'static str, given: Option<String>, what: &str) -> Result<&'a T, ApiError> {
     let found = given.and_then(|given| table.iter().find(|one| name(one) == given));
-    found.ok_or_else(|| ApiError::bad(format!("{what} must be one of: {}", table.iter().map(name).collect::<Vec<_>>().join(", "))))
+    found.ok_or_else(|| ApiError::bad(format!("{what} must be one of: {}.", table.iter().map(name).collect::<Vec<_>>().join(", "))))
 }
-
-const NEW_CHATS: [(&str, &str, bool); 6] = [
-    ("archive_and_mute_new_chats", "archive_and_mute_new_noncontact_peers", true),
-    ("keep_unmuted_chats_archived", "keep_archived_unmuted", true),
-    ("keep_chats_from_folders_archived", "keep_archived_folders", true),
-    ("show_read_date", "hide_read_marks", false),
-    ("allow_new_chats_from_unknown_users", "new_noncontact_peers_require_premium", false),
-    ("show_gift_button", "display_gifts_button", true),
-];
 
 pub fn whole(about: &Value) -> Value {
     let mut out = json!({ "accepted_gift_types": gift::accepted(&about["disallowed_gifts"]) });
-    NEW_CHATS.iter().for_each(|(name, there, same)| out[*name] = ((about[*there] == true) == *same).into());
+    NEW_CHAT_PRIVACY.iter().for_each(|(name, there, same)| out[*name] = ((about[*there] == true) == *same).into());
     if about["noncontact_peers_paid_stars"].is_i64() {
         out["incoming_paid_message_star_count"] = about["noncontact_peers_paid_stars"].clone();
     }
@@ -55,7 +29,7 @@ pub fn whole(about: &Value) -> Value {
 
 pub async fn set_whole(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let mut settings = me.call("account.getGlobalPrivacySettings", &json!({})).await.map_err(|e| plainly(e, ""))?;
-    for (name, there, same) in NEW_CHATS.iter().filter(|n| params.get(n.0).is_some()) {
+    for (name, there, same) in NEW_CHAT_PRIVACY.iter().filter(|n| params.get(n.0).is_some()) {
         settings[*there] = (params.flag(name) == *same).into();
     }
     if let Some(stars) = params.int("incoming_paid_message_star_count") {
@@ -68,7 +42,7 @@ pub async fn set_whole(me: &Rc<Account>, params: &Params) -> Result<Value, ApiEr
 }
 
 pub async fn rules(me: &Rc<Account>, params: &Params) -> Result<Vec<Value>, ApiError> {
-    let audience = one_of(&AUDIENCES, |a| a.0, Some(params.text("privacy").unwrap_or_else(|| "everybody".into())), "privacy")?;
+    let audience = one_of(&PRIVACY_AUDIENCES, |a| a.0, Some(params.text("privacy").unwrap_or_else(|| "everybody".into())), "privacy")?;
     let mut out = Vec::new();
     for (name, rule) in [("allowed_chat_ids", "Allow"), ("forbidden_chat_ids", "Disallow")] {
         let all = chats_in(me, params, name).await?;
@@ -106,7 +80,7 @@ fn audience(me: &Account, setting: &str, answer: &Value) -> Value {
         match name {
             "AllowPremium" => out["allow_premium_users"] = true.into(),
             "AllowBots" => out["allow_bots"] = true.into(),
-            name => if let Some(found) = AUDIENCES[..3].iter().find(|a| a.1 == name) {
+            name => if let Some(found) = PRIVACY_AUDIENCES[..3].iter().find(|a| a.1 == name) {
                 out["privacy"] = found.0.into();
             }
         }
@@ -115,7 +89,7 @@ fn audience(me: &Account, setting: &str, answer: &Value) -> Value {
 }
 
 pub async fn privacy(me: &Rc<Account>, params: &Params, change: bool) -> Result<Value, ApiError> {
-    let setting = one_of(&SETTINGS, |s| s.0, params.text("setting"), "setting")?;
+    let setting = one_of(&PRIVACY_SETTINGS, |s| s.0, params.text("setting"), "setting")?;
     let key = json!({ "_": format!("inputPrivacyKey{}", setting.1) });
     let answer = match change {
         true if params.get("privacy").is_none() => return Err(ApiError::bad("privacy is empty")),

@@ -62,7 +62,7 @@ impl Params {
     }
 
     pub fn ids(&self, name: &str) -> Result<Vec<i64>, ApiError> {
-        let wrong = || ApiError::bad(format!("{name} must be a list of numbers"));
+        let wrong = || ApiError::bad(format!("{name} must be a list of numbers."));
         match self.whole(name)? {
             Some(Value::Array(all)) => all.iter().map(|v| number(v).ok_or_else(wrong)).collect(),
             Some(one) => number(&one).map(|n| vec![n]).ok_or_else(wrong),

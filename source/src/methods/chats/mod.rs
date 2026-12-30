@@ -14,8 +14,9 @@ pub mod members;
 pub mod settings;
 pub mod topics;
 
-use crate::accounts::peers::{chat_id_of, CHANNEL_BASE};
+use crate::accounts::peers::chat_id_of;
 use crate::accounts::{Account, ApiError};
+use crate::constants::telegram::CHANNEL_BASE;
 use crate::methods::account::{password, profile};
 use crate::methods::params::Params;
 use crate::methods::table::{self, chat, done, listed, picked, put_yes, Row};

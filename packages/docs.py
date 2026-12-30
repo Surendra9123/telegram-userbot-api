@@ -158,7 +158,7 @@ class Docs:
             if fields:
                 out += [f"**{title}**", ""] if title else []
                 out += ["| Field | Type | Meaning |", "|---|---|---|"]
-                out += [f"| `{field}`{'?' if free else ''} | {self.kind(kind, here)} | {words} |" for field, kind, free, words in fields] + ["{: .fields }", ""]
+                out += [f"| `{field}`{'?' if free else ''} | {self.kind(kind, here)} | {sentence(words)} |" for field, kind, free, words in fields] + ["{: .fields }", ""]
         more = f" and [{len(givers) - 9} more methods](../types.md#what-every-method-answers)" if len(givers) > 12 else ""
         out += ["**Answer of** " + ", ".join(givers[:9] if more else givers) + more, ""] if givers else []
         out += ["**Update** " + ", ".join(kinds), ""] if kinds else []
@@ -186,7 +186,7 @@ class Docs:
         ]
         for page in self.pages:
             out += [f"## {page['title']}", "", "| Type | |", "|---|---|"]
-            out += [f"| {self.kind(one['name'], '', 'types/')} | {plain(one['about'])} |" for one in page["types"]] + [""]
+            out += [f"| {self.kind(one['name'], '', 'types/')} | {sentence(plain(one['about']))} |" for one in page["types"]] + [""]
         out += ["## What every method answers", "", "| Method | Answer |", "|---|---|"]
         for name, kind in sorted(self.answers.items(), key=lambda a: a[0].lower()):
             out.append(f"| {self.method(name, '')} | {'`true`' if kind == 'bool' and name != 'checkUsername' else self.kind(kind, '', 'types/')} |")

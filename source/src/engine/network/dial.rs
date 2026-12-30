@@ -5,30 +5,16 @@
 
 use super::proxy::{Kind, Proxy};
 use super::{relay, Address};
+use crate::constants::network::{LONGEST_PROXY_ANSWER, NAMES_KEPT, NAME_KEPT_FOR, SOCKS4_GRANTED, SOCKS5_REASONS};
+use crate::constants::texts::INSIDE_ADDRESS;
 use crate::engine::Failure;
-use crate::utils::web::{Trust, INSIDE};
+use crate::utils::web::Trust;
 use base64::Engine;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{lookup_host, TcpListener, TcpStream};
-
-const LONGEST_ANSWER: usize = 8192;
-const NAME_KEPT_FOR: f64 = 300.0;
-const NAMES_KEPT: usize = 200;
-const SOCKS4_GRANTED: u8 = 90;
-const SOCKS5_REASONS: [&str; 9] = [
-    "",
-    "it failed",
-    "its rules do not allow the connection",
-    "Telegram's network cannot be reached",
-    "Telegram's server cannot be reached",
-    "Telegram's server refused the connection",
-    "it took too long",
-    "it cannot connect to other servers",
-    "it cannot reach this kind of address",
-];
 
 thread_local! {
     static NAMES: RefCell<HashMap<(String, u16), (Vec<SocketAddr>, f64)>> = RefCell::default();
@@ -84,7 +70,7 @@ async fn reach(proxy: &Proxy, trust: &Trust) -> Result<TcpStream, Failure> {
     let found = look_up(&proxy.host, proxy.port).await?;
     let allowed: Vec<SocketAddr> = found.iter().copied().filter(|a| trust.allows(a.ip())).collect();
     if allowed.is_empty() {
-        return Err(down(if found.is_empty() { "its name leads nowhere" } else { INSIDE }));
+        return Err(down(if found.is_empty() { "its name leads nowhere" } else { INSIDE_ADDRESS }));
     }
     look_up_again(&proxy.host, proxy.port);
     let stream = TcpStream::connect(&allowed[..]).await.map_err(down)?;
@@ -151,7 +137,7 @@ async fn tunnel(line: &mut impl Both, proxy: &Proxy, to: SocketAddr) -> Result<(
     line.flush().await.map_err(down)?;
     let mut answer = Vec::new();
     while !answer.ends_with(b"\r\n\r\n") && !answer.ends_with(b"\n\n") {
-        if answer.len() > LONGEST_ANSWER {
+        if answer.len() > LONGEST_PROXY_ANSWER {
             return Err(down("it is no HTTP proxy"));
         }
         answer.push(line.read_u8().await.map_err(down)?);

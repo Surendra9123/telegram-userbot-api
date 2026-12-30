@@ -38,7 +38,7 @@ class Solo(Userbot):
                 print("Problem:", line["description"])
         self.updates.put(None)
         for answer in list(self.answers.values()):
-            answer.set_result({"ok": False, "description": "the program has ended"})
+            answer.set_result({"ok": False, "description": "The program has ended."})
 
     def call(self, method, **params):
         while True:
@@ -50,7 +50,7 @@ class Solo(Userbot):
                     self.process.stdin.write(json.dumps(request).encode() + b"\n")
                     self.process.stdin.flush()
             except (OSError, ValueError):
-                raise ApiError("the program has ended") from None
+                raise ApiError("The program has ended.") from None
             answer = answer.result()
             if answer["ok"]:
                 return answer["result"]

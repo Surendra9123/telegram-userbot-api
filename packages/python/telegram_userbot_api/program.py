@@ -36,7 +36,7 @@ def program_path() -> str:
     name = "userbot_api.exe" if os.name == "nt" else "userbot_api"
     path = os.environ.get("USERBOT_API_PROGRAM") or HERE / "bin" / name
     if not os.path.isfile(path):
-        raise ApiError(f"the program is missing, there should be {path}. Install the package again with --force-reinstall: https://surendra9123.github.io/telegram-userbot-api/python/")
+        raise ApiError(f"The program is missing; it should be at {path}. Install the package again with --force-reinstall: https://surendra9123.github.io/telegram-userbot-api/python/")
     return str(path)
 
 

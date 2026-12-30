@@ -4,14 +4,14 @@
 // SPDX-License-Identifier: MIT
 
 use super::crypto;
+use crate::constants::methods::BIGGEST_WIDGET_DATA;
+use crate::constants::names::WIDGET_DATA;
+use crate::constants::telegram::CHANNEL_BASE;
 use crate::methods::bots::commands::text_in;
 use crate::methods::bots::inline::inline_id;
 use crate::schema::encode::from_base64;
 use serde_json::{json, Value};
 use std::io::Read;
-
-const BIGGEST: u64 = 1 << 20;
-const DATA: [&str; 2] = ["public_data", "chat_data"];
 
 fn order(info: &Value) -> Value {
     let mut out = json!({});
@@ -117,7 +117,7 @@ pub fn asked(update: &Value, from: Value) -> Value {
 pub fn shared(action: &Value) -> Option<(&'static str, Value)> {
     let peers = action["peers"].as_array()?;
     let id = |p: &Value| match p["_"].as_str().unwrap_or("") {
-        "requestedPeerChannel" => p["channel_id"].as_i64().map(|n| -crate::accounts::peers::CHANNEL_BASE - n),
+        "requestedPeerChannel" => p["channel_id"].as_i64().map(|n| -CHANNEL_BASE - n),
         "requestedPeerChat" => p["chat_id"].as_i64().map(|n| -n),
         _ => p["user_id"].as_i64(),
     };
@@ -150,7 +150,7 @@ pub fn invoice_in(media: &Value) -> Value {
 fn code(payload: &Value) -> String {
     let data = payload.as_str().and_then(from_base64).unwrap_or_default();
     let mut out = Vec::new();
-    match flate2::read::ZlibDecoder::new(&data[..]).take(BIGGEST).read_to_end(&mut out) {
+    match flate2::read::ZlibDecoder::new(&data[..]).take(BIGGEST_WIDGET_DATA).read_to_end(&mut out) {
         Ok(_) => String::from_utf8_lossy(&out).into_owned(),
         Err(_) => String::from_utf8_lossy(&data).into_owned(),
     }
@@ -166,7 +166,7 @@ pub fn widget(media: &Value) -> Value {
             out[name] = media[name].clone();
         }
     }
-    for name in DATA {
+    for name in WIDGET_DATA {
         if media[name].is_string() {
             out[name] = media[name].clone();
         }

@@ -16,6 +16,7 @@ examples/             programs in many languages that use the API
 packages/             the Python and the JavaScript package, with the layer for Pyrogram programs in
                       `python/telegram_userbot_api/compat`: `methods.txt` lists the methods with their parameters,
                       `types.txt` every type they answer with, `build.py` makes the code for both from them.
+                      Fixed values are in the file `constants` of each package.
                       `docs.py` makes the pages about the types. GitHub builds the packages for all systems
 .env.example          every setting with its usual value, for a new data/.env
 data/.env             settings, `start` creates it
@@ -25,6 +26,7 @@ data/userbot_api.log  log, older ones end in .1, .2 and so on
 source/setup          builds the program, `bash source/setup test` runs all tests
 source/src/main.rs    start and end of the program
 source/src/config.rs  the settings and their usual values
+source/src/constants  fixed values in one place: limits, waits, formats, names of Telegram, texts
 source/src/server     the ways to reach it: http, pipe, terminal (`login` and `call`), and the admin methods
 source/src/methods    every method, one folder per subject: messages, chats, account, bots, stickers, money,
                       and `table.rs`, the simple ones as one line each

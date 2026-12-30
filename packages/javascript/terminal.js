@@ -35,7 +35,7 @@ export class Terminal {
       const { value, done } = await this.#lines.next();
       if (hidden && process.stdin.isTTY) process.stdout.write("\n");
       this.#hidden = false;
-      if (done) throw new ApiError("the login needs answers: run the program once in a terminal");
+      if (done) throw new ApiError("The login needs answers. Run the program once in a terminal.");
       if (pattern.test(value.trim())) return value.trim();
     }
   }

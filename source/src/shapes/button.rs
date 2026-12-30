@@ -3,11 +3,9 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
-use crate::methods::messages::markup::PLACES;
+use crate::constants::names::{INLINE_PLACES, KEYBOARD_FLAGS};
 use crate::schema::encode::from_base64;
 use serde_json::{json, Value};
-
-const KEYBOARD: [(&str, &str); 5] = [("resize_keyboard", "resize"), ("one_time_keyboard", "single_use"), ("is_persistent", "persistent"), ("selective", "selective"), ("force_reply", "force_reply")];
 
 fn style(button: &Value, out: &mut Value) {
     let style = &button["style"];
@@ -41,7 +39,7 @@ pub fn action(about: &Value, out: &mut Value) {
         "inlineButtonTypeBuy" => out["pay"] = true.into(),
         "inlineButtonTypeSwitchInline" if about["peer_types"].is_array() => {
             let mut chosen = json!({ "query": about["query"] });
-            for (name, _) in PLACES.iter().filter(|p| about["peer_types"].as_array().is_some_and(|all| all.iter().any(|t| t["_"] == p.1))) {
+            for (name, _) in INLINE_PLACES.iter().filter(|p| about["peer_types"].as_array().is_some_and(|all| all.iter().any(|t| t["_"] == p.1))) {
                 chosen[*name] = true.into();
             }
             out["switch_inline_query_chosen_chat"] = chosen;
@@ -71,7 +69,7 @@ pub fn buttons(markup: &Value) -> Option<(&'static str, Value)> {
         Some(rows) => rows.iter().map(row).collect(),
         None => true.into(),
     };
-    for (name, there) in KEYBOARD.iter().filter(|(_, there)| markup[*there] == true) {
+    for (name, there) in KEYBOARD_FLAGS.iter().filter(|(_, there)| markup[*there] == true) {
         if name != &"one_time_keyboard" || list == "keyboard" {
             out[*name] = markup[*there].clone();
         }

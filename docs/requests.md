@@ -34,16 +34,16 @@ What `result` is depends on the method: [Types](types.md) explains every field. 
 
 | `error_code` | When |
 |---|---|
-| 400 | something in the request is wrong, `description` says what |
-| 401 | the token is wrong, or Telegram refuses the login: [log in](login.md) again |
-| 403 | the account may not do this in this chat, or the administrator of the server blocked it |
-| 404 | the method does not exist |
-| 409 | `getUpdates` while a webhook is set, or two programs collect updates at the same time |
-| 413 | the file is bigger than this server allows |
-| 429 | too many requests: wait as many seconds as `parameters.retry_after` says, then repeat |
-| 500 | Telegram or this server had a problem, `description` says which. With `"parameters":{"outcome_unknown":true}` the connection broke off and nobody can say whether the request was carried out: look before you repeat it |
-| 503, 504 | Telegram cannot be reached at the moment, or a bot did not answer in time |
-| 507 | the disk of the server is full |
+| 400 | Something in the request is wrong, `description` says what. |
+| 401 | The token is wrong, or Telegram refuses the login: [log in](login.md) again. |
+| 403 | The account may not do this in this chat, or the administrator of the server blocked it. |
+| 404 | The method does not exist. |
+| 409 | `getUpdates` while a webhook is set, or two programs collect updates at the same time. |
+| 413 | The file is bigger than this server allows. |
+| 429 | Too many requests: wait as many seconds as `parameters.retry_after` says, then repeat. |
+| 500 | Telegram or this server had a problem, `description` says which. With `"parameters":{"outcome_unknown":true}` the connection broke off and nobody can say whether the request was carried out: look before you repeat it. |
+| 503, 504 | Telegram cannot be reached at the moment, or a bot did not answer in time. |
+| 507 | The disk of the server is full. |
 
 ## Libraries made for bots
 

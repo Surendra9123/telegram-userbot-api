@@ -22,12 +22,9 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 from ..engine import kinds_in
 from ..program import place, program_path, quiet_start
 from . import errors
+from .constants import LOCK, LONGEST_REST, LONG_PATH, OWN_FOLDER, READY_LIMIT, SOCKET, START_LIMIT
 
 log = logging.getLogger(__name__)
-SOCKET, LOCK, OWN_FOLDER = "engine.sock", "engine.start", "telegram_userbot_api"
-START_LIMIT, LAST_WORDS, READY_LIMIT = 30, 10, 60
-LONGEST_REST = 10
-LONG_PATH = 100
 IS_SHARED = hasattr(socket, "AF_UNIX") and os.name != "nt"
 
 
@@ -83,7 +80,7 @@ def reach(folder: Path, keys: Dict[str, str]) -> socket.socket:
             while time.monotonic() < end:
                 found = dial(folder)
                 if found:
-                    log.debug("The engine %s was started with process id %s, its own log is %s", command[0], process.pid, folder / "userbot_api.log")
+                    log.debug("The engine %s was started with process id %s; see %s for its own log.", command[0], process.pid, folder / "userbot_api.log")
                     process.returncode = 0
                     return found
                 if process.poll() is not None:
@@ -91,7 +88,7 @@ def reach(folder: Path, keys: Dict[str, str]) -> socket.socket:
                 time.sleep(0.02)
             words.seek(0)
             said = words.read().decode(errors="replace").strip().splitlines()
-    raise ConnectionError(said[-1] if said else "the engine does not start")
+    raise ConnectionError(said[-1] if said else "The engine does not start.")
 
 
 class Wire(asyncio.Protocol):
@@ -162,7 +159,7 @@ class Engine:
             command = [program_path(), "pipe", str(self.folder)]
             _, made = await loop.subprocess_exec(lambda: Piped(self._line, self._lost), *command, env={**os.environ, **self.keys}, **quiet_start())  # type: ignore[assignment]
         self.wire = made
-        log.debug("Connected to the engine in %s", self.folder)
+        log.debug("Connected to the engine in %s.", self.folder)
         self.is_up.set()
 
     async def open(self) -> None:
@@ -173,7 +170,7 @@ class Engine:
         line = json.loads(raw)
         if "update" in line:
             if log.isEnabledFor(logging.DEBUG):
-                log.debug("Update %s for account %s: %s", line["update"].get("update_id"), line.get("account"), kinds_in(line["update"]))
+                log.debug("Update %s for account %s: %s.", line["update"].get("update_id"), line.get("account"), kinds_in(line["update"]))
             self.on_update(line["update"])
         elif line.get("id") is None:
             self.on_problem(line)
@@ -190,9 +187,9 @@ class Engine:
         waiting, self.answers = self.answers, {}
         for future in waiting.values():
             if not future.done():
-                future.set_result({"ok": False, "error_code": 503, "description": "Service Unavailable: the engine was restarted", "telegram_error": "503 ENGINE_RESTARTED"})
+                future.set_result({"ok": False, "error_code": 503, "description": "Service Unavailable: the engine was restarted.", "telegram_error": "503 ENGINE_RESTARTED"})
         if self.is_wanted and self.coming_back is None:
-            log.warning("The connection to the engine is gone, opening it again")
+            log.warning("The connection to the engine is gone. Opening it again.")
             self.coming_back = asyncio.get_running_loop().create_task(self._come_back())
 
     async def _come_back(self) -> None:
@@ -204,7 +201,7 @@ class Engine:
                     if self.wire is None:
                         await self._dial()
                     await self.on_return()
-                    log.info("The engine is there again")
+                    log.info("The engine is there again.")
                     return
                 except (OSError, errors.RPCError) as problem:
                     log.warning("The engine cannot be used yet: %s", problem)
@@ -220,7 +217,7 @@ class Engine:
                 await asyncio.wait_for(self.is_up.wait(), READY_LIMIT)
         wire = self.wire
         if wire is None:
-            raise errors.of({"error_code": 503, "description": "the engine cannot be reached", "telegram_error": "503 ENGINE_AWAY"}, method)
+            raise errors.of({"error_code": 503, "description": "The engine cannot be reached.", "telegram_error": "503 ENGINE_AWAY"}, method)
         number, began = next(self.numbers), time.monotonic()
         future = self.answers[number] = asyncio.get_running_loop().create_future()
         about: Dict[str, Any] = {"id": number, "method": method, "params": params}
@@ -240,7 +237,7 @@ class Engine:
             self.answers.pop(number, None)
         if log.isEnabledFor(logging.DEBUG):
             said = "done" if answer["ok"] else answer.get("telegram_error") or answer["description"]
-            log.debug("%s(%s) of account %s: %s after %.0f ms", method, ", ".join(params), account, said, (time.monotonic() - began) * 1000)
+            log.debug("%s(%s) of account %s took %.0f ms: %s", method, ", ".join(params), account, (time.monotonic() - began) * 1000, said)
         if answer["ok"]:
             return answer["result"]
         raise errors.of(answer, method)
@@ -252,7 +249,7 @@ class Engine:
 
     async def close(self) -> None:
         self.is_wanted = False
-        log.debug("The connection to the engine is closed")
+        log.debug("The connection to the engine is closed.")
         if self.coming_back is not None:
             self.coming_back.cancel()
         wire, self.wire = self.wire, None

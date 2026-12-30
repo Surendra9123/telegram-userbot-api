@@ -1,0 +1,578 @@
+// Telegram Userbot API, https://github.com/Surendra9123/telegram-userbot-api
+// Copyright (c) 2026 Surendra9123
+// Licensed under the MIT License, see the file LICENSE
+// SPDX-License-Identifier: MIT
+
+pub const PEER_MARKS: [(&str, &str); 20] = [
+    ("is_deleted", "deleted"),
+    ("is_verified", "verified"),
+    ("is_restricted", "restricted"),
+    ("is_scam", "scam"),
+    ("is_fake", "fake"),
+    ("is_contact", "contact"),
+    ("is_mutual_contact", "mutual_contact"),
+    ("is_close_friend", "close_friend"),
+    ("is_support", "support"),
+    ("is_stories_hidden", "stories_hidden"),
+    ("is_creator", "creator"),
+    ("is_call_active", "call_active"),
+    ("is_call_not_empty", "call_not_empty"),
+    ("has_protected_content", "noforwards"),
+    ("sign_messages", "signatures"),
+    ("show_message_sender_name", "signature_profiles"),
+    ("has_automatic_translation", "autotranslation"),
+    ("has_forum_tabs", "forum_tabs"),
+    ("has_forum_sidebar", "forum_sidebar"),
+    ("has_direct_messages_group", "broadcast_messages_allowed"),
+];
+pub const USER_FIELDS: [&str; 14] =
+    ["last_name", "username", "language_code", "is_premium", "is_deleted", "is_verified", "is_restricted", "is_scam", "is_fake", "is_contact", "is_mutual_contact", "is_close_friend", "is_support", "is_stories_hidden"];
+pub const CHAT_FIELDS: [&str; 19] = [
+    "is_forum",
+    "is_direct_messages",
+    "is_verified",
+    "is_restricted",
+    "is_scam",
+    "is_fake",
+    "is_support",
+    "is_stories_hidden",
+    "is_creator",
+    "is_admin",
+    "is_call_active",
+    "is_call_not_empty",
+    "has_protected_content",
+    "sign_messages",
+    "show_message_sender_name",
+    "has_automatic_translation",
+    "has_forum_tabs",
+    "has_forum_sidebar",
+    "has_direct_messages_group",
+];
+
+pub const MASK_POINTS: [&str; 4] = ["forehead", "eyes", "mouth", "chin"];
+pub const PROFILE_TABS: [&str; 8] = ["posts", "gifts", "media", "files", "music", "voice", "links", "gifs"];
+
+pub const ONLY_IN_GET_ME: [(&str, bool); 12] = [
+    ("can_join_groups", true),
+    ("can_read_all_group_messages", true),
+    ("supports_guest_queries", false),
+    ("supports_inline_queries", false),
+    ("needs_inline_query_location", false),
+    ("supports_join_request_queries", false),
+    ("can_connect_to_business", false),
+    ("can_manage_bots", false),
+    ("has_main_web_app", false),
+    ("has_topics_enabled", false),
+    ("has_topic_sidebar", false),
+    ("allows_users_to_create_topics", false),
+];
+pub const METHODS_FOR_BOTS: [&str; 46] = [
+    "answer", "approvesuggested", "close", "convertgift", "createinvoice", "declinesuggested", "deletebusiness", "deletemycommands", "editephemeral",
+    "editmessagereplymarkup", "edituserstar", "getbusiness", "getgame", "getmanaged", "getmycommands", "getmydefault", "getchatmenu",
+    "refund", "replacemanaged", "save", "sendgame", "sendinvoice", "setbusiness", "setchatmenu", "setmycommands", "setpassport",
+    "deleteephemeral", "editmessagewidget", "editsharedwidget", "readbusiness", "removebusiness", "removechatverification", "removeuserverification",
+    "sendchatjoinrequestwebapp", "sendmessagedraft", "sendrichmessagedraft", "sendsharedwidget", "sendwidget", "setgame", "setmanaged", "setmydefault",
+    "setbotprofilewidget", "setuseremojistatus", "transferbusiness", "verifychat", "verifyuser",
+];
+pub const WAITING_METHODS: [&str; 5] = ["getUpdates", "receiveUpdates", "downloadFile", "uploadFile", "runHandler"];
+pub const PARAMS_SHOWN: [&str; 12] = ["chat_id", "from_chat_id", "user_id", "message_id", "message_ids", "message_thread_id", "business_connection_id", "offset", "limit", "timeout", "handler", "drop_pending_updates"];
+
+pub const CHAT_KINDS_WANTED: [(&str, &str); 25] = [
+    ("is_contact", "contact"),
+    ("is_mutual_contact", "mutual_contact"),
+    ("is_close_friend", "close_friend"),
+    ("is_deleted", "deleted"),
+    ("is_verified", "verified"),
+    ("is_restricted", "restricted"),
+    ("is_scam", "scam"),
+    ("is_fake", "fake"),
+    ("is_support", "support"),
+    ("is_stories_hidden", "stories_hidden"),
+    ("is_stories_unavailable", "stories_unavailable"),
+    ("is_contact_require_premium", "contact_require_premium"),
+    ("added_to_attachment_menu", "attach_menu_enabled"),
+    ("can_be_added_to_attachment_menu", "bot_attach_menu"),
+    ("can_be_edited", "bot_can_edit"),
+    ("can_read_all_group_messages", "bot_chat_history"),
+    ("can_connect_to_business", "bot_business"),
+    ("can_manage_bots", "bot_can_manage_bots"),
+    ("needs_inline_query_location", "bot_inline_geo"),
+    ("has_main_web_app", "bot_has_main_app"),
+    ("has_topics_enabled", "bot_forum_view"),
+    ("has_topic_sidebar", "bot_forum_sidebar"),
+    ("allows_users_to_create_topics", "bot_forum_can_manage_topics"),
+    ("supports_guest_queries", "bot_guestchat"),
+    ("supports_join_request_queries", "bot_guard"),
+];
+pub const TOP_CATEGORIES: [(&str, &str, &str); 8] = [
+    ("users", "correspondents", "Correspondents"),
+    ("groups", "groups", "Groups"),
+    ("channels", "channels", "Channels"),
+    ("bots", "bots_pm", "BotsPM"),
+    ("inline_bots", "bots_inline", "BotsInline"),
+    ("web_apps", "bots_app", "BotsApp"),
+    ("calls", "phone_calls", "PhoneCalls"),
+    ("forwards", "forward_users", "ForwardUsers"),
+];
+
+pub const CHAT_ACTIONS: [(&str, &str); 14] = [
+    ("typing", "sendMessageTypingAction"),
+    ("cancel", "sendMessageCancelAction"),
+    ("record_video", "sendMessageRecordVideoAction"),
+    ("record_voice", "sendMessageRecordAudioAction"),
+    ("record_audio", "sendMessageRecordAudioAction"),
+    ("record_video_note", "sendMessageRecordRoundAction"),
+    ("choose_sticker", "sendMessageChooseStickerAction"),
+    ("find_location", "sendMessageGeoLocationAction"),
+    ("choose_contact", "sendMessageChooseContactAction"),
+    ("upload_photo", "sendMessageUploadPhotoAction"),
+    ("upload_video", "sendMessageUploadVideoAction"),
+    ("upload_document", "sendMessageUploadDocumentAction"),
+    ("upload_video_note", "sendMessageUploadRoundAction"),
+    ("upload_voice", "sendMessageUploadAudioAction"),
+];
+
+pub const BUTTON_STYLES: [(&str, &str); 3] = [("primary", "bg_primary"), ("danger", "bg_danger"), ("success", "bg_success")];
+pub const INLINE_PLACES: [(&str, &str); 6] = [
+    ("allow_user_chats", "inlineQueryPeerTypePM"),
+    ("allow_bot_chats", "inlineQueryPeerTypeBotPM"),
+    ("allow_group_chats", "inlineQueryPeerTypeChat"),
+    ("allow_channel_chats", "inlineQueryPeerTypeBroadcast"),
+    ("allow_bot_chats", "inlineQueryPeerTypeSameBotPM"),
+    ("allow_group_chats", "inlineQueryPeerTypeMegagroup"),
+];
+
+pub const RICH_BUTTON_STYLES: [(&str, &str); 4] = [("primary", "bg_primary"), ("danger", "bg_danger"), ("success", "bg_success"), ("link", "link")];
+
+pub const BUSINESS_RIGHTS: [(&str, &str); 14] = [
+    ("can_reply", "reply"),
+    ("can_read_messages", "read_messages"),
+    ("can_delete_sent_messages", "delete_sent_messages"),
+    ("can_delete_all_messages", "delete_received_messages"),
+    ("can_edit_name", "edit_name"),
+    ("can_edit_bio", "edit_bio"),
+    ("can_edit_profile_photo", "edit_profile_photo"),
+    ("can_edit_username", "edit_username"),
+    ("can_view_gifts_and_stars", "view_gifts"),
+    ("can_convert_gifts_to_stars", "sell_gifts"),
+    ("can_change_gift_settings", "change_gift_settings"),
+    ("can_transfer_and_upgrade_gifts", "transfer_and_upgrade_gifts"),
+    ("can_transfer_stars", "transfer_stars"),
+    ("can_manage_stories", "manage_stories"),
+];
+pub const CALLED_DIRECTLY: [&str; 10] = ["messages.uploadMedia", "upload.", "contacts.", "users.get", "channels.get", "updates.", "auth.", "help.", "account.getBotBusinessConnection", "messages.getChats"];
+
+pub const GIFTS_ACCEPTED: [(&str, &str); 5] = [
+    ("unlimited_gifts", "disallow_unlimited_stargifts"),
+    ("limited_gifts", "disallow_limited_stargifts"),
+    ("unique_gifts", "disallow_unique_stargifts"),
+    ("premium_subscription", "disallow_premium_gifts"),
+    ("gifts_from_channels", "disallow_stargifts_from_channels"),
+];
+pub const GIFT_RARITY: [&str; 4] = ["uncommon", "rare", "epic", "legendary"];
+
+pub const PLAIN_SERVICES: [(&str, &str); 4] = [
+    ("messageActionScreenshotTaken", "screenshot_taken"),
+    ("messageActionContactSignUp", "contact_registered"),
+    ("messageActionHistoryClear", "history_cleared"),
+    ("messageActionNoPaidMessagesTokenUsed", "paid_messages_waived"),
+];
+pub const PASSPORT_KINDS: [(&str, &str); 13] = [
+    ("PersonalDetails", "personal_details"),
+    ("Passport", "passport"),
+    ("DriverLicense", "driver_license"),
+    ("IdentityCard", "identity_card"),
+    ("InternalPassport", "internal_passport"),
+    ("Address", "address"),
+    ("UtilityBill", "utility_bill"),
+    ("BankStatement", "bank_statement"),
+    ("RentalAgreement", "rental_agreement"),
+    ("PassportRegistration", "passport_registration"),
+    ("TemporaryRegistration", "temporary_registration"),
+    ("Phone", "phone_number"),
+    ("Email", "email"),
+];
+
+pub const PASSPORT_INPUTS: [(&str, &str); 13] = [
+    ("personal_details", "PersonalDetails"),
+    ("passport", "Passport"),
+    ("driver_license", "DriverLicense"),
+    ("identity_card", "IdentityCard"),
+    ("internal_passport", "InternalPassport"),
+    ("address", "Address"),
+    ("utility_bill", "UtilityBill"),
+    ("bank_statement", "BankStatement"),
+    ("rental_agreement", "RentalAgreement"),
+    ("passport_registration", "PassportRegistration"),
+    ("temporary_registration", "TemporaryRegistration"),
+    ("phone_number", "Phone"),
+    ("email", "Email"),
+];
+pub const PASSPORT_PROBLEMS: [(&str, &str); 9] = [
+    ("data", "Data"),
+    ("front_side", "FrontSide"),
+    ("reverse_side", "ReverseSide"),
+    ("selfie", "Selfie"),
+    ("file", "File"),
+    ("files", "Files"),
+    ("translation_file", "TranslationFile"),
+    ("translation_files", "TranslationFiles"),
+    ("unspecified", ""),
+];
+
+pub const KEYBOARD_FLAGS: [(&str, &str); 5] = [("resize_keyboard", "resize"), ("one_time_keyboard", "single_use"), ("is_persistent", "persistent"), ("selective", "selective"), ("force_reply", "force_reply")];
+
+pub const LOG_EVENTS: [(&str, &str); 20] = [
+    ("join", "join"),
+    ("leave", "leave"),
+    ("invite", "invite"),
+    ("ban", "ban"),
+    ("unban", "unban"),
+    ("restrict", "kick"),
+    ("unrestrict", "unkick"),
+    ("promote", "promote"),
+    ("demote", "demote"),
+    ("info", "info"),
+    ("settings", "settings"),
+    ("pin", "pinned"),
+    ("edit", "edit"),
+    ("delete", "delete"),
+    ("video_chat", "group_call"),
+    ("invite_link", "invites"),
+    ("send", "send"),
+    ("topic", "forums"),
+    ("subscription", "sub_extend"),
+    ("tag", "edit_rank"),
+];
+
+pub const ADMIN_RIGHTS: [(&str, &str); 18] = [
+    ("is_anonymous", "anonymous"),
+    ("can_manage_chat", "other"),
+    ("can_delete_messages", "delete_messages"),
+    ("can_manage_video_chats", "manage_call"),
+    ("can_restrict_members", "ban_users"),
+    ("can_promote_members", "add_admins"),
+    ("can_change_info", "change_info"),
+    ("can_invite_users", "invite_users"),
+    ("can_post_stories", "post_stories"),
+    ("can_edit_stories", "edit_stories"),
+    ("can_delete_stories", "delete_stories"),
+    ("can_post_messages", "post_messages"),
+    ("can_edit_messages", "edit_messages"),
+    ("can_pin_messages", "pin_messages"),
+    ("can_manage_topics", "manage_topics"),
+    ("can_manage_direct_messages", "manage_direct_messages"),
+    ("can_manage_tags", "manage_ranks"),
+    ("can_send_welcome_messages", "manage_welcome_messages"),
+];
+pub const RIGHTS_IN_CHANNELS: [&str; 3] = ["can_post_messages", "can_edit_messages", "can_manage_direct_messages"];
+pub const RIGHTS_IN_GROUPS: [&str; 3] = ["can_pin_messages", "can_manage_topics", "can_manage_tags"];
+pub const RIGHTS_OF_A_BASIC_GROUP: [&str; 7] = ["can_manage_chat", "can_delete_messages", "can_manage_video_chats", "can_restrict_members", "can_change_info", "can_invite_users", "can_pin_messages"];
+pub const MEDIA_PERMISSIONS: [&str; 6] = ["can_send_audios", "can_send_documents", "can_send_photos", "can_send_videos", "can_send_video_notes", "can_send_voice_notes"];
+pub const PERMISSIONS: [(&str, &[&str]); 16] = [
+    ("can_send_messages", &["send_plain"]),
+    ("can_send_audios", &["send_audios"]),
+    ("can_send_documents", &["send_docs"]),
+    ("can_send_photos", &["send_photos"]),
+    ("can_send_videos", &["send_videos"]),
+    ("can_send_video_notes", &["send_roundvideos"]),
+    ("can_send_voice_notes", &["send_voices"]),
+    ("can_send_polls", &["send_polls"]),
+    ("can_send_other_messages", &["send_stickers", "send_gifs", "send_games", "send_inline"]),
+    ("can_add_web_page_previews", &["embed_links"]),
+    ("can_react_to_messages", &["send_reactions"]),
+    ("can_edit_tag", &["edit_rank"]),
+    ("can_change_info", &["change_info"]),
+    ("can_invite_users", &["invite_users"]),
+    ("can_pin_messages", &["pin_messages"]),
+    ("can_manage_topics", &["manage_topics"]),
+];
+
+pub const PRIVACY_SETTINGS: [(&str, &str); 14] = [
+    ("last_seen", "StatusTimestamp"),
+    ("profile_photo", "ProfilePhoto"),
+    ("bio", "About"),
+    ("birthday", "Birthday"),
+    ("phone_number", "PhoneNumber"),
+    ("find_by_phone_number", "AddedByPhone"),
+    ("forwards", "Forwards"),
+    ("invites", "ChatInvite"),
+    ("calls", "PhoneCall"),
+    ("peer_to_peer_calls", "PhoneP2P"),
+    ("voice_messages", "VoiceMessages"),
+    ("messages", "NoPaidMessages"),
+    ("gifts", "StarGiftsAutoSave"),
+    ("music", "SavedMusic"),
+];
+pub const PRIVACY_AUDIENCES: [(&str, &str); 4] = [("everybody", "AllowAll"), ("contacts", "AllowContacts"), ("close_friends", "AllowCloseFriends"), ("nobody", "DisallowAll")];
+pub const NEW_CHAT_PRIVACY: [(&str, &str, bool); 6] = [
+    ("archive_and_mute_new_chats", "archive_and_mute_new_noncontact_peers", true),
+    ("keep_unmuted_chats_archived", "keep_archived_unmuted", true),
+    ("keep_chats_from_folders_archived", "keep_archived_folders", true),
+    ("show_read_date", "hide_read_marks", false),
+    ("allow_new_chats_from_unknown_users", "new_noncontact_peers_require_premium", false),
+    ("show_gift_button", "display_gifts_button", true),
+];
+
+pub const USER_FLAGS: [(&str, &str); 14] = [
+    ("is_phone_calls_available", "phone_calls_available"),
+    ("is_phone_calls_private", "phone_calls_private"),
+    ("is_video_calls_available", "video_calls_available"),
+    ("can_pin_message", "can_pin_message"),
+    ("can_schedule_messages", "has_scheduled"),
+    ("is_translations_disabled", "translations_disabled"),
+    ("is_pinned_stories_available", "stories_pinned_available"),
+    ("is_blocked_my_stories_from", "blocked_my_stories_from"),
+    ("is_wallpaper_overridden", "wallpaper_overridden"),
+    ("is_contact_require_premium", "contact_require_premium"),
+    ("is_ads_enabled", "sponsored_enabled"),
+    ("can_view_revenue", "can_view_revenue"),
+    ("bot_can_manage_emoji_status", "bot_can_manage_emoji_status"),
+    ("uses_unofficial_app", "unofficial_security_risk"),
+];
+pub const USER_MORE: [(&str, &str); 6] = [
+    ("common_chat_count", "common_chats_count"),
+    ("folder_id", "folder_id"),
+    ("private_forward_name", "private_forward_name"),
+    ("gift_count", "stargifts_count"),
+    ("display_gifts_button", "display_gifts_button"),
+    ("pending_rating_date", "stars_my_pending_rating_date"),
+];
+pub const CHAT_FLAGS: [(&str, &str); 21] = [
+    ("can_view_participants", "can_view_participants"),
+    ("can_set_username", "can_set_username"),
+    ("can_set_location", "can_set_location"),
+    ("can_set_sticker_set", "can_set_stickers"),
+    ("can_schedule_messages", "has_scheduled"),
+    ("can_view_stats", "can_view_stats"),
+    ("can_view_revenue", "can_view_revenue"),
+    ("can_view_stars_revenue", "can_view_stars_revenue"),
+    ("can_delete_channel", "can_delete_channel"),
+    ("can_send_paid_media", "paid_media_allowed"),
+    ("can_send_gift", "stargifts_available"),
+    ("is_blocked", "blocked"),
+    ("is_translations_disabled", "translations_disabled"),
+    ("is_pinned_stories_available", "stories_pinned_available"),
+    ("is_ads_restricted", "restricted_sponsored"),
+    ("is_paid_reactions_available", "paid_reactions_available"),
+    ("is_paid_messages_available", "paid_messages_available"),
+    ("view_forum_as_messages", "view_forum_as_messages"),
+    ("has_aggressive_anti_spam_enabled", "antispam"),
+    ("has_hidden_members", "participants_hidden"),
+    ("has_welcome_messages", "has_welcome_messages"),
+];
+pub const CHAT_MORE: [(&str, &str); 18] = [
+    ("administrator_count", "admins_count"),
+    ("kicked_count", "kicked_count"),
+    ("banned_count", "banned_count"),
+    ("online_count", "online_count"),
+    ("read_inbox_max_id", "read_inbox_max_id"),
+    ("read_outbox_max_id", "read_outbox_max_id"),
+    ("unread_count", "unread_count"),
+    ("available_min_id", "available_min_id"),
+    ("folder_id", "folder_id"),
+    ("gift_count", "stargifts_count"),
+    ("boosts_applied", "boosts_applied"),
+    ("unrestrict_boost_count", "boosts_unrestrict"),
+    ("slow_mode_delay", "slowmode_seconds"),
+    ("slow_mode_next_send_date", "slowmode_next_send_date"),
+    ("stats_dc_id", "stats_dc"),
+    ("theme_name", "theme_emoticon"),
+    ("pending_join_request_count", "requests_pending"),
+    ("migrated_from_max_message_id", "migrated_from_max_id"),
+];
+
+pub const CHAT_OPTIONS: [(&str, &str); 6] = [
+    ("is_forum", "channels.toggleForum"),
+    ("join_by_request", "channels.toggleJoinRequest"),
+    ("join_to_send_messages", "channels.toggleJoinToSend"),
+    ("has_visible_history", "channels.togglePreHistoryHidden"),
+    ("has_hidden_members", "channels.toggleParticipantsHidden"),
+    ("has_aggressive_anti_spam_enabled", "channels.toggleAntiSpam"),
+];
+
+pub const FOLDER_FLAGS: [(&str, &str); 8] = [
+    ("include_contacts", "contacts"),
+    ("include_non_contacts", "non_contacts"),
+    ("include_groups", "groups"),
+    ("include_channels", "broadcasts"),
+    ("include_bots", "bots"),
+    ("exclude_muted", "exclude_muted"),
+    ("exclude_read", "exclude_read"),
+    ("exclude_archived", "exclude_archived"),
+];
+pub const FOLDER_LISTS: [(&str, &str, &str); 3] = [("pinned_chat_ids", "pinned_peers", "pinned_chats"), ("included_chat_ids", "include_peers", "included_chats"), ("excluded_chat_ids", "exclude_peers", "excluded_chats")];
+
+pub const SEARCH_FILTERS: [(&str, &str); 17] = [
+    ("photo", "Photos"),
+    ("video", "Video"),
+    ("photo_video", "PhotoVideo"),
+    ("document", "Document"),
+    ("url", "Url"),
+    ("animation", "Gif"),
+    ("voice", "Voice"),
+    ("audio", "Music"),
+    ("chat_photo", "ChatPhotos"),
+    ("voice_or_video_note", "RoundVoice"),
+    ("video_note", "RoundVideo"),
+    ("mention", "MyMentions"),
+    ("location", "Geo"),
+    ("contact", "Contacts"),
+    ("pinned", "Pinned"),
+    ("poll", "Poll"),
+    ("", "Empty"),
+];
+
+pub const SCHEDULED_UPDATE: &str = "updateNewScheduledMessage";
+pub const BUSINESS_UPDATE: &str = "updateBotNewBusinessMessage";
+pub const EPHEMERAL_PARAMS: &str = "ephemeral_message_parameters";
+
+pub const INLINE_CHAT_TYPES: [(&str, &str); 7] = [
+    ("Url", "url"),
+    ("UrlAuth", "login_url"),
+    ("WebView", "web_app"),
+    ("SwitchInline", "switch_inline_query"),
+    ("UserProfile", "url"),
+    ("Copy", "copy_text"),
+    ("Buy", "pay"),
+];
+
+pub const WIDGET_DATA: [&str; 2] = ["public_data", "chat_data"];
+
+pub const LONG_NUMBERS: [&str; 12] = ["id", "session_id", "event_id", "msg_id", "amount", "balance", "fee", "value", "staked", "available", "pending_ton", "min_amount"];
+pub const PLACE_FIELDS: [(&str, &str); 6] =
+    [("x_percentage", "x"), ("y_percentage", "y"), ("width_percentage", "w"), ("height_percentage", "h"), ("rotation_angle", "rotation"), ("corner_radius_percentage", "radius")];
+
+pub const UPDATE_KINDS: [(&str, &str); 78] = [
+    ("updateDeleteMessages", "deleted_messages"),
+    ("updateDeleteChannelMessages", "deleted_messages"),
+    ("updateMessageReactions", "message_reaction_count"),
+    ("updateMessageReactions", "message_reaction"),
+    ("updateMessagePoll", "poll"),
+    ("updateMessagePollVote", "poll_answer"),
+    ("updateUserStatus", "user_status"),
+    ("updateUserTyping", "chat_action"),
+    ("updateChatUserTyping", "chat_action"),
+    ("updateChannelUserTyping", "chat_action"),
+    ("updateReadHistoryInbox", "messages_read"),
+    ("updateReadHistoryOutbox", "messages_read"),
+    ("updateReadChannelInbox", "messages_read"),
+    ("updateReadChannelOutbox", "messages_read"),
+    ("updateReadChannelDiscussionInbox", "messages_read"),
+    ("updateReadChannelDiscussionOutbox", "messages_read"),
+    ("updatePendingJoinRequests", "chat_join_request"),
+    ("updateChannel", "chat_updated"),
+    ("updateChat", "chat_updated"),
+    ("updateStory", "story"),
+    ("updateUserName", "user_updated"),
+    ("updateUserPhone", "user_updated"),
+    ("updateUserEmojiStatus", "user_updated"),
+    ("updateUser", "user_updated"),
+    ("updatePinnedMessages", "pinned_messages"),
+    ("updatePinnedChannelMessages", "pinned_messages"),
+    ("updateDraftMessage", "draft_message"),
+    ("updatePhoneCall", "call"),
+    ("updateGroupCall", "video_chat"),
+    ("updateChannelMessageViews", "message_views"),
+    ("updateChannelMessageForwards", "message_views"),
+    ("updateNewAuthorization", "new_login"),
+    ("updatePeerBlocked", "user_blocked"),
+    ("updateBotCallbackQuery", "callback_query"),
+    ("updateInlineBotCallbackQuery", "callback_query"),
+    ("updateBotInlineQuery", "inline_query"),
+    ("updateBotInlineSend", "chosen_inline_result"),
+    ("updateBotPrecheckoutQuery", "pre_checkout_query"),
+    ("updateBotShippingQuery", "shipping_query"),
+    ("updateBotPurchasedPaidMedia", "purchased_paid_media"),
+    ("updateChatParticipant", "my_chat_member"),
+    ("updateChatParticipant", "chat_member"),
+    ("updateChannelParticipant", "my_chat_member"),
+    ("updateChannelParticipant", "chat_member"),
+    ("updateBotStopped", "my_chat_member"),
+    ("updateBotChatInviteRequester", "chat_join_request"),
+    ("updateBotMessageReaction", "message_reaction"),
+    ("updateBotMessageReactions", "message_reaction_count"),
+    ("updateBotWidgetQuery", "widget_query"),
+    ("updateInlineBotWidgetQuery", "widget_query"),
+    ("updateBotWidgetCopyQuery", "shared_widget_query"),
+    ("updateUserTyping", "stopped_message_generation"),
+    ("updateBotProfileWidgetQuery", "widget_query"),
+    ("updateBotBusinessConnect", "business_connection"),
+    ("updateBotNewBusinessMessage", "business_message"),
+    ("updateBotEditBusinessMessage", "edited_business_message"),
+    ("updateBotDeleteBusinessMessage", "deleted_business_messages"),
+    ("updateBusinessBotCallbackQuery", "callback_query"),
+    ("updateEphemeralBotCallbackQuery", "callback_query"),
+    ("updateNewEphemeralMessage", "message"),
+    ("updateEditEphemeralMessage", "edited_message"),
+    ("updateDeleteEphemeralMessages", "deleted_messages"),
+    ("updateBotGuestChatQuery", "guest_message"),
+    ("updateManagedBot", "managed_bot"),
+    ("updateBotStarsSubscription", "subscription"),
+    ("updateBotChatBoost", "chat_boost"),
+    ("updateBotChatBoost", "removed_chat_boost"),
+    ("updateStarsBalance", "star_balance"),
+    ("updateStarGiftAuctionState", "gift_auction"),
+    ("updateStarGiftAuctionUserState", "gift_auction"),
+    ("updateStarGiftCraftFail", "gift_craft_failed"),
+    ("updateNewScheduledMessage", "scheduled_message"),
+    ("updateDeleteScheduledMessages", "deleted_scheduled_messages"),
+    ("updateWalletState", "wallet"),
+    ("updateSentWalletTransaction", "wallet"),
+    ("updateWalletGaslessInfo", "wallet"),
+    ("updateWalletTonConnectSession", "wallet"),
+    ("updateWalletTonConnectPendingDisconnect", "wallet"),
+];
+pub const CALL_END_REASONS: [(&str, &str); 4] = [("Missed", "missed"), ("Disconnect", "disconnected"), ("Hangup", "hung_up"), ("Busy", "busy")];
+
+pub const REPEATABLE_METHODS: [&str; 47] = [
+    "account.updateProfile",
+    "account.updateNotifySettings",
+    "account.updateStatus",
+    "channels.deleteHistory",
+    "channels.deleteMessages",
+    "channels.editAdmin",
+    "channels.editBanned",
+    "channels.editTitle",
+    "channels.joinChannel",
+    "channels.leaveChannel",
+    "channels.readHistory",
+    "channels.readMessageContents",
+    "channels.toggleSlowMode",
+    "channels.updateUsername",
+    "contacts.block",
+    "contacts.unblock",
+    "folders.editPeerFolders",
+    "messages.deleteHistory",
+    "messages.deleteMessages",
+    "messages.deleteScheduledMessages",
+    "messages.editChatAbout",
+    "messages.editChatAdmin",
+    "messages.editChatDefaultBannedRights",
+    "messages.editChatTitle",
+    "messages.editExportedChatInvite",
+    "messages.editForumTopic",
+    "messages.editMessage",
+    "messages.hideChatJoinRequest",
+    "messages.markDialogUnread",
+    "messages.readHistory",
+    "messages.readMentions",
+    "messages.readReactions",
+    "messages.saveDefaultSendAs",
+    "messages.saveDraft",
+    "messages.sendMultiMedia",
+    "messages.sendReaction",
+    "messages.sendVote",
+    "messages.setHistoryTTL",
+    "messages.setTyping",
+    "messages.toggleDialogPin",
+    "messages.toggleNoForwards",
+    "messages.translateText",
+    "messages.unpinAllMessages",
+    "messages.updatePinnedMessage",
+    "messages.uploadMedia",
+    "upload.saveBigFilePart",
+    "upload.saveFilePart",
+];
+pub const METHODS_ONLY_ONCE: [&str; 1] = ["messages.getBotCallbackAnswer"];
+pub const READING_METHODS: [&str; 4] = ["get", "search", "resolve", "check"];

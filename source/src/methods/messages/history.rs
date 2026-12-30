@@ -5,33 +5,13 @@
 
 use crate::accounts::peers::{channel_id, chat_id_of};
 use crate::accounts::{Account, ApiError};
+use crate::constants::methods::PAGE;
+use crate::constants::names::SEARCH_FILTERS;
 use crate::methods::chats::list::offset;
 use crate::methods::errors::{self, plainly};
 use crate::methods::params::{person, target, Params};
 use serde_json::{json, Value};
 use std::rc::Rc;
-
-const FILTERS: [(&str, &str); 17] = [
-    ("photo", "Photos"),
-    ("video", "Video"),
-    ("photo_video", "PhotoVideo"),
-    ("document", "Document"),
-    ("url", "Url"),
-    ("animation", "Gif"),
-    ("voice", "Voice"),
-    ("audio", "Music"),
-    ("chat_photo", "ChatPhotos"),
-    ("voice_or_video_note", "RoundVoice"),
-    ("video_note", "RoundVideo"),
-    ("mention", "MyMentions"),
-    ("location", "Geo"),
-    ("contact", "Contacts"),
-    ("pinned", "Pinned"),
-    ("poll", "Poll"),
-    ("", "Empty"),
-];
-
-const MOST: i64 = 100;
 
 pub async fn fetch(me: &Rc<Account>, chat: i64, ids: &[i64]) -> Result<Vec<Value>, ApiError> {
     if ids.is_empty() {
@@ -61,7 +41,7 @@ fn found(me: &Account, answer: &Value) -> Value {
 }
 
 pub async fn history(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
-    let mut ask = json!({ "peer": target(me, params, "chat_id").await?, "limit": params.limit(MOST) });
+    let mut ask = json!({ "peer": target(me, params, "chat_id").await?, "limit": params.limit(PAGE) });
     for name in ["offset_id", "offset_date", "add_offset", "min_id", "max_id"] {
         ask[name] = params.int(name).unwrap_or(0).into();
     }
@@ -80,20 +60,20 @@ pub async fn messages(me: &Rc<Account>, params: &Params) -> Result<Value, ApiErr
     let chat = target(me, params, "chat_id").await?;
     let replied = if params.get("replied_by").is_some() { params.ids("replied_by")? } else { Vec::new() };
     if !replied.is_empty() || params.flag("pinned") {
-        let ids = if replied.is_empty() { vec![json!({ "_": "inputMessagePinned" })] } else { replied.iter().take(MOST as usize).map(|id| json!({ "_": "inputMessageReplyTo", "id": id })).collect() };
+        let ids = if replied.is_empty() { vec![json!({ "_": "inputMessagePinned" })] } else { replied.iter().take(PAGE as usize).map(|id| json!({ "_": "inputMessageReplyTo", "id": id })).collect() };
         return Ok(ask(me, chat, ids).await?.iter().filter_map(|m| me.message(m)).collect());
     }
     let ids = if params.get("message_ids").is_some() { params.ids("message_ids")? } else { vec![params.message_id()?] };
-    if ids.is_empty() || ids.len() > MOST as usize {
-        return Err(ApiError::bad(format!("1 to {MOST} message identifiers are needed")));
+    if ids.is_empty() || ids.len() > PAGE as usize {
+        return Err(ApiError::bad(format!("1 to {PAGE} message identifiers are needed.")));
     }
     Ok(fetch(me, chat, &ids).await?.iter().filter_map(|m| me.message(m)).collect())
 }
 
 pub async fn search(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let wanted = params.text("filter").unwrap_or_default();
-    let filter = FILTERS.iter().find(|f| f.0 == wanted).ok_or_else(|| ApiError::bad(format!("filter must be one of: {}", FILTERS[..16].iter().map(|f| f.0).collect::<Vec<_>>().join(", "))))?.1;
-    let mut ask = json!({ "q": params.whole_text("query").unwrap_or_default(), "filter": { "_": format!("inputMessagesFilter{filter}") }, "limit": params.limit(MOST) });
+    let filter = SEARCH_FILTERS.iter().find(|f| f.0 == wanted).ok_or_else(|| ApiError::bad(format!("filter must be one of: {}.", SEARCH_FILTERS[..16].iter().map(|f| f.0).collect::<Vec<_>>().join(", "))))?.1;
+    let mut ask = json!({ "q": params.whole_text("query").unwrap_or_default(), "filter": { "_": format!("inputMessagesFilter{filter}") }, "limit": params.limit(PAGE) });
     for name in ["min_date", "max_date"] {
         ask[name] = params.int(name).unwrap_or(0).into();
     }
@@ -120,11 +100,11 @@ pub async fn search(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError
 }
 
 pub async fn posts(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
-    let mut ask = json!({ "limit": params.limit(MOST) });
+    let mut ask = json!({ "limit": params.limit(PAGE) });
     match (params.text("hashtag"), params.whole_text("query")) {
         (Some(tag), _) => ask["hashtag"] = tag.trim_start_matches('#').into(),
         (None, Some(query)) => ask["query"] = query.into(),
-        _ => return Err(ApiError::bad("query or hashtag is needed")),
+        _ => return Err(ApiError::bad("query or hashtag is needed.")),
     }
     if let Some(stars) = params.int("star_count").filter(|n| *n > 0) {
         ask["allow_paid_stars"] = stars.into();

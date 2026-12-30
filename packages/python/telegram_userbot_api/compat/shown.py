@@ -8,26 +8,12 @@ import base64
 from typing import Any, Dict, List as Listing, Optional
 
 from . import enums, types
+from .constants import ASKED_RIGHTS, BIG_BLOCKS, CHANNEL_BASE, JOINED_HOW, NOT_SERVICES, OWNED_GIFT, REGULAR_GIFT, SERVICES, UNIQUE_GIFT
 from .objects import List, Object, Str, dated
-
-SERVICES = {
-    "custom_action": "CUSTOM_ACTION", "message_auto_delete_timer_changed": "SET_MESSAGE_AUTO_DELETE_TIME", "boost_added": "CHAT_BOOST", "gifted_ton": "GIFTED_GRAMS", "gift_code": "PREMIUM_GIFT_CODE",
-    "unique_gift": "GIFT", "gift_upgrade_sent": "GIFT", "game_score": "GAME_HIGH_SCORE", "suggested_profile_photo": "SUGGEST_PROFILE_PHOTO", "suggested_birthday": "SUGGEST_BIRTHDAY",
-    "chat_background_set": "CHAT_SET_BACKGROUND", "chat_theme_set": "CHAT_SET_THEME", "gift_purchase_offer": "UPGRADED_GIFT_PURCHASE_OFFER", "gift_purchase_offer_rejected": "UPGRADED_GIFT_PURCHASE_OFFER_REJECTED",
-    "protected_content_changed": "CHAT_HAS_PROTECTED_CONTENT_TOGGLED", "protected_content_requested": "CHAT_HAS_PROTECTED_CONTENT_DISABLE_REQUESTED", "paid_message_price_changed": "PAID_MESSAGES_PRICE_CHANGED",
-    "video_chat_participants_invited": "VIDEO_CHAT_MEMBERS_INVITED",
-}
-CHANNELS = -1000000000000
-NOT_SERVICES = {"service_type", "message_id", "from", "chat", "date", "outgoing", "sender_chat", "reply_to_message", "message_thread_id", "is_topic_message"}
-JOINED = {"ChatAddUser": "BY_ADD", "ChatJoinedByLink": "BY_LINK", "ChatJoinedByRequest": "BY_REQUEST"}
-BIG = {"heading": "SectionHeading", "pre": "Preformatted", "blockquote": "BlockQuotation", "expandable_blockquote": "ExpandableBlockQuotation", "pullquote": "PullQuotation"}
-UNIQUE = {"gift_id": "regular_gift_id", "base_name": "title", "number": "unique_gift_number", "issued_count": "total_upgraded_count", "total_count": "max_upgraded_count"}
-REGULAR = {"resale_count": "available_resale_count", "min_resale_star_count": "minimum_resell_star_count"}
-OWNED = {"owned_gift_id": "received_gift_id", "send_date": "date", "is_name_hidden": "is_private"}
 
 
 def big(name: str) -> str:
-    return BIG.get(name) or "".join(part.capitalize() for part in name.split("_"))
+    return BIG_BLOCKS.get(name) or "".join(part.capitalize() for part in name.split("_"))
 
 
 def one(name: str, raw: Optional[Dict[str, Any]], owner: Object) -> Any:
@@ -178,7 +164,7 @@ def thumbs(owner: Object, _: Any) -> Any:
 
 
 def join_type(owner: Object, _: Any) -> Any:
-    name = JOINED.get(owner._raw.get("service_type", ""))
+    name = JOINED_HOW.get(owner._raw.get("service_type", ""))
     return enums.ChatJoinType[name] if name else None
 
 
@@ -220,7 +206,7 @@ def flat(about: Dict[str, Any]) -> Dict[str, Any]:
     for part in (inner, about):
         for name, value in part.items():
             if name not in ("gift", "type", "text", "entities"):
-                out[OWNED.get(name) or (UNIQUE if is_unique else REGULAR).get(name) or name] = value
+                out[OWNED_GIFT.get(name) or (UNIQUE_GIFT if is_unique else REGULAR_GIFT).get(name) or name] = value
     if about.get("text"):
         out["text"] = {"text": about["text"], "entities": about.get("entities") or []}
     for name in ("sender", "receiver", "owner"):
@@ -423,7 +409,7 @@ def no(value: Any, known: Any) -> Any:
 
 
 def in_channels(owner: Object, value: Any) -> Any:
-    return no(value, (owner._raw.get("id") or 0) < CHANNELS)
+    return no(value, (owner._raw.get("id") or 0) < CHANNEL_BASE)
 
 
 def in_groups(owner: Object, value: Any) -> Any:
@@ -443,7 +429,7 @@ def whole(owner: Object, value: Any) -> Any:
 
 
 def whole_chat(owner: Object, value: Any) -> Any:
-    return no(value, owner._raw.get("_whole") and owner._raw["id"] < CHANNELS)
+    return no(value, owner._raw.get("_whole") and owner._raw["id"] < CHANNEL_BASE)
 
 
 def whole_user(owner: Object, value: Any) -> Any:
@@ -568,16 +554,9 @@ def date_in(owner: Object, value: Any) -> Any:
     return dated(value)
 
 
-ASKED = {
-    "is_test": "is_test", "is_name_requested": "needs_name", "is_phone_requested": "needs_phone_number", "is_email_requested": "needs_email", "is_shipping_address_requested": "needs_shipping_address", "is_flexible": "is_flexible",
-    "is_phone_to_provider": "sends_phone_number_to_provider", "is_email_to_provider": "sends_email_to_provider", "is_recurring": "is_recurring", "max_tip_amount": "max_tip_amount", "suggested_tip_amounts": "suggested_tip_amounts",
-    "terms_url": "terms_url", "currency": "currency", "prices": "prices", "total_amount": "total_amount",
-}
-
-
 def form_invoice(owner: Object, _: Any) -> Any:
     raw = owner._raw
-    return one("Invoice", {name: raw[there] for name, there in ASKED.items() if there in raw}, owner)
+    return one("Invoice", {name: raw[there] for name, there in ASKED_RIGHTS.items() if there in raw}, owner)
 
 
 def who(owner: Object, _: Any) -> Any:

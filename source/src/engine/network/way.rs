@@ -4,19 +4,13 @@
 // SPDX-License-Identifier: MIT
 
 use super::Network;
+use crate::constants::network::{CHANGE_AFTER, CHANGE_EARLY, LONGEST_DOUBLING, WAYS_KEPT, WAY_LOOK_AGAIN, WAY_REST};
 use crate::engine::{pause, Failure};
 use crate::utils;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use tokio::sync::Notify;
-
-const CHANGE_AFTER: f64 = 40.0;
-const CHANGE_EARLY: f64 = 10.0;
-const REST: f64 = 1.0;
-const LOOK_AGAIN: f64 = 0.02;
-const LONGER: u32 = 5;
-const MOST: usize = 500;
 
 thread_local! {
     static WAYS: RefCell<HashMap<[u8; 8], Rc<Way>>> = RefCell::new(HashMap::new());
@@ -56,7 +50,7 @@ fn add(cell: &Cell<usize>, up: bool) {
 
 pub fn of(key: [u8; 8], net: &Rc<Network>) -> Rc<Way> {
     let way = WAYS.with_borrow_mut(|ways| {
-        if ways.len() > MOST {
+        if ways.len() > WAYS_KEPT {
             ways.retain(|_, w| Rc::strong_count(w) > 1);
         }
         let new = || Way {
@@ -108,8 +102,8 @@ impl Way {
     }
 
     pub async fn rest(&self) {
-        while self.older.get() > 0 || self.fresh.get() && utils::now() < self.left_at.get() + REST {
-            pause(LOOK_AGAIN).await;
+        while self.older.get() > 0 || self.fresh.get() && utils::now() < self.left_at.get() + WAY_REST {
+            pause(WAY_LOOK_AGAIN).await;
         }
     }
 
@@ -129,7 +123,7 @@ impl Way {
     fn stuck(&self) -> bool {
         let early = !self.worked.get() && !self.net.borrow().is_direct();
         let after = if early { CHANGE_EARLY } else { CHANGE_AFTER };
-        self.working.get() == 0 && utils::now() - self.good_at.get() > after * 2f64.powi(self.moves.get().min(LONGER) as i32)
+        self.working.get() == 0 && utils::now() - self.good_at.get() > after * 2f64.powi(self.moves.get().min(LONGEST_DOUBLING) as i32)
     }
 
     pub fn look_elsewhere(self: &Rc<Self>, dc: i32) {
@@ -142,7 +136,7 @@ impl Way {
             let found = net.quickest(dc, 0..net.roads.len(), Some(road)).await;
             me.looking.set(false);
             if let Some(other) = found.filter(|_| me.stuck() && me.turn.get() == turn) {
-                crate::warning!("[Telegram] no answer over {}, trying {}", net.name(road), net.name(other));
+                crate::warning!("[Telegram] There is no answer over {}. Trying {}.", net.name(road), net.name(other));
                 me.moves.set(me.moves.get() + 1);
                 net.first.set(other);
                 me.take(other);

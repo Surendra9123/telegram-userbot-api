@@ -11,6 +11,8 @@ use super::messages::send::formatted;
 use super::params::{chats_in, person, target, Params};
 use crate::accounts::peers::{chat_id_of, Peers};
 use crate::accounts::{Account, ApiError};
+use crate::constants::methods::FILES_IN_A_REQUEST;
+use crate::constants::names::{MASK_POINTS, PROFILE_TABS};
 use crate::files::id::{FileId, Place};
 use crate::files::{is_old, reference};
 use crate::schema::decode::base64_of;
@@ -20,10 +22,6 @@ use crate::text::{self, from_telegram};
 use crate::utils;
 use serde_json::{json, Value};
 use std::rc::Rc;
-
-const POINTS: [&str; 4] = ["forehead", "eyes", "mouth", "chin"];
-const MOST_FILES: usize = 100;
-const TABS: [&str; 8] = ["posts", "gifts", "media", "files", "music", "voice", "links", "gifs"];
 
 pub type Shape = fn(&Rc<Account>, &Value) -> Value;
 pub struct Row(pub &'static str, pub &'static str, pub &'static str, pub Shape);
@@ -78,7 +76,7 @@ pub fn text_of(me: &Account, params: &Params, name: &str, mode: &str, entities: 
 }
 
 pub fn mask(given: &Value) -> Result<Value, ApiError> {
-    let point = POINTS.iter().position(|p| given["point"] == *p).ok_or_else(|| ApiError::bad(format!("point of the mask position must be one of: {}", POINTS.join(", "))))?;
+    let point = MASK_POINTS.iter().position(|p| given["point"] == *p).ok_or_else(|| ApiError::bad(format!("point of the mask position must be one of: {}.", MASK_POINTS.join(", "))))?;
     Ok(json!({ "_": "maskCoords", "n": point, "x": given["x_shift"].as_f64().unwrap_or(0.0), "y": given["y_shift"].as_f64().unwrap_or(0.0), "zoom": given["scale"].as_f64().unwrap_or(1.0) }))
 }
 
@@ -88,7 +86,7 @@ pub fn last_part(link: &str) -> &str {
 }
 
 async fn read(me: &Rc<Account>, params: &Params, name: &str, kind: &str, known: &mut Vec<FileId>) -> Result<Value, ApiError> {
-    let wrong = |what: &str| ApiError::bad(format!("{name} must be {what}"));
+    let wrong = |what: &str| ApiError::bad(format!("{name} must be {what}."));
     let number = || params.int(name).ok_or_else(|| wrong("a number"));
     let object = || params.whole(name)?.filter(Value::is_object).ok_or_else(|| wrong("an object"));
     let texts = || match params.get(name) {
@@ -130,7 +128,7 @@ async fn read(me: &Rc<Account>, params: &Params, name: &str, kind: &str, known: 
         "slug" => last_part(&params.needed(name)?).into(),
         "set" => json!({ "_": "inputStickerSetShortName", "short_name": last_part(&params.needed(name)?) }),
         "file" => file(&params.needed(name)?)?,
-        "files" => texts()?.iter().take(MOST_FILES).map(|id| file(id)).collect::<Result<Vec<_>, _>>()?.into(),
+        "files" => texts()?.iter().take(FILES_IN_A_REQUEST).map(|id| file(id)).collect::<Result<Vec<_>, _>>()?.into(),
         "words" => {
             let entities = if name == "text" && params.get("text_entities").is_none() { "entities".to_string() } else { format!("{name}_entities") };
             text_of(me, params, name, if params.get("text_parse_mode").is_some() { "text_parse_mode" } else { "parse_mode" }, &entities)?
@@ -167,7 +165,7 @@ async fn read(me: &Rc<Account>, params: &Params, name: &str, kind: &str, known: 
         "bytes" => base64_of(params.whole_text(name).unwrap_or_default().as_bytes()).into(),
         "tab" => {
             let given = params.needed(name)?;
-            let tab = TABS.iter().find(|t| **t == given).ok_or_else(|| wrong(&format!("one of: {}", TABS.join(", "))))?;
+            let tab = PROFILE_TABS.iter().find(|t| **t == given).ok_or_else(|| wrong(&format!("one of: {}", PROFILE_TABS.join(", "))))?;
             json!({ "_": format!("profileTab{}{}", tab[..1].to_uppercase(), &tab[1..]) })
         }
         "privacy" => match params.needed(name)?.as_str() {

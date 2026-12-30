@@ -39,7 +39,7 @@ pub async fn score(me: &Rc<Account>, params: &Params, change: bool) -> Result<Va
         return Ok(scores(me, &me.call("messages.getGameHighScores", &ask).await.map_err(|e| plainly(e, ""))?));
     }
     let answer = me.call("messages.setGameScore", &ask).await.map_err(|e| match e.text.ends_with("SCORE_NOT_MODIFIED") || e.text.ends_with("BOT_SCORE_NOT_MODIFIED") {
-        true => ApiError::bad("the score is not better than before, use force to set it anyway").like(&e),
+        true => ApiError::bad("the score is not better than before; use force to set it anyway.").like(&e),
         false => plainly(e, ""),
     })?;
     edit::edited(me, chat, id, &answer).await

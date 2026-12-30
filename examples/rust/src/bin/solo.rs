@@ -34,7 +34,7 @@ impl Solo {
     fn read(&mut self) -> Result<Value> {
         let mut line = String::new();
         match self.output.read_line(&mut line)? {
-            0 => Err("the program has ended".into()),
+            0 => Err("The program has ended.".into()),
             _ => Ok(serde_json::from_str(&line)?),
         }
     }

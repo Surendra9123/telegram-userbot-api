@@ -6,13 +6,12 @@
 use super::media::{self, sent};
 use super::send::{chat, formatted};
 use crate::accounts::{Account, ApiError};
+use crate::constants::telegram::FOREVER;
 use crate::methods::params::Params;
 use crate::schema::encode::{number, truth};
 use crate::text;
 use serde_json::{json, Value};
 use std::rc::Rc;
-
-const FOREVER: i64 = 0x7fff_ffff;
 
 pub fn point(params: &Params) -> Result<Value, ApiError> {
     let real = |name: &str| params.real(name).ok_or_else(|| ApiError::bad(format!("{name} is empty")));
@@ -73,7 +72,7 @@ fn whole(params: &Params, names: &[&str]) -> Result<Value, ApiError> {
 
 fn poll(me: &Account, params: &Params) -> Result<Value, ApiError> {
     let given = whole(params, &["options", "question_entities", "explanation_entities", "correct_option_ids", "country_codes"])?;
-    let options = given["options"].as_array().filter(|o| !o.is_empty()).ok_or_else(|| ApiError::bad("options must be a list of answers"))?;
+    let options = given["options"].as_array().filter(|o| !o.is_empty()).ok_or_else(|| ApiError::bad("options must be a list of answers."))?;
     let answer = |option: &Value| {
         let option = if option.is_object() { option.clone() } else { json!({ "text": option }) };
         words(me, &option, "text", "text_parse_mode", "text_entities", "poll options").map(|text| json!({ "_": "inputPollAnswer", "text": text }))
@@ -118,7 +117,7 @@ fn poll(me: &Account, params: &Params) -> Result<Value, ApiError> {
 }
 
 pub fn tasks(me: &Account, given: &Value) -> Result<Vec<Value>, ApiError> {
-    let given = given.as_array().filter(|t| !t.is_empty()).ok_or_else(|| ApiError::bad("the checklist has no tasks"))?;
+    let given = given.as_array().filter(|t| !t.is_empty()).ok_or_else(|| ApiError::bad("the checklist has no tasks."))?;
     let task = |(i, task): (usize, &Value)| {
         let task = if task.is_object() { task.clone() } else { json!({ "text": task }) };
         let title = words(me, &task, "text", "parse_mode", "text_entities", "text of a task")?;
@@ -128,7 +127,7 @@ pub fn tasks(me: &Account, given: &Value) -> Result<Vec<Value>, ApiError> {
 }
 
 pub fn todo(me: &Account, params: &Params) -> Result<Value, ApiError> {
-    let given = params.whole("checklist")?.filter(Value::is_object).ok_or_else(|| ApiError::bad("checklist must be an object"))?;
+    let given = params.whole("checklist")?.filter(Value::is_object).ok_or_else(|| ApiError::bad("checklist must be an object."))?;
     let list = tasks(me, &given["tasks"])?;
     let yes = |name: &str| truth(&given[name]).unwrap_or(false);
     let title = words(me, &given, "title", "parse_mode", "title_entities", "title of the checklist")?;

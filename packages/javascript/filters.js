@@ -3,7 +3,7 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
-const SPACE = /(?:[^\S\ufeff]|[\x1c-\x1f\x85])+/u;
+import { SPACE } from "./constants.js";
 
 const list = (given) => (typeof given === "string" || !given?.[Symbol.iterator] ? [given] : [...given]);
 const words = (what) => what.text ?? what.caption ?? what.data ?? what.query ?? what.invoice_payload ?? "";
@@ -18,7 +18,7 @@ function filter(rule, test, parts = []) {
 }
 
 export const made = (test) => {
-  if (typeof test !== "function") throw new TypeError("a filter must be a function");
+  if (typeof test !== "function") throw new TypeError("A filter must be a function.");
   return test.rule ? test : filter(["ask"], (what) => test(what, what.client));
 };
 

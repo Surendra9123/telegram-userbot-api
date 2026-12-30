@@ -28,7 +28,7 @@ pub async fn menu(me: &Rc<Account>, params: &Params, change: bool) -> Result<Val
         None | Some("default") => json!({ "_": "botMenuButtonDefault" }),
         Some("commands") => json!({ "_": "botMenuButtonCommands" }),
         Some("web_app") if given["text"].is_string() && given["web_app"]["url"].is_string() => json!({ "_": "botMenuButton", "text": given["text"], "url": given["web_app"]["url"] }),
-        _ => return Err(ApiError::bad("menu_button must be of the type commands, web_app or default")),
+        _ => return Err(ApiError::bad("menu_button must be of the type commands, web_app or default.")),
     };
     say(me, "bots.setBotMenuButton", json!({ "user_id": who, "button": button })).await
 }
@@ -91,7 +91,7 @@ pub async fn wish(me: &Rc<Account>, params: &Params, open: bool) -> Result<Value
         (_, Some("approve" | "approved")) => json!({ "_": "joinChatBotResultApproved" }),
         (_, Some("decline" | "declined")) => json!({ "_": "joinChatBotResultDeclined" }),
         (_, Some("queue" | "queued")) => json!({ "_": "joinChatBotResultQueued" }),
-        _ => return Err(ApiError::bad("result must be approve, decline or queue")),
+        _ => return Err(ApiError::bad("result must be approve, decline or queue.")),
     };
     say(me, "bots.setJoinChatResults", json!({ "query_id": query_id(params, "chat_join_request_query_id")?, "result": answer })).await
 }

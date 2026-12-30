@@ -6,6 +6,8 @@
 use super::list::on;
 use crate::accounts::peers::{channel_id, id_in};
 use crate::accounts::{Account, ApiError};
+use crate::constants::methods::MEDIA_LIMIT;
+use crate::constants::names::CHAT_OPTIONS;
 use crate::methods::errors::{of_username, plainly, unchanged};
 use crate::methods::messages::media;
 use crate::methods::messages::reactions::{reactions_in, who};
@@ -15,20 +17,10 @@ use crate::methods::table::told;
 use serde_json::{json, Value};
 use std::rc::Rc;
 
-const LIMIT: f64 = 60.0;
-const OPTIONS: [(&str, &str); 6] = [
-    ("is_forum", "channels.toggleForum"),
-    ("join_by_request", "channels.toggleJoinRequest"),
-    ("join_to_send_messages", "channels.toggleJoinToSend"),
-    ("has_visible_history", "channels.togglePreHistoryHidden"),
-    ("has_hidden_members", "channels.toggleParticipantsHidden"),
-    ("has_aggressive_anti_spam_enabled", "channels.toggleAntiSpam"),
-];
-
 pub async fn send_as_list(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let chat = target(me, params, "chat_id").await?;
     let answer = me.call("channels.getSendAs", &json!({ "peer": chat, "for_paid_reactions": params.flag("for_paid_reactions") })).await.map_err(|e| match e.text.ends_with("PEER_ID_INVALID") || e.text.ends_with("CHAT_ID_INVALID") {
-        true => ApiError::bad("there is no choice of senders in this chat"),
+        true => ApiError::bad("there is no choice of senders in this chat."),
         false => plainly(e, ""),
     })?;
     let one = |p: &Value| {
@@ -58,7 +50,7 @@ pub async fn create(me: &Rc<Account>, params: &Params, kind: &str) -> Result<Val
         (me.call("channels.createChannel", &ask).await.map_err(|e| plainly(e, ""))?, Vec::new())
     };
     let id = answer["chats"].as_array().and_then(|c| c.first()).and_then(id_in);
-    let id = id.ok_or_else(|| ApiError::new(500, "Internal Server Error: the chat was created, but Telegram did not name it"))?;
+    let id = id.ok_or_else(|| ApiError::new(500, "Internal Server Error: the chat was created, but Telegram did not name it."))?;
     let mut out = me.peers.borrow().chat(id);
     if !left.is_empty() {
         out["missing_user_ids"] = left.into();
@@ -93,8 +85,8 @@ pub async fn set_photo(me: &Rc<Account>, params: &Params, remove: bool) -> Resul
     no_private(chat, "photo")?;
     let photo = if remove { json!({ "_": "inputChatPhotoEmpty" }) } else { media::picture(me, params, "photo").await? };
     let answer = match channel_id(chat) {
-        Some(_) => me.call_within("channels.editPhoto", &json!({ "channel": chat, "photo": photo }), LIMIT).await,
-        None => me.call_within("messages.editChatPhoto", &json!({ "chat_id": -chat, "photo": photo }), LIMIT).await,
+        Some(_) => me.call_within("channels.editPhoto", &json!({ "channel": chat, "photo": photo }), MEDIA_LIMIT).await,
+        None => me.call_within("messages.editChatPhoto", &json!({ "chat_id": -chat, "photo": photo }), MEDIA_LIMIT).await,
     };
     let answer = unchanged(answer).map_err(|e| plainly(e, ""))?;
     Ok(told(me, params, &answer))
@@ -116,7 +108,7 @@ pub async fn slow_mode(me: &Rc<Account>, params: &Params) -> Result<Value, ApiEr
     let seconds = params.int("slow_mode_delay").ok_or_else(|| ApiError::bad("slow_mode_delay is empty"))?;
     let chat = target(me, params, "chat_id").await?;
     set(me, "channels.toggleSlowMode", json!({ "channel": chat, "seconds": seconds })).await.map_err(|e| match e.text.ends_with("SECONDS_INVALID") {
-        true => ApiError::bad("slow_mode_delay must be 0, 5, 10, 30, 60, 300, 900 or 3600"),
+        true => ApiError::bad("slow_mode_delay must be 0, 5, 10, 30, 60, 300, 900 or 3600."),
         false => e,
     })
 }
@@ -145,7 +137,7 @@ pub async fn send_as(me: &Rc<Account>, params: &Params) -> Result<Value, ApiErro
 pub async fn options(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let chat = target(me, params, "chat_id").await?;
     let mut any = false;
-    for (name, method) in OPTIONS.iter().filter(|o| params.get(o.0).is_some()) {
+    for (name, method) in CHAT_OPTIONS.iter().filter(|o| params.get(o.0).is_some()) {
         let on = params.flag(name) != (*name == "has_visible_history");
         let mut ask = json!({ "channel": chat, "enabled": on });
         if *name == "is_forum" {
@@ -160,7 +152,7 @@ pub async fn options(me: &Rc<Account>, params: &Params) -> Result<Value, ApiErro
         set(me, "channels.toggleSignatures", ask).await?;
         any = true;
     }
-    if any { Ok(true.into()) } else { Err(ApiError::bad("no option was given")) }
+    if any { Ok(true.into()) } else { Err(ApiError::bad("no option was given.")) }
 }
 
 pub async fn available_reactions(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {

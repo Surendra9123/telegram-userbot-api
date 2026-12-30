@@ -5,6 +5,8 @@
 
 use crate::accounts::peers::{channel_id, chat_id_of};
 use crate::accounts::{Account, ApiError};
+use crate::constants::methods::PAGE;
+use crate::constants::telegram::FOREVER;
 use crate::methods::errors::plainly;
 use crate::methods::params::{target, Params};
 use crate::methods::set;
@@ -12,20 +14,17 @@ use crate::utils;
 use serde_json::{json, Value};
 use std::rc::Rc;
 
-const MOST: i64 = 100;
-const FOREVER: i64 = i32::MAX as i64;
-
 pub fn offset(params: &Params) -> Result<Option<(i64, i64, i64)>, ApiError> {
     let Some(text) = params.text("offset") else { return Ok(None) };
     let parts: Vec<i64> = text.split('_').filter_map(|p| p.parse().ok()).collect();
     match parts[..] {
         [a, b, c] => Ok(Some((a, b, c))),
-        _ => Err(ApiError::bad("offset must be the next_offset of the answer before")),
+        _ => Err(ApiError::bad("offset must be the next_offset of the answer before.")),
     }
 }
 
 pub async fn chats(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
-    let (limit, start) = (params.limit(MOST), offset(params)?);
+    let (limit, start) = (params.limit(PAGE), offset(params)?);
     let mut ask = json!({ "folder_id": params.flag("archived") as i64, "offset_date": 0, "offset_id": 0, "offset_peer": { "_": "inputPeerEmpty" }, "limit": limit, "hash": 0, "exclude_pinned": params.flag("exclude_pinned") });
     if let Some((date, id, chat)) = start {
         ask["offset_date"] = date.into();
@@ -102,7 +101,7 @@ pub async fn notices(me: &Rc<Account>, params: &Params) -> Result<Value, ApiErro
         new["mute_until"] = until.clamp(0, FOREVER).into();
     }
     if new.as_object().is_some_and(|n| n.is_empty()) {
-        return Err(ApiError::bad("no setting is given"));
+        return Err(ApiError::bad("no setting is given."));
     }
     notify(me, params, new).await
 }
@@ -129,6 +128,6 @@ pub async fn delete_chat(me: &Rc<Account>, params: &Params) -> Result<Value, Api
     match channel_id(chat) {
         Some(_) => set(me, "channels.deleteChannel", json!({ "channel": chat })).await,
         None if chat < 0 => set(me, "messages.deleteChat", json!({ "chat_id": -chat })).await,
-        None => Err(ApiError::bad("a private chat is deleted with deleteChatHistory")),
+        None => Err(ApiError::bad("a private chat is deleted with deleteChatHistory.")),
     }
 }

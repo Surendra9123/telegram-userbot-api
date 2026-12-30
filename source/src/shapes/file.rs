@@ -4,22 +4,13 @@
 // SPDX-License-Identifier: MIT
 
 use super::rounded;
-use crate::files::id::{FROM_EMOJI, FROM_SET, FileId, Place};
+use crate::constants::files::{FROM_EMOJI, FROM_SET, THUMB_SIDE};
+use crate::constants::formats::LIVE_PHOTO_FIELDS;
+use crate::files::id::{FileId, Place};
 use crate::files::source::{ending_in, ending_of};
 use crate::methods::table::picked;
 use crate::schema::encode::from_base64;
 use serde_json::{json, Map, Value};
-
-const THUMB_SIDE: i64 = 320;
-const LIVE: [(&str, &str); 7] = [
-    ("file_id", "file_id"),
-    ("file_unique_id", "file_unique_id"),
-    ("width", "width"),
-    ("height", "height"),
-    ("duration", "duration"),
-    ("mime_type", "mime_type"),
-    ("file_size", "file_size"),
-];
 
 pub fn attribute<'a>(document: &'a Value, name: &str) -> Option<&'a Value> {
     document["attributes"].as_array()?.iter().find(|a| a["_"] == name)
@@ -184,7 +175,7 @@ pub fn media(media: &Value, place: Place) -> Vec<(&'static str, Value)> {
             let moving = document(&media["video"], "video", place).filter(|_| media["live_photo"] == true);
             let is_live = moving.is_some();
             if let Some(found) = moving {
-                let mut out_of_it = picked(&found, &LIVE);
+                let mut out_of_it = picked(&found, &LIVE_PHOTO_FIELDS);
                 out_of_it["photo"] = sizes.clone();
                 out.push(("live_photo", out_of_it));
             }

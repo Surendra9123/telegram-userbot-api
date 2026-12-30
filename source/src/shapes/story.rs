@@ -7,7 +7,8 @@ use super::file::{media, references};
 use super::recent::Recent;
 use super::{reaction, reactions, who};
 use crate::accounts::peers::{chat_id_of, Peers};
-use crate::files::id::{FROM_STORY, Place};
+use crate::constants::files::FROM_STORY;
+use crate::files::id::Place;
 use crate::text::from_telegram;
 use serde_json::{json, Value};
 

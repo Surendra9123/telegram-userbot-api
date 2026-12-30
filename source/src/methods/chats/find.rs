@@ -5,6 +5,8 @@
 
 use crate::accounts::peers::{channel_id, chat_id_of, id_in};
 use crate::accounts::{Account, ApiError};
+use crate::constants::methods::{PAGE, USERS_AT_ONCE};
+use crate::constants::names::{CHAT_KINDS_WANTED, TOP_CATEGORIES};
 use crate::methods::account::privacy::one_of;
 use crate::methods::chats::info;
 use crate::methods::errors::plainly;
@@ -14,53 +16,12 @@ use crate::shapes;
 use serde_json::{json, Value};
 use std::rc::Rc;
 
-const ABOUT: [(&str, &str); 25] = [
-    ("is_contact", "contact"),
-    ("is_mutual_contact", "mutual_contact"),
-    ("is_close_friend", "close_friend"),
-    ("is_deleted", "deleted"),
-    ("is_verified", "verified"),
-    ("is_restricted", "restricted"),
-    ("is_scam", "scam"),
-    ("is_fake", "fake"),
-    ("is_support", "support"),
-    ("is_stories_hidden", "stories_hidden"),
-    ("is_stories_unavailable", "stories_unavailable"),
-    ("is_contact_require_premium", "contact_require_premium"),
-    ("added_to_attachment_menu", "attach_menu_enabled"),
-    ("can_be_added_to_attachment_menu", "bot_attach_menu"),
-    ("can_be_edited", "bot_can_edit"),
-    ("can_read_all_group_messages", "bot_chat_history"),
-    ("can_connect_to_business", "bot_business"),
-    ("can_manage_bots", "bot_can_manage_bots"),
-    ("needs_inline_query_location", "bot_inline_geo"),
-    ("has_main_web_app", "bot_has_main_app"),
-    ("has_topics_enabled", "bot_forum_view"),
-    ("has_topic_sidebar", "bot_forum_sidebar"),
-    ("allows_users_to_create_topics", "bot_forum_can_manage_topics"),
-    ("supports_guest_queries", "bot_guestchat"),
-    ("supports_join_request_queries", "bot_guard"),
-];
-
-const MOST_USERS: usize = 200;
-const MOST: i64 = 100;
-const CATEGORIES: [(&str, &str, &str); 8] = [
-    ("users", "correspondents", "Correspondents"),
-    ("groups", "groups", "Groups"),
-    ("channels", "channels", "Channels"),
-    ("bots", "bots_pm", "BotsPM"),
-    ("inline_bots", "bots_inline", "BotsInline"),
-    ("web_apps", "bots_app", "BotsApp"),
-    ("calls", "phone_calls", "PhoneCalls"),
-    ("forwards", "forward_users", "ForwardUsers"),
-];
-
 pub async fn peer(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let id = match params.text("phone_number").filter(|_| params.get("chat_id").is_none()) {
         Some(phone) => {
             let phone: String = phone.chars().filter(char::is_ascii_digit).collect();
             let found = me.call("contacts.resolvePhone", &json!({ "phone": phone })).await.map_err(|e| match e.text.ends_with("PHONE_NOT_OCCUPIED") {
-                true => ApiError::bad("this phone number has no Telegram account, or it cannot be found by number"),
+                true => ApiError::bad("this phone number has no Telegram account, or it cannot be found by number."),
                 false => e,
             })?;
             chat_id_of(&found["peer"]).ok_or_else(|| ApiError::bad("chat not found"))?
@@ -94,7 +55,7 @@ pub async fn peer(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> 
 
 pub fn user(me: &Account, item: &Value) -> Value {
     let mut out = me.peers.borrow().user(item["id"].as_i64().unwrap_or(0));
-    for (name, there) in ABOUT {
+    for (name, there) in CHAT_KINDS_WANTED {
         if item[there] == true {
             out[name] = true.into();
         }
@@ -123,8 +84,8 @@ pub async fn users(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError>
         Some(one) => vec![one],
         None => vec![person(me, params, "user_id").await?.into()],
     };
-    if given.is_empty() || given.len() > MOST_USERS {
-        return Err(ApiError::bad(format!("1 to {MOST_USERS} users are needed")));
+    if given.is_empty() || given.len() > USERS_AT_ONCE {
+        return Err(ApiError::bad(format!("1 to {USERS_AT_ONCE} users are needed.")));
     }
     let mut ids = Vec::new();
     for who in given {
@@ -150,7 +111,7 @@ pub async fn is_free(me: &Rc<Account>, params: &Params) -> Result<Value, ApiErro
     let name = params.text("username").ok_or_else(|| ApiError::bad("username is empty"))?;
     let name = name.trim_start_matches('@');
     if !is_username(name) {
-        return Err(ApiError::bad("a username has 5 to 32 letters, digits and single underscores, begins with a letter and does not end with an underscore"));
+        return Err(ApiError::bad("a username has 5 to 32 letters, digits and single underscores, begins with a letter and does not end with an underscore."));
     }
     let mut ask = json!({ "username": name });
     let method = if params.get("chat_id").is_some() {
@@ -166,15 +127,15 @@ pub async fn is_free(me: &Rc<Account>, params: &Params) -> Result<Value, ApiErro
 }
 
 pub async fn common(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
-    let ask = json!({ "user_id": person(me, params, "user_id").await?, "max_id": 0, "limit": params.limit(MOST) });
+    let ask = json!({ "user_id": person(me, params, "user_id").await?, "max_id": 0, "limit": params.limit(PAGE) });
     let answer = me.call("messages.getCommonChats", &ask).await.map_err(|e| plainly(e, ""))?;
     let peers = me.peers.borrow();
     Ok(answer["chats"].as_array().into_iter().flatten().filter_map(id_in).map(|id| peers.chat(id)).collect())
 }
 
 pub async fn top_chats(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
-    let wanted = one_of(&CATEGORIES, |c| c.0, Some(params.text("filter").unwrap_or_else(|| "users".into())), "filter")?;
-    let mut ask = json!({ "offset": params.int("offset").unwrap_or(0).max(0), "limit": params.limit(MOST), "hash": 0 });
+    let wanted = one_of(&TOP_CATEGORIES, |c| c.0, Some(params.text("filter").unwrap_or_else(|| "users".into())), "filter")?;
+    let mut ask = json!({ "offset": params.int("offset").unwrap_or(0).max(0), "limit": params.limit(PAGE), "hash": 0 });
     ask[wanted.1] = true.into();
     let answer = me.call("contacts.getTopPeers", &ask).await?;
     let name = format!("topPeerCategory{}", wanted.2);
@@ -184,8 +145,8 @@ pub async fn top_chats(me: &Rc<Account>, params: &Params) -> Result<Value, ApiEr
 }
 
 pub async fn search(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
-    let answer = me.call("contacts.search", &json!({ "q": params.needed("query")?, "limit": params.limit(MOST) })).await.map_err(|e| match e.text.ends_with("SEARCH_QUERY_EMPTY") || e.text.ends_with("QUERY_TOO_SHORT") {
-        true => ApiError::bad("the query is too short"),
+    let answer = me.call("contacts.search", &json!({ "q": params.needed("query")?, "limit": params.limit(PAGE) })).await.map_err(|e| match e.text.ends_with("SEARCH_QUERY_EMPTY") || e.text.ends_with("QUERY_TOO_SHORT") {
+        true => ApiError::bad("the query is too short."),
         false => e,
     })?;
     let peers = me.peers.borrow();

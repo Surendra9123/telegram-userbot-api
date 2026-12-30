@@ -19,7 +19,7 @@ say() { echo "[setup] $*"; }
 
 folder() {
   if [ -d "$place" ] && [ ! -f "$place/.made_by_setup" ] && [ -n "$(ls -A "$place")" ]; then
-    say "$place was not made by this script, nothing was changed"
+    say "$place was not made by this script. Nothing was changed."
     exit 1
   fi
   mkdir -p "$place"
@@ -32,7 +32,7 @@ programs() {
     command -v "${pair%%:*}" > /dev/null || missing+=("${pair#*:}")
   done
   [ ${#missing[@]} -eq 0 ] && return
-  say "installing ${missing[*]}"
+  say "Installing ${missing[*]}."
   apt-get update -qq
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${missing[@]}" > /dev/null
 }
@@ -46,7 +46,7 @@ compiler() {
   folder
   programs cc:build-essential git:git curl:curl
   if ! use_rust "$shared" && ! use_rust "$place"; then
-    say "downloading Rust $rust_version"
+    say "Downloading Rust $rust_version."
     curl -fsSL --retry 3 -o "$place/rustup-init" "$installer"
     echo "$(curl -fsSL --retry 3 "$installer.sha256" | cut -d' ' -f1)  $place/rustup-init" | sha256sum -c --quiet
     chmod +x "$place/rustup-init"
@@ -59,7 +59,7 @@ compiler() {
 build() {
   local out=$source/bin/userbot_api
   compiler
-  say "building, about 2 minutes"
+  say "Building. This takes about 2 minutes."
   (cd "$source" && CARGO_TARGET_DIR=$place/target nice -n 10 cargo build --release --locked -q)
   mkdir -p "$(dirname "$out")"
   cp "$place/target/release/userbot_api" "$out.new"
@@ -67,7 +67,7 @@ build() {
   [ -f "$out" ] && cp -p "$out" "$out.old"
   mv "$out.new" "$out"
   "$out" settings > "$source/../.env.example"
-  say "ready: $out (a running program keeps the old version until it is restarted)"
+  say "Ready: $out (a running program keeps the old version until it is restarted)."
 }
 
 new_python() {
@@ -80,7 +80,7 @@ python_for_tests() {
   for py in /root/venv/bin/python3 "$place/venv/bin/python3"; do
     "$py" -c "$check" 2>/dev/null && return
   done
-  say "creating the Python environment for the fake Telegram server"
+  say "Creating the Python environment for the fake Telegram server."
   new_python "$place/venv"
   "$py" -m pip install -q "$test_kurigram" "${test_packages[@]}"
   "$py" -c "$check"
@@ -88,7 +88,7 @@ python_for_tests() {
 
 calls_for_tests() {
   [ -d "$place/calls" ] && return
-  say "getting py-tgcalls for the tests"
+  say "Getting py-tgcalls for the tests."
   "$py" -m pip install -q --only-binary :all: --target "$place/calls.new" "${call_packages[@]}"
   mv "$place/calls.new" "$place/calls"
 }
@@ -114,7 +114,7 @@ run_tests() {
   python_for_tests
   calls_for_tests
   fake_telegram
-  say "building the test version"
+  say "Building the test version."
   (cd "$source" && CARGO_TARGET_DIR=$place/target nice -n 10 cargo build --locked --features fake -q)
   cp "$source/../.env.example" "$tests/env.example"
   cp "$place/target/debug/userbot_api" "$tests/userbot_api.new"
@@ -133,13 +133,13 @@ run_tests() {
     "$py" "$source/../packages/docs.py" check
     mapfile -t names < <("$py" run.py names)
   fi
-  say "running ${#names[@]} tests, ${PARALLEL:-3} at a time, in a closed network with a fake Telegram"
+  say "Running ${#names[@]} tests, ${PARALLEL:-3} at a time, in a closed network with a fake Telegram."
   printf '%s\n' "${names[@]}" | xargs -P "${PARALLEL:-3}" -I{} unshare -nmpf --mount-proc sh -c '
     nice -n 10 timeout 130 "$1" run.py "$2" > "out/$2.txt" 2>&1' _ "$py" {} || true
   for name in "${names[@]}"; do
     grep -q "^GOOD" "out/$name.txt" && good=$((good + 1)) || { echo "--- $name"; tail -c 1500 "out/$name.txt"; }
   done
-  say "$good of ${#names[@]} tests are good, full results: $tests/out"
+  say "$good of ${#names[@]} tests are good. Full results: $tests/out"
   [ "$good" -eq ${#names[@]} ]
 }
 
@@ -163,18 +163,18 @@ speed() {
   compiler
   programs ip:iproute2 openssl:openssl unshare:util-linux
   if ! "$place/speed/bin/python3" -c "import pyrogram, kuricrypt, telethon, cryptg, uvloop, httpx" 2>/dev/null; then
-    say "creating the Python environment with the other libraries"
+    say "Creating the Python environment with the other libraries."
     new_python "$place/speed"
   fi
   py=$place/speed/bin/python3
   "$py" -m pip install -q "${speed_packages[@]}"
   fake_telegram
   "$py" "$source/../packages/build.py" generate
-  say "building the version to measure"
+  say "Building the version to measure."
   (cd "$source" && CARGO_TARGET_DIR=$place/target/speed nice -n 10 cargo build --release --locked --features fake -q)
-  say "measuring in a closed network with a fake Telegram, about 5 minutes"
+  say "Measuring in a closed network with a fake Telegram, about 5 minutes."
   SOURCE=$(measured) FAKE=$tests WORK=$place/speed/work PACKAGE=$source/../packages/python PROGRAM=$place/target/speed/release/userbot_api unshare -nmpf --mount-proc "$py" "$source/bench/run.py" "$out"
-  say "ready: $out"
+  say "Ready: $out"
 }
 
 case "${1:-}" in
@@ -183,7 +183,7 @@ case "${1:-}" in
   speed) speed "${2:-speed.json}" ;;
   measured) measured ;;
   packages) packages ;;
-  "") if [ -z "$(find "$source/src" "$source/schema" "$source"/Cargo.* -newer "$source/bin/userbot_api" 2>&1 | head -1)" ]; then say "the program is up to date"; else build; fi ;;
-  clean) folder; rm -rf "$place"; say "removed $place" ;;
-  *) echo "usage: bash $0 [build | test [names] | speed [result.json] | packages | clean], without a word it builds the program if needed"; exit 1 ;;
+  "") if [ -z "$(find "$source/src" "$source/schema" "$source"/Cargo.* -newer "$source/bin/userbot_api" 2>&1 | head -1)" ]; then say "The program is up to date."; else build; fi ;;
+  clean) folder; rm -rf "$place"; say "Removed $place" ;;
+  *) echo "usage: bash $0 [build | test [names] | speed [result.json] | packages | clean]. Without a word it builds the program if needed."; exit 1 ;;
 esac

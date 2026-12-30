@@ -9,10 +9,11 @@ import json
 import os
 from typing import IO, Any, Dict, List, Optional, TypeVar, Union
 
+from .constants import OTHER_NAMES
+
 T = TypeVar("T")
 Who = Union[int, str]
 InputFile = Union[str, os.PathLike[str], bytes, IO[bytes]]
-OTHER_NAMES = {"from_user": "from"}
 KINDS: Dict[str, type] = {}
 
 

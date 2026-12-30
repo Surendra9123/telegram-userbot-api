@@ -82,4 +82,4 @@ And a few work differently, because Telegram treats users differently:
 * `getChatAdministrators` leaves out bots, unless `return_bots=true`
 * checklists, and reactions in Saved Messages, need Telegram Premium
 
-Methods that only make sense for bots (buttons, inline mode, payments, games, …) answer 400 "only bots can use this method, not user accounts". For a [bot](bots.md) they are there. Gifts and Telegram Stars: [Stars, gifts and wallet](money.md). Messages with tables and headings: [Rich messages](rich.md).
+Methods that only make sense for bots (buttons, inline mode, payments, games, …) answer 400 "only bots can use this method, not user accounts." For a [bot](bots.md) they are there. Gifts and Telegram Stars: [Stars, gifts and wallet](money.md). Messages with tables and headings: [Rich messages](rich.md).

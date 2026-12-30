@@ -5,9 +5,13 @@
 
 use super::members::{permissions, rights_shown};
 use super::settings_shown;
-use crate::accounts::peers::{channel_id, chat_id_of, id_in, CHANNEL_BASE};
+use crate::accounts::peers::{channel_id, chat_id_of, id_in};
 use crate::accounts::{Account, ApiError};
-use crate::files::id::{FROM_PROFILE, FileId, Place};
+use crate::constants::files::FROM_PROFILE;
+use crate::constants::methods::PAGE;
+use crate::constants::names::{CHAT_FLAGS, CHAT_MORE, USER_FLAGS, USER_MORE};
+use crate::constants::telegram::CHANNEL_BASE;
+use crate::files::id::{FileId, Place};
 use crate::methods::errors::plainly;
 use crate::methods::messages::history::one_message;
 use crate::methods::params::{person, target, Params};
@@ -16,74 +20,6 @@ use crate::text::from_telegram;
 use serde_json::{json, Value};
 use std::rc::Rc;
 
-const MOST: i64 = 100;
-const USER_FLAGS: [(&str, &str); 14] = [
-    ("is_phone_calls_available", "phone_calls_available"),
-    ("is_phone_calls_private", "phone_calls_private"),
-    ("is_video_calls_available", "video_calls_available"),
-    ("can_pin_message", "can_pin_message"),
-    ("can_schedule_messages", "has_scheduled"),
-    ("is_translations_disabled", "translations_disabled"),
-    ("is_pinned_stories_available", "stories_pinned_available"),
-    ("is_blocked_my_stories_from", "blocked_my_stories_from"),
-    ("is_wallpaper_overridden", "wallpaper_overridden"),
-    ("is_contact_require_premium", "contact_require_premium"),
-    ("is_ads_enabled", "sponsored_enabled"),
-    ("can_view_revenue", "can_view_revenue"),
-    ("bot_can_manage_emoji_status", "bot_can_manage_emoji_status"),
-    ("uses_unofficial_app", "unofficial_security_risk"),
-];
-const USER_MORE: [(&str, &str); 6] = [
-    ("common_chat_count", "common_chats_count"),
-    ("folder_id", "folder_id"),
-    ("private_forward_name", "private_forward_name"),
-    ("gift_count", "stargifts_count"),
-    ("display_gifts_button", "display_gifts_button"),
-    ("pending_rating_date", "stars_my_pending_rating_date"),
-];
-const CHAT_FLAGS: [(&str, &str); 21] = [
-    ("can_view_participants", "can_view_participants"),
-    ("can_set_username", "can_set_username"),
-    ("can_set_location", "can_set_location"),
-    ("can_set_sticker_set", "can_set_stickers"),
-    ("can_schedule_messages", "has_scheduled"),
-    ("can_view_stats", "can_view_stats"),
-    ("can_view_revenue", "can_view_revenue"),
-    ("can_view_stars_revenue", "can_view_stars_revenue"),
-    ("can_delete_channel", "can_delete_channel"),
-    ("can_send_paid_media", "paid_media_allowed"),
-    ("can_send_gift", "stargifts_available"),
-    ("is_blocked", "blocked"),
-    ("is_translations_disabled", "translations_disabled"),
-    ("is_pinned_stories_available", "stories_pinned_available"),
-    ("is_ads_restricted", "restricted_sponsored"),
-    ("is_paid_reactions_available", "paid_reactions_available"),
-    ("is_paid_messages_available", "paid_messages_available"),
-    ("view_forum_as_messages", "view_forum_as_messages"),
-    ("has_aggressive_anti_spam_enabled", "antispam"),
-    ("has_hidden_members", "participants_hidden"),
-    ("has_welcome_messages", "has_welcome_messages"),
-];
-const CHAT_MORE: [(&str, &str); 18] = [
-    ("administrator_count", "admins_count"),
-    ("kicked_count", "kicked_count"),
-    ("banned_count", "banned_count"),
-    ("online_count", "online_count"),
-    ("read_inbox_max_id", "read_inbox_max_id"),
-    ("read_outbox_max_id", "read_outbox_max_id"),
-    ("unread_count", "unread_count"),
-    ("available_min_id", "available_min_id"),
-    ("folder_id", "folder_id"),
-    ("gift_count", "stargifts_count"),
-    ("boosts_applied", "boosts_applied"),
-    ("unrestrict_boost_count", "boosts_unrestrict"),
-    ("slow_mode_delay", "slowmode_seconds"),
-    ("slow_mode_next_send_date", "slowmode_next_send_date"),
-    ("stats_dc_id", "stats_dc"),
-    ("theme_name", "theme_emoticon"),
-    ("pending_join_request_count", "requests_pending"),
-    ("migrated_from_max_message_id", "migrated_from_max_id"),
-];
 fn rating(about: &Value) -> Value {
     let Some(level) = about["level"].as_i64() else { return Value::Null };
     let mut out = json!({ "level": level, "rating": about["stars"], "current_level_rating": about["current_level_stars"] });
@@ -294,7 +230,7 @@ pub async fn get(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
 
 pub async fn photos(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let user = person(me, params, "user_id").await?;
-    let ask = json!({ "user_id": user, "offset": params.int("offset").unwrap_or(0).max(0), "max_id": 0, "limit": params.limit(MOST) });
+    let ask = json!({ "user_id": user, "offset": params.int("offset").unwrap_or(0).max(0), "max_id": 0, "limit": params.limit(PAGE) });
     let answer = me.call("photos.getUserPhotos", &ask).await.map_err(|e| plainly(e, ""))?;
     let place = Place { account: me.id, chat: user, message: 0, from: FROM_PROFILE };
     let all: Vec<Value> = answer["photos"].as_array().into_iter().flatten().map(|p| file::photo(p, place)).filter(|p| p.as_array().is_some_and(|s| !s.is_empty())).collect();

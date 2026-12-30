@@ -5,7 +5,10 @@
 
 use super::push;
 use crate::accounts::Account;
-use crate::accounts::peers::{chat_id_of, CHANNEL_BASE};
+use crate::accounts::peers::chat_id_of;
+use crate::constants::names::{CALL_END_REASONS, UPDATE_KINDS};
+use crate::constants::telegram::CHANNEL_BASE;
+use crate::constants::updates::{ALBUM_WAIT, AWAY_TOLD_AFTER, CONNECTION, FRESH, PARTS_IN_ALBUM, REMEMBERED_CALLS};
 use crate::methods::bots::business;
 use crate::methods::bots::commands::text_in;
 use crate::methods::chats::{info, invites, members};
@@ -16,96 +19,6 @@ use crate::text::from_telegram;
 use crate::utils;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-
-pub const CONNECTION: &str = "connection";
-const FRESH: i64 = 60;
-const REMEMBERED: usize = 5000;
-const MOST_IN_ALBUM: usize = 10;
-const ALBUM_WAIT: f64 = 0.25;
-const AWAY_TOLD_AFTER: f64 = if cfg!(feature = "fake") { 2.0 } else { 10.0 };
-
-const KINDS: [(&str, &str); 78] = [
-    ("updateDeleteMessages", "deleted_messages"),
-    ("updateDeleteChannelMessages", "deleted_messages"),
-    ("updateMessageReactions", "message_reaction_count"),
-    ("updateMessageReactions", "message_reaction"),
-    ("updateMessagePoll", "poll"),
-    ("updateMessagePollVote", "poll_answer"),
-    ("updateUserStatus", "user_status"),
-    ("updateUserTyping", "chat_action"),
-    ("updateChatUserTyping", "chat_action"),
-    ("updateChannelUserTyping", "chat_action"),
-    ("updateReadHistoryInbox", "messages_read"),
-    ("updateReadHistoryOutbox", "messages_read"),
-    ("updateReadChannelInbox", "messages_read"),
-    ("updateReadChannelOutbox", "messages_read"),
-    ("updateReadChannelDiscussionInbox", "messages_read"),
-    ("updateReadChannelDiscussionOutbox", "messages_read"),
-    ("updatePendingJoinRequests", "chat_join_request"),
-    ("updateChannel", "chat_updated"),
-    ("updateChat", "chat_updated"),
-    ("updateStory", "story"),
-    ("updateUserName", "user_updated"),
-    ("updateUserPhone", "user_updated"),
-    ("updateUserEmojiStatus", "user_updated"),
-    ("updateUser", "user_updated"),
-    ("updatePinnedMessages", "pinned_messages"),
-    ("updatePinnedChannelMessages", "pinned_messages"),
-    ("updateDraftMessage", "draft_message"),
-    ("updatePhoneCall", "call"),
-    ("updateGroupCall", "video_chat"),
-    ("updateChannelMessageViews", "message_views"),
-    ("updateChannelMessageForwards", "message_views"),
-    ("updateNewAuthorization", "new_login"),
-    ("updatePeerBlocked", "user_blocked"),
-    ("updateBotCallbackQuery", "callback_query"),
-    ("updateInlineBotCallbackQuery", "callback_query"),
-    ("updateBotInlineQuery", "inline_query"),
-    ("updateBotInlineSend", "chosen_inline_result"),
-    ("updateBotPrecheckoutQuery", "pre_checkout_query"),
-    ("updateBotShippingQuery", "shipping_query"),
-    ("updateBotPurchasedPaidMedia", "purchased_paid_media"),
-    ("updateChatParticipant", "my_chat_member"),
-    ("updateChatParticipant", "chat_member"),
-    ("updateChannelParticipant", "my_chat_member"),
-    ("updateChannelParticipant", "chat_member"),
-    ("updateBotStopped", "my_chat_member"),
-    ("updateBotChatInviteRequester", "chat_join_request"),
-    ("updateBotMessageReaction", "message_reaction"),
-    ("updateBotMessageReactions", "message_reaction_count"),
-    ("updateBotWidgetQuery", "widget_query"),
-    ("updateInlineBotWidgetQuery", "widget_query"),
-    ("updateBotWidgetCopyQuery", "shared_widget_query"),
-    ("updateUserTyping", "stopped_message_generation"),
-    ("updateBotProfileWidgetQuery", "widget_query"),
-    ("updateBotBusinessConnect", "business_connection"),
-    ("updateBotNewBusinessMessage", "business_message"),
-    ("updateBotEditBusinessMessage", "edited_business_message"),
-    ("updateBotDeleteBusinessMessage", "deleted_business_messages"),
-    ("updateBusinessBotCallbackQuery", "callback_query"),
-    ("updateEphemeralBotCallbackQuery", "callback_query"),
-    ("updateNewEphemeralMessage", "message"),
-    ("updateEditEphemeralMessage", "edited_message"),
-    ("updateDeleteEphemeralMessages", "deleted_messages"),
-    ("updateBotGuestChatQuery", "guest_message"),
-    ("updateManagedBot", "managed_bot"),
-    ("updateBotStarsSubscription", "subscription"),
-    ("updateBotChatBoost", "chat_boost"),
-    ("updateBotChatBoost", "removed_chat_boost"),
-    ("updateStarsBalance", "star_balance"),
-    ("updateStarGiftAuctionState", "gift_auction"),
-    ("updateStarGiftAuctionUserState", "gift_auction"),
-    ("updateStarGiftCraftFail", "gift_craft_failed"),
-    ("updateNewScheduledMessage", "scheduled_message"),
-    ("updateDeleteScheduledMessages", "deleted_scheduled_messages"),
-    ("updateWalletState", "wallet"),
-    ("updateSentWalletTransaction", "wallet"),
-    ("updateWalletGaslessInfo", "wallet"),
-    ("updateWalletTonConnectSession", "wallet"),
-    ("updateWalletTonConnectPendingDisconnect", "wallet"),
-];
-
-const REASONS: [(&str, &str); 4] = [("Missed", "missed"), ("Disconnect", "disconnected"), ("Hangup", "hung_up"), ("Busy", "busy")];
 
 #[derive(Clone)]
 pub struct Phone {
@@ -133,13 +46,13 @@ pub struct Memory {
 }
 
 pub fn others(me: &Account, name: &str, update: &Value, state: Value) {
-    for kind in KINDS.iter().filter(|k| k.0 == name).map(|k| k.1) {
+    for kind in UPDATE_KINDS.iter().filter(|k| k.0 == name).map(|k| k.1) {
         if me.inbox.borrow().wants(kind) {
             for body in shaped(me, kind, name, update, &state) {
                 push(me, kind, &body);
             }
         } else {
-            crate::debug!("[{}] {kind} is not among the wanted kinds of updates", me.id);
+            crate::debug!("[{}] {kind} is not among the wanted kinds of updates.", me.id);
         }
     }
 }
@@ -247,7 +160,7 @@ fn of_bots(me: &Account, kind: &str, name: &str, update: &Value) -> Option<Vec<V
                 out["message"] = message;
             }
             let asked = &mut me.inbox.borrow_mut().memory.asked_by;
-            if asked.len() >= REMEMBERED {
+            if asked.len() >= REMEMBERED_CALLS {
                 asked.clear();
             }
             if let (Some(query), Some(user)) = (update["query_id"].as_i64(), update["user_id"].as_i64()) {
@@ -402,7 +315,7 @@ fn reactions(me: &Account, update: &Value) -> Vec<Value> {
     let stamp = |r: &Value| (chat_id_of(&r["peer_id"]).unwrap_or(0), r["date"].as_i64().unwrap_or(0));
     let mut inbox = me.inbox.borrow_mut();
     let known = &mut inbox.memory.reactions;
-    if known.len() >= REMEMBERED {
+    if known.len() >= REMEMBERED_CALLS {
         known.clear();
     }
     let before = known.insert(key, recent().map(stamp).collect()).unwrap_or_default();
@@ -506,7 +419,7 @@ fn call(me: &Account, call: &Value) -> Option<Value> {
         out["outgoing"] = phone.outgoing.into();
     }
     if state == "ended" {
-        let reason = call["reason"]["_"].as_str().and_then(|name| REASONS.iter().find(|r| name.ends_with(r.0)));
+        let reason = call["reason"]["_"].as_str().and_then(|name| CALL_END_REASONS.iter().find(|r| name.ends_with(r.0)));
         out["reason"] = reason.map_or("other", |r| r.1).into();
         out["duration"] = call["duration"].as_i64().unwrap_or(0).into();
     }
@@ -527,7 +440,7 @@ pub fn collect(me: &Account, body: &Value) {
     let key = (body["chat"]["id"].as_i64().unwrap_or(0), group.to_string());
     let mut inbox = me.inbox.borrow_mut();
     let entry = inbox.memory.albums.entry(key).or_default();
-    entry.0 = if entry.1.len() + 1 >= MOST_IN_ALBUM { 0.0 } else { utils::now() + ALBUM_WAIT };
+    entry.0 = if entry.1.len() + 1 >= PARTS_IN_ALBUM { 0.0 } else { utils::now() + ALBUM_WAIT };
     entry.1.push(body.clone());
     inbox.news.notify_one();
 }
@@ -570,19 +483,19 @@ fn tell_of(me: &Account, is_up: bool) {
     match (is_up, utils::now() - since) {
         (true, time) if !away.is_over => {
             if away.is_told {
-                crate::notice!("[{}] connected to Telegram again after {}", me.id, utils::duration(time));
+                crate::notice!("[{}] Connected to Telegram again after {}.", me.id, utils::duration(time));
             } else {
-                crate::info!("[{}] connected to Telegram after {time:.1} s", me.id);
+                crate::info!("[{}] Connected to Telegram after {time:.1} s.", me.id);
             }
             (away.is_over, away.is_told) = (true, false);
         }
         (false, _) if away.is_over => {
-            crate::info!("[{}] no connection to Telegram at the moment", me.id);
+            crate::info!("[{}] There is no connection to Telegram at the moment.", me.id);
             (away.is_over, away.since) = (false, Some(utils::now()));
         }
         (false, time) if !away.is_told && time > AWAY_TOLD_AFTER => {
             away.is_told = true;
-            crate::warning!("[{}] no connection to Telegram for {time:.0} s, it is tried until it works", me.id);
+            crate::warning!("[{}] There has been no connection to Telegram for {time:.0} s. It is tried until it works.", me.id);
         }
         _ => {}
     }

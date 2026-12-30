@@ -31,7 +31,7 @@ pub async fn answer_checkout(me: &Rc<Account>, params: &Params) -> Result<Value,
 }
 
 fn prices(given: &Value) -> Result<Vec<Value>, ApiError> {
-    let wrong = || ApiError::bad("prices must be a list of parts with label and amount");
+    let wrong = || ApiError::bad("prices must be a list of parts with label and amount.");
     let one = |p: &Value| Ok(json!({ "_": "labeledPrice", "label": p["label"].as_str().ok_or_else(wrong)?, "amount": number(&p["amount"]).ok_or_else(wrong)? }));
     given.as_array().filter(|p| !p.is_empty()).ok_or_else(wrong)?.iter().map(one).collect()
 }

@@ -1,0 +1,53 @@
+// Telegram Userbot API, https://github.com/Surendra9123/telegram-userbot-api
+// Copyright (c) 2026 Surendra9123
+// Licensed under the MIT License, see the file LICENSE
+// SPDX-License-Identifier: MIT
+
+pub const FILES_IN_A_REQUEST: usize = 100;
+
+pub const UPDATES_IN_A_LIST: i64 = 100;
+pub const SLOW_METHOD: f64 = 10.0;
+
+pub const UPLOAD_LIMIT: f64 = 120.0;
+pub const STICKERS_IN_A_NEW_SET: usize = 50;
+
+pub const EMOJI_AT_ONCE: usize = 200;
+
+pub const PAGE: i64 = 100;
+
+pub const USERS_AT_ONCE: usize = 200;
+
+pub const TRANSCRIPT_PAUSE: f64 = 1.0;
+pub const TRANSCRIPT_TRIES: usize = 30;
+
+pub const MESSAGES_AT_ONCE: usize = 100;
+
+pub const ALBUM_SPAN: i64 = 10;
+
+pub const MEMBERS_PAGE: i64 = 200;
+
+pub const SEND_LIMIT: f64 = 30.0;
+
+pub const AREAS_IN_A_STORY: usize = 50;
+pub const DAY_SECONDS: i64 = 86400;
+
+pub const DEEPEST_RICH: usize = 40;
+pub const HEADING_LEVELS: usize = 6;
+pub const MAP_SIZE: (i64, i64, i64) = (14, 600, 300);
+pub const MEDIA_LIMIT: f64 = 60.0;
+
+pub const FIRST_FOLDER: i64 = 2;
+pub const LAST_FOLDER: i64 = 255;
+
+pub const INLINE_RESULTS: usize = 50;
+pub const INLINE_CACHE_TIME: i64 = 300;
+
+pub const BUSINESS_LINKS_KEPT: usize = 10_000;
+
+pub const VIDEO_NOTE_SIDE: i64 = 384;
+pub const MEDIA_TRIES: usize = 3;
+pub const MOST_IN_ALBUM: usize = 10;
+
+pub const BIGGEST_WIDGET_DATA: u64 = 1 << 20;
+
+pub const DEEPEST_OBJECT: usize = 100;

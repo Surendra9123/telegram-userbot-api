@@ -39,14 +39,14 @@ The wallet of this account.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `exists` | true or false | There is one |
-| `is_creating`? | true or false | It is being made |
-| `address`? | text | Its address |
-| `public_key`? | text | Its public key, in hexadecimal digits |
-| `amount`? | text | How much is in it, in billionths of a TON |
-| `has_backup`? | true or false | Telegram keeps the parts of its key |
-| `can_enable_backup`? | true or false | That can be switched on |
-| `can_export_phrase`? | true or false | The secret words can be shown |
+| `exists` | true or false | There is one. |
+| `is_creating`? | true or false | It is being made. |
+| `address`? | text | Its address. |
+| `public_key`? | text | Its public key, in hexadecimal digits. |
+| `amount`? | text | How much is in it, in billionths of a TON. |
+| `has_backup`? | true or false | Telegram keeps the parts of its key. |
+| `can_enable_backup`? | true or false | That can be switched on. |
+| `can_export_phrase`? | true or false | The secret words can be shown. |
 {: .fields }
 
 **Answer of** [`getWallet`](../money.md#the-ton-wallet), [`replaceWallet`](../money.md#the-ton-wallet), [`enableWalletBackup`](../money.md#the-ton-wallet), [`disableWalletBackup`](../money.md#the-ton-wallet)
@@ -67,9 +67,9 @@ The wallet of somebody.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `address` | text | The address |
-| `public_key` | text | The public key, in hexadecimal digits |
-| `user`? | [User](chats.md#user) | Whose it is |
+| `address` | text | The address. |
+| `public_key` | text | The public key, in hexadecimal digits. |
+| `user`? | [User](chats.md#user) | Whose it is. |
 {: .fields }
 
 **Answer of** [`createWallet`](../money.md#the-ton-wallet), [`getWalletAddresses`](../money.md#the-ton-wallet) (a list)
@@ -87,8 +87,8 @@ An amount of TON.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `currency` | text | Always `TON` |
-| `amount` | text | How much, in billionths |
+| `currency` | text | Always `TON`. |
+| `amount` | text | How much, in billionths. |
 {: .fields }
 
 **Answer of** [`getMyTonBalance`](../money.md#stars-and-invoices)
@@ -106,9 +106,9 @@ What has come in and gone out.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `amount` | text | How much is in the wallet now |
-| `transactions` | list of [WalletTransaction](#wallettransaction) | This page |
-| `next_offset`? | text | Give this as `offset` to get the next page |
+| `amount` | text | How much is in the wallet now. |
+| `transactions` | list of [WalletTransaction](#wallettransaction) | This page. |
+| `next_offset`? | text | Give this as `offset` to get the next page. |
 {: .fields }
 
 **Answer of** [`getWalletTransactions`](../money.md#the-ton-wallet)
@@ -128,20 +128,20 @@ Something that has come in or gone out.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `id` | text | Its number |
-| `date` | number | When |
-| `amount` | text | How much |
-| `fee` | text | What the transfer has cost |
-| `is_incoming` | true or false | It has come in |
-| `partner` | [WalletPartner](#walletpartner) | The other side |
-| `comment`? | text | What was written with it |
-| `hash`? | text | Its number on the blockchain |
-| `nft`? | [Nft](#nft) | What was sent, if it was not money |
-| `is_comment_encrypted`? | true or false | The text can only be read with the key of the wallet |
-| `is_gasless`? | true or false | Telegram has paid the fee |
-| `is_failed`? | true or false | It has not worked |
-| `is_key_change`? | true or false | It has changed the key of the wallet |
-| `is_suspected_spam`? | true or false | It looks like spam |
+| `id` | text | Its number. |
+| `date` | number | When. |
+| `amount` | text | How much. |
+| `fee` | text | What the transfer has cost. |
+| `is_incoming` | true or false | It has come in. |
+| `partner` | [WalletPartner](#walletpartner) | The other side. |
+| `comment`? | text | What was written with it. |
+| `hash`? | text | Its number on the blockchain. |
+| `nft`? | [Nft](#nft) | What was sent, if it was not money. |
+| `is_comment_encrypted`? | true or false | The text can only be read with the key of the wallet. |
+| `is_gasless`? | true or false | Telegram has paid the fee. |
+| `is_failed`? | true or false | It has not worked. |
+| `is_key_change`? | true or false | It has changed the key of the wallet. |
+| `is_suspected_spam`? | true or false | It looks like spam. |
 {: .fields }
 
 **Part of** [WalletTransactions](#wallettransactions), [SentWalletTransfer](#sentwallettransfer), [WalletUpdate](#walletupdate)
@@ -152,13 +152,13 @@ The other side of a transaction.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `type` | text | `user`, `channel`, `address`, `purchase` (bought with money), `gift`, `gift_trade`, `staking` or `other` |
-| `user`? | [User](chats.md#user) | Who, for `user` |
-| `chat`? | [Chat](chats.md#chat) | Who, for `channel` |
-| `address`? | text | The address |
-| `domain`? | text | Its name on the blockchain |
-| `provider_name`? | text | The company, for `purchase` |
-| `action`? | object | What was done, for `gift_trade` and `staking`. Its `type` is the name |
+| `type` | text | `user`, `channel`, `address`, `purchase` (bought with money), `gift`, `gift_trade`, `staking` or `other`. |
+| `user`? | [User](chats.md#user) | Who, for `user`. |
+| `chat`? | [Chat](chats.md#chat) | Who, for `channel`. |
+| `address`? | text | The address. |
+| `domain`? | text | Its name on the blockchain. |
+| `provider_name`? | text | The company, for `purchase`. |
+| `action`? | object | What was done, for `gift_trade` and `staking`. Its `type` is the name. |
 {: .fields }
 
 **Part of** [WalletTransaction](#wallettransaction)
@@ -169,18 +169,18 @@ Something that exists only once on the blockchain.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `address` | text | Its address |
-| `owner_address` | text | The address of the owner |
-| `collection_address`? | text | The address of the collection it belongs to |
-| `index` | any value | Its number there |
-| `name` | text | Its name |
-| `description` | text | The text about it |
-| `image_url`? | text | The picture |
-| `small_image_url`? | text | The picture in small |
-| `content_url`? | text | The thing itself, such as a video |
-| `animation_url`? | text | A drawing that moves |
-| `attributes`? | list of [NftAttribute](#nftattribute) | What makes it special |
-| `gift`? | [NftGift](#nftgift) | The gift it was |
+| `address` | text | Its address. |
+| `owner_address` | text | The address of the owner. |
+| `collection_address`? | text | The address of the collection it belongs to. |
+| `index` | any value | Its number there. |
+| `name` | text | Its name. |
+| `description` | text | The text about it. |
+| `image_url`? | text | The picture. |
+| `small_image_url`? | text | The picture in small. |
+| `content_url`? | text | The thing itself, such as a video. |
+| `animation_url`? | text | A drawing that moves. |
+| `attributes`? | list of [NftAttribute](#nftattribute) | What makes it special. |
+| `gift`? | [NftGift](#nftgift) | The gift it was. |
 {: .fields }
 
 **Part of** [WalletTransaction](#wallettransaction), [Nfts](#nfts), [WalletSticker](#walletsticker)
@@ -191,8 +191,8 @@ Something that makes it special.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `trait_type` | text | What |
-| `value` | text | Which |
+| `trait_type` | text | What. |
+| `value` | text | Which. |
 {: .fields }
 
 **Part of** [Nft](#nft)
@@ -203,9 +203,9 @@ The gift it was.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `base_name` | text | The name it shares with others |
-| `name`? | text | Its own name, as in `t.me/nft/name` |
-| `number`? | number | The number behind the name |
+| `base_name` | text | The name it shares with others. |
+| `name`? | text | Its own name, as in `t.me/nft/name`. |
+| `number`? | number | The number behind the name. |
 {: .fields }
 
 **Part of** [Nft](#nft)
@@ -216,8 +216,8 @@ What the wallet has beside money.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `nfts` | list of [Nft](#nft) | This page |
-| `next_offset`? | text | Give this as `offset` to get the next page |
+| `nfts` | list of [Nft](#nft) | This page. |
+| `next_offset`? | text | Give this as `offset` to get the next page. |
 {: .fields }
 
 **Answer of** [`getWalletNfts`](../money.md#the-ton-wallet)
@@ -236,10 +236,10 @@ The wallet as it is shown in the profile.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `address` | text | The address |
-| `amount` | text | How much is in it |
-| `background_nft_address`? | text | What the background is made of |
-| `stickers` | list of [WalletSticker](#walletsticker) | What is stuck on it |
+| `address` | text | The address. |
+| `amount` | text | How much is in it. |
+| `background_nft_address`? | text | What the background is made of. |
+| `stickers` | list of [WalletSticker](#walletsticker) | What is stuck on it. |
 {: .fields }
 
 **Answer of** [`setWalletCard`](../money.md#the-ton-wallet)
@@ -262,8 +262,8 @@ Something that is stuck on the card.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `position` | [StickerPosition](#stickerposition) | Where |
-| `nft` | [Nft](#nft) | What |
+| `position` | [StickerPosition](#stickerposition) | Where. |
+| `nft` | [Nft](#nft) | What. |
 {: .fields }
 
 **Part of** [WalletCard](#walletcard)
@@ -274,12 +274,12 @@ Where something stands on a card. All in percent of its size.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `x_percentage` | decimal number | From the left to its middle |
-| `y_percentage` | decimal number | From the top to its middle |
-| `width_percentage` | decimal number | Its width |
-| `height_percentage` | decimal number | Its height |
-| `rotation_angle` | decimal number | How much it is turned, from 0 to 360 |
-| `corner_radius_percentage` | decimal number | How round the corners are |
+| `x_percentage` | decimal number | From the left to its middle. |
+| `y_percentage` | decimal number | From the top to its middle. |
+| `width_percentage` | decimal number | Its width. |
+| `height_percentage` | decimal number | Its height. |
+| `rotation_angle` | decimal number | How much it is turned, from 0 to 360. |
+| `corner_radius_percentage` | decimal number | How round the corners are. |
 {: .fields }
 
 **Part of** [WalletSticker](#walletsticker)
@@ -290,11 +290,11 @@ Transfers for which Telegram pays the fee.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `is_available` | true or false | It is possible |
-| `left_count`? | number | How many are left |
-| `reset_date`? | number | When there will be more |
-| `min_amount`? | text | The smallest amount for it |
-| `relayer_address`? | text | The address that pays |
+| `is_available` | true or false | It is possible. |
+| `left_count`? | number | How many are left. |
+| `reset_date`? | number | When there will be more. |
+| `min_amount`? | text | The smallest amount for it. |
+| `relayer_address`? | text | The address that pays. |
 {: .fields }
 
 **Answer of** [`getWalletGaslessInfo`](../money.md#the-ton-wallet)
@@ -313,10 +313,10 @@ A transfer that was sent.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `message_hash`? | text | Its hash, for `getWalletTransactions` |
-| `is_gasless`? | true or false | Telegram has paid the fee |
-| `transaction`? | [WalletTransaction](#wallettransaction) | The transaction, if it is through already |
-| `message`? | [Message](messages.md#message) | The message about it |
+| `message_hash`? | text | Its hash, for `getWalletTransactions`. |
+| `is_gasless`? | true or false | Telegram has paid the fee. |
+| `transaction`? | [WalletTransaction](#wallettransaction) | The transaction, if it is through already. |
+| `message`? | [Message](messages.md#message) | The message about it. |
 {: .fields }
 
 **Answer of** [`sendWalletTransfer`](../money.md#the-ton-wallet)
@@ -333,9 +333,9 @@ What has to be signed to show that a wallet is yours.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `payload` | text | The text |
-| `domain` | text | The domain |
-| `expiration_date` | number | How long it counts |
+| `payload` | text | The text. |
+| `domain` | text | The domain. |
+| `expiration_date` | number | How long it counts. |
 {: .fields }
 
 **Answer of** [`getWalletProofChallenge`](../money.md#the-ton-wallet)
@@ -354,13 +354,13 @@ TON that are lent for interest.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `annual_rate` | any value | The interest for a year |
-| `staked_amount` | text | How much is lent |
-| `available_amount` | text | How much could be lent |
-| `pending_amount` | text | How much is on its way |
-| `next_payout_date`? | number | When the next interest comes |
-| `is_halted` | true or false | It stands still |
-| `are_deposits_closed` | true or false | Nothing more can be lent now |
+| `annual_rate` | any value | The interest for a year. |
+| `staked_amount` | text | How much is lent. |
+| `available_amount` | text | How much could be lent. |
+| `pending_amount` | text | How much is on its way. |
+| `next_payout_date`? | number | When the next interest comes. |
+| `is_halted` | true or false | It stands still. |
+| `are_deposits_closed` | true or false | Nothing more can be lent now. |
 {: .fields }
 
 **Answer of** [`getWalletStakingInfo`](../money.md#the-ton-wallet)
@@ -382,9 +382,9 @@ What has to be signed and sent to lend TON or to get them back.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `address` | text | To which address |
-| `amount` | text | How much, in billionths |
-| `body` | text | What goes with it, as base64 |
+| `address` | text | To which address. |
+| `amount` | text | How much, in billionths. |
+| `body` | text | What goes with it, as base64. |
 {: .fields }
 
 **Answer of** [`stakeWallet`](../money.md#the-ton-wallet), [`unstakeWallet`](../money.md#the-ton-wallet)
@@ -403,14 +403,14 @@ Something has happened in the wallet.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `type` | text | `state`, `transaction`, `gasless_info`, `ton_connect_session` or `ton_connect_closed` |
-| `state`? | [Wallet](#wallet) | How it is now |
-| `message_hash`? | text | The hash of the transfer, for `transaction` |
-| `transaction`? | [WalletTransaction](#wallettransaction) | The transaction |
-| `is_gasless`? | true or false | Telegram has paid the fee |
-| `gasless_info`? | [GaslessInfo](#gaslessinfo) | What is left of it |
-| `session`? | object | The program that wants to use the wallet |
-| `session_ids`? | list of texts | Programs that no longer use it |
+| `type` | text | `state`, `transaction`, `gasless_info`, `ton_connect_session` or `ton_connect_closed`. |
+| `state`? | [Wallet](#wallet) | How it is now. |
+| `message_hash`? | text | The hash of the transfer, for `transaction`. |
+| `transaction`? | [WalletTransaction](#wallettransaction) | The transaction. |
+| `is_gasless`? | true or false | Telegram has paid the fee. |
+| `gasless_info`? | [GaslessInfo](#gaslessinfo) | What is left of it. |
+| `session`? | object | The program that wants to use the wallet. |
+| `session_ids`? | list of texts | Programs that no longer use it. |
 {: .fields }
 
 **Update** `wallet`
@@ -428,12 +428,12 @@ TON were sent, as the message says it.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `transaction_id` | text | Its number |
-| `peer_address` | text | The address of the other side |
-| `amount` | text | How much, in billionths |
-| `comment`? | text | What was written with it |
-| `is_comment_encrypted`? | true or false | The text can only be read with the key of the wallet |
-| `provider_name`? | text | The company, if they were bought |
+| `transaction_id` | text | Its number. |
+| `peer_address` | text | The address of the other side. |
+| `amount` | text | How much, in billionths. |
+| `comment`? | text | What was written with it. |
+| `is_comment_encrypted`? | true or false | The text can only be read with the key of the wallet. |
+| `provider_name`? | text | The company, if they were bought. |
 {: .fields }
 
 **Part of** [Message](messages.md#message)
@@ -444,12 +444,12 @@ A program asks the wallet for something.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `session_id` | text | Which program |
-| `state` | text | `pending`, `accepted` or `declined` |
-| `expiration_date` | number | How long it counts |
-| `topic`? | text | What it wants |
-| `trace_id`? | text | Its own number for it |
-| `app_name`? | text | Its name |
+| `session_id` | text | Which program. |
+| `state` | text | `pending`, `accepted` or `declined`. |
+| `expiration_date` | number | How long it counts. |
+| `topic`? | text | What it wants. |
+| `trace_id`? | text | Its own number for it. |
+| `app_name`? | text | Its name. |
 {: .fields }
 
 **Part of** [Message](messages.md#message)

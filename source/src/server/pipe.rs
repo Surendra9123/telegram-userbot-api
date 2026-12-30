@@ -6,8 +6,12 @@
 use super::admin;
 use super::http::{alone, body_of, Server};
 use crate::accounts::{signin, Account, ApiError};
+use crate::constants::server::{ALONE_FOR, ANSWERS_AT_ONCE, FREE_TURNS, LAST_ANSWERS, LINES_WAITING, PIPE_LOOK_EVERY, PIPE_REQUESTS_AT_ONCE, PIPE_WAIT, TURNS_A_SECOND, UPDATES_AT_ONCE};
+#[cfg(unix)]
+use crate::constants::server::{SHARED_STAY, SOCKET};
+use crate::constants::telegram::TEST_SERVERS;
 use crate::engine::network::book;
-use crate::engine::{beside, pause, HEARD_AT, TEST};
+use crate::engine::{beside, pause, HEARD_AT};
 use crate::files::download::{self, Found};
 use crate::files::source::Source;
 use crate::files::upload::upload;
@@ -29,21 +33,6 @@ use std::rc::Rc;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::sync::mpsc::{self, unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio::sync::{oneshot, Notify, Semaphore, SemaphorePermit};
-
-const LINES_WAITING: usize = 100;
-const AT_ONCE: u32 = 1000;
-const WRITTEN_AT_ONCE: usize = 100;
-const UPDATES_AT_ONCE: usize = 100;
-const WAIT: f64 = 50.0;
-const FREE_TURNS: f64 = 8.0;
-const TURNS_A_SECOND: f64 = 500.0;
-const LOOK_EVERY: f64 = 0.1;
-const ALONE_FOR: f64 = if cfg!(feature = "fake") { 3.0 } else { 40.0 };
-const LAST_ANSWERS: f64 = 2.0;
-#[cfg(unix)]
-const SOCKET: &str = "engine.sock";
-#[cfg(unix)]
-const STAY: f64 = 60.0;
 
 pub type Line = (String, oneshot::Sender<()>);
 
@@ -117,7 +106,7 @@ fn write(mut lines: UnboundedReceiver<Line>) {
                 return;
             }
             written.push(done);
-            next = if written.len() < WRITTEN_AT_ONCE { lines.try_recv().ok() } else { None };
+            next = if written.len() < ANSWERS_AT_ONCE { lines.try_recv().ok() } else { None };
         }
         if out.flush().is_err() {
             return;
@@ -143,7 +132,7 @@ async fn read_from(input: impl AsyncRead + Unpin, lines: mpsc::Sender<Vec<u8>>) 
 #[cfg(unix)]
 async fn write_to(mut out: impl AsyncWrite + Unpin, mut lines: UnboundedReceiver<Line>) {
     let mut ready = Vec::new();
-    while lines.recv_many(&mut ready, WRITTEN_AT_ONCE).await > 0 {
+    while lines.recv_many(&mut ready, ANSWERS_AT_ONCE).await > 0 {
         let all: String = ready.iter().map(|(line, _)| line.as_str()).collect();
         if out.write_all(all.as_bytes()).await.is_err() {
             return;
@@ -157,7 +146,7 @@ async fn write_to(mut out: impl AsyncWrite + Unpin, mut lines: UnboundedReceiver
 #[cfg(unix)]
 pub async fn share(server: Rc<Server>, home: PathBuf, keep: bool) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
-    let bad = |e: std::io::Error| format!("the socket cannot be opened: {e}");
+    let bad = |e: std::io::Error| format!("The socket cannot be opened: {e}.");
     let _ = std::fs::remove_file(SOCKET);
     let listener = tokio::net::UnixListener::bind(SOCKET).map_err(bad)?;
     std::fs::set_permissions(SOCKET, std::fs::Permissions::from_mode(0o600)).map_err(bad)?;
@@ -167,16 +156,16 @@ pub async fn share(server: Rc<Server>, home: PathBuf, keep: bool) -> Result<(), 
             got = listener.accept() => match got {
                 Ok((socket, _)) => socket,
                 Err(e) => {
-                    crate::warning!("[Pipe] a program cannot be connected: {e}");
-                    pause(LOOK_EVERY).await;
+                    crate::warning!("[Pipe] A program cannot be connected: {e}");
+                    pause(PIPE_LOOK_EVERY).await;
                     continue;
                 }
             },
             _ = left.notified() => continue,
-            _ = pause(STAY), if open.get() == 0 && !keep => break,
+            _ = pause(SHARED_STAY), if open.get() == 0 && !keep => break,
         };
         open.set(open.get() + 1);
-        crate::info!("[Pipe] a program has connected, {} are here", open.get());
+        crate::info!("[Pipe] A program has connected. {} are here now.", open.get());
         let (server, home, open, left) = (server.clone(), home.clone(), open.clone(), left.clone());
         tokio::task::spawn_local(async move {
             let (input, output) = socket.into_split();
@@ -187,7 +176,7 @@ pub async fn share(server: Rc<Server>, home: PathBuf, keep: bool) -> Result<(), 
             reads.abort();
             writes.abort();
             open.set(open.get() - 1);
-            crate::info!("[Pipe] a program has left, {} are here", open.get());
+            crate::info!("[Pipe] A program has left. {} are here now.", open.get());
             left.notify_one();
         });
     }
@@ -197,7 +186,7 @@ pub async fn share(server: Rc<Server>, home: PathBuf, keep: bool) -> Result<(), 
 
 #[cfg(not(unix))]
 pub async fn share(_: Rc<Server>, _: PathBuf, _: bool) -> Result<(), String> {
-    Err("this system cannot share one engine, use pipe instead".into())
+    Err("This system cannot share one engine. Use pipe instead.".into())
 }
 
 pub enum Talk {
@@ -246,7 +235,7 @@ impl Talk {
 
 impl Pipe {
     fn over(server: Rc<Server>, home: PathBuf, out: UnboundedSender<Line>, is_shared: bool) -> Rc<Self> {
-        let turns = Semaphore::new(AT_ONCE as usize);
+        let turns = Semaphore::new(PIPE_REQUESTS_AT_ONCE as usize);
         Rc::new(Pipe { server, home, out, is_shared, is_broken: Cell::new(false), is_ending: Cell::new(false), cut_at: Cell::new(None), broken: Notify::new(), turns, reading: RefCell::default(), loading: RefCell::default() })
     }
 
@@ -291,8 +280,8 @@ impl Pipe {
         loop {
             let now = utils::now();
             if !self.is_shared && self.cut_at.get().is_none() && now - HEARD_AT.get().max(began) > ALONE_FOR {
-                let left = AT_ONCE as usize - self.turns.available_permits();
-                crate::notice!("[Pipe] the input has ended and there is no connection to Telegram for {ALONE_FOR:.0} s, {left} requests are given up");
+                let left = PIPE_REQUESTS_AT_ONCE as usize - self.turns.available_permits();
+                crate::notice!("[Pipe] The input has ended, and there has been no connection to Telegram for {ALONE_FOR:.0} s. {left} requests are given up.");
                 self.server.app.accounts.borrow().values().for_each(|a| a.close());
                 self.cut_at.set(Some(now));
             }
@@ -302,12 +291,12 @@ impl Pipe {
             let is_read = |id: &i64| self.reading.borrow().contains_key(id);
             self.server.app.accounts.borrow().values().filter(|a| !self.is_shared || is_read(&a.id)).for_each(|a| updates::end_reading(a));
             let nobody_reads = self.is_broken.get() || !self.is_shared && system::nobody_reads();
-            if nobody_reads || self.turns.available_permits() == AT_ONCE as usize && (!self.is_shared || self.reading.borrow().is_empty()) {
+            if nobody_reads || self.turns.available_permits() == PIPE_REQUESTS_AT_ONCE as usize && (!self.is_shared || self.reading.borrow().is_empty()) {
                 return;
             }
             tokio::select! {
-                _ = self.turns.acquire_many(AT_ONCE), if !self.is_shared => return,
-                _ = pause(LOOK_EVERY) => {}
+                _ = self.turns.acquire_many(PIPE_REQUESTS_AT_ONCE), if !self.is_shared => return,
+                _ = pause(PIPE_LOOK_EVERY) => {}
             }
         }
     }
@@ -329,11 +318,11 @@ impl Pipe {
                 let done = alone(self.server.clone(), self.clone().answer(id.to_string(), given)).await;
                 (id, done)
             }
-            Ok(_) => (Value::Null, Err(ApiError::bad("a request must be a JSON object"))),
-            Err(e) => (Value::Null, Err(ApiError::bad(format!("can't parse the JSON of the request: {e}")))),
+            Ok(_) => (Value::Null, Err(ApiError::bad("a request must be a JSON object."))),
+            Err(e) => (Value::Null, Err(ApiError::bad(format!("can't parse the JSON of the request: {e}.")))),
         };
         if let Err(e) = &result {
-            crate::log_at!(if e.told { log::DEBUG } else { log::INFO }, "[Pipe] a request failed: {} {}", e.code, e.text);
+            crate::log_at!(if e.told { log::DEBUG } else { log::INFO }, "[Pipe] A request failed: {} {}", e.code, e.text);
         }
         self.say(format!("{{\"id\":{id},{}\n", &body_of(&result)[1..])).await;
     }
@@ -345,14 +334,14 @@ impl Pipe {
         let all = match given.remove("params") {
             None | Some(Value::Null) => Map::new(),
             Some(Value::Object(all)) => all,
-            Some(_) => return Err(ApiError::bad("params must be a JSON object")),
+            Some(_) => return Err(ApiError::bad("params must be a JSON object.")),
         };
         if let Some(odd) = given.keys().next() {
-            return Err(ApiError::bad(format!("a request has no field {odd}, parameters of the method belong into params")));
+            return Err(ApiError::bad(format!("a request has no field {odd}; parameters of the method belong in params.")));
         }
         let (app, params) = (&self.server.app, Params { all, files: Files::default() });
         if dc.is_some() && !method.starts_with("raw/") {
-            return Err(ApiError::bad("only raw methods can go to a data center of your choice"));
+            return Err(ApiError::bad("only raw methods can go to a data center of your choice."));
         }
         if method.eq_ignore_ascii_case("login") {
             return signin::handle(app, &params).await.map(|v| v.to_string());
@@ -363,8 +352,8 @@ impl Pipe {
         let me = self.account(account.as_ref())?;
         let _pass = me.enter()?;
         if let Some(method) = method.strip_prefix("raw/") {
-            let known = |dc: &i32| (1..TEST).contains(dc) && book::is_home(beside(me.home(), *dc));
-            let dc = dc.map(|dc| number(&dc).and_then(|n| i32::try_from(n).ok()).filter(known).ok_or_else(|| ApiError::bad(format!("there is no data center {dc}"))));
+            let known = |dc: &i32| (1..TEST_SERVERS).contains(dc) && book::is_home(beside(me.home(), *dc));
+            let dc = dc.map(|dc| number(&dc).and_then(|n| i32::try_from(n).ok()).filter(known).ok_or_else(|| ApiError::bad(format!("there is no data center {dc}."))));
             return methods::raw(&me, method, params, dc.transpose()?).await;
         }
         let (shown, began) = (methods::shown(&params), utils::now());
@@ -393,10 +382,10 @@ impl Pipe {
         let all = self.server.app.accounts.borrow();
         let found = match wanted {
             Some(id) => all.values().find(|a| Some(a.id) == number(id)),
-            None if all.len() > 1 => return Err(ApiError::bad("account not specified, several are logged in")),
+            None if all.len() > 1 => return Err(ApiError::bad("account not specified; several are logged in.")),
             None => all.values().next(),
         };
-        found.cloned().ok_or_else(|| ApiError::new(401, "Unauthorized: the account is not logged in, use the method login"))
+        found.cloned().ok_or_else(|| ApiError::new(401, "Unauthorized: the account is not logged in; use the method login."))
     }
 
     async fn receive(self: Rc<Self>, me: Rc<Account>, params: &Params) -> Result<String, ApiError> {
@@ -409,7 +398,7 @@ impl Pipe {
             updates::skip(&me);
         }
         let how = wanted.handlers.as_ref().and_then(Value::as_array).map_or("everything it wants".into(), |all| format!("{} handlers", all.len()));
-        crate::info!("[{}] a program receives the updates with {how}, {} are waiting", me.id, me.inbox.borrow().waiting());
+        crate::info!("[{}] A program receives the updates with {how}; {} are waiting.", me.id, me.inbox.borrow().waiting());
         if self.reading.borrow_mut().insert(me.id, wanted).is_none() {
             tokio::task::spawn_local(self.hand_over(me.clone()));
         }
@@ -423,8 +412,7 @@ impl Pipe {
             let failed = move |e: &ApiError| {
                 let _ = out.send((format!("{{\"account\":{id},{}\n", &body_of(&Err(e.clone()))[1..]), oneshot::channel().0));
             };
-            let before = me.inbox.borrow().handlers.clone().map(|h| h.1);
-            let handlers = Handlers::read(given, before, wanted.patience, Box::new(failed))?;
+            let handlers = Handlers::read(given, wanted.patience, Box::new(failed))?;
             me.inbox.borrow_mut().use_handlers(handlers);
             return Ok(());
         }
@@ -451,7 +439,7 @@ impl Pipe {
     async fn hand_over(self: Rc<Self>, me: Rc<Account>) {
         let id = me.id;
         self.read_on(me).await;
-        crate::info!("[{id}] the program receives no more updates");
+        crate::info!("[{id}] The program receives no more updates.");
         self.reading.borrow_mut().remove(&id);
     }
 
@@ -464,10 +452,10 @@ impl Pipe {
             if turns < 0.0 {
                 pause(-turns / TURNS_A_SECOND).await;
             }
-            match updates::next(&me, offset, UPDATES_AT_ONCE, WAIT, None, true).await {
+            match updates::next(&me, offset, UPDATES_AT_ONCE, PIPE_WAIT, None, true).await {
                 Ok((to, found)) => {
                     if !found.is_empty() {
-                        crate::debug!("[{}] {} updates go to the program, the last is {to}", me.id, found.len());
+                        crate::debug!("[{}] {} updates go to the program; the last is {to}.", me.id, found.len());
                     }
                     let lines: String = found.iter().filter_map(|(id, update)| self.line(&me, *id, update)).collect();
                     if !lines.is_empty() && !self.say(lines).await {
@@ -495,7 +483,7 @@ impl Pipe {
                     }
                 },
                 Err(e) => {
-                    let rest = if e.code == 503 { 0.0 } else { WAIT };
+                    let rest = if e.code == 503 { 0.0 } else { PIPE_WAIT };
                     if !self.say(self.trouble(me.id, e)).await {
                         return;
                     }
@@ -512,7 +500,7 @@ impl Pipe {
             done = self.load(me, params) => done,
             Ok(told) = stopped => {
                 let _: Result<(), ()> = oneshot::Sender::send(told, ());
-                return Err(ApiError::bad("the download was cancelled"));
+                return Err(ApiError::bad("the download was cancelled."));
             }
         };
         self.loading.borrow_mut().remove(&id);
@@ -533,7 +521,7 @@ impl Pipe {
         let found = download::whole(me, file).await?;
         let part = Part::of(&path);
         let size = save(&part.0, found).await.and_then(|size| std::fs::rename(&part.0, &path).map(|_| size));
-        let size = size.map_err(|e| ApiError::bad(format!("{} cannot be written: {e}", path.display())))?;
+        let size = size.map_err(|e| ApiError::bad(format!("{} cannot be written: {e}.", path.display())))?;
         Ok(json!({ "path": path.to_string_lossy(), "file_size": size }).to_string())
     }
 }
@@ -541,7 +529,7 @@ impl Pipe {
 async fn send_file(me: &Rc<Account>, params: &Params) -> Result<String, ApiError> {
     match media::source(me, params, "file").await? {
         Some(Source::New(given)) => Ok(json!({ "input_file": upload(me, &given).await? }).to_string()),
-        _ => Err(ApiError::bad("file must be a new file")),
+        _ => Err(ApiError::bad("file must be a new file.")),
     }
 }
 

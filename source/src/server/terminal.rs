@@ -5,17 +5,16 @@
 
 use super::pipe::Talk;
 use crate::config;
+use crate::constants::server::FROM_FILE;
+use crate::constants::texts::NO_MORE_INPUT;
 use crate::utils::system;
 use serde_json::{json, Map, Value};
 use std::io::{BufRead, Read, Write};
 use std::path::Path;
 use tokio::sync::oneshot;
 
-const FILE: &str = "file:";
-const EMPTY: &str = "no answer, the input has ended";
-
 fn problem(answer: &Value) -> String {
-    answer["description"].as_str().unwrap_or("the program has ended").to_string()
+    answer["description"].as_str().unwrap_or("The program has ended.").to_string()
 }
 
 fn read_line() -> Option<String> {
@@ -41,7 +40,7 @@ async fn ask(question: &str, hidden: bool) -> Result<String, String> {
         system::echo(true);
         eprintln!();
     }
-    line.map(|line| if hidden { line } else { line.trim().to_string() }).ok_or_else(|| EMPTY.to_string())
+    line.map(|line| if hidden { line } else { line.trim().to_string() }).ok_or_else(|| NO_MORE_INPUT.to_string())
 }
 
 pub fn ask_for_keys(settings: &str) -> Result<(), String> {
@@ -49,13 +48,13 @@ pub fn ask_for_keys(settings: &str) -> Result<(), String> {
     if known("API_ID") && known("API_HASH") || Path::new(settings).exists() {
         return Ok(());
     }
-    eprintln!("Every program needs its own API_ID and API_HASH from https://my.telegram.org, they are free.");
+    eprintln!("Every program needs its own API_ID and API_HASH from https://my.telegram.org. They are free.");
     let mut all = String::new();
     for name in ["API_ID", "API_HASH"] {
         say(&format!("{name}: "));
-        all.push_str(&format!("{name}={}\n", read_line().ok_or(EMPTY)?.trim()));
+        all.push_str(&format!("{name}={}\n", read_line().ok_or(NO_MORE_INPUT)?.trim()));
     }
-    let bad = |e: std::io::Error| format!("{settings} cannot be written: {e}");
+    let bad = |e: std::io::Error| format!("{settings} cannot be written: {e}.");
     system::new_private_file(settings).and_then(|mut file| file.write_all(all.as_bytes())).map_err(bad)?;
     config::load(settings, true).map(|_| ()).inspect_err(|_| {
         let _ = std::fs::remove_file(settings);
@@ -70,7 +69,7 @@ pub async fn log_in(talk: &mut Talk, more: &[String]) -> Result<(), String> {
         let given = match state["state"].as_str() {
             Some("ready") => {
                 let user = &state["user"];
-                eprintln!("Logged in: {} ({})", user["first_name"].as_str().unwrap_or(""), user["id"]);
+                eprintln!("Logged in: {} ({}).", user["first_name"].as_str().unwrap_or(""), user["id"]);
                 return Ok(());
             }
             Some("password") => json!({ "login": login, "password": ask("Password: ", true).await? }),
@@ -103,7 +102,7 @@ pub async fn log_in(talk: &mut Talk, more: &[String]) -> Result<(), String> {
 fn params_of(given: &[String], home: &Path, raw: bool) -> Result<Value, String> {
     let object = |text: &str| match serde_json::from_str(text) {
         Ok(Value::Object(all)) => Ok(Value::Object(all)),
-        _ => Err("the parameters must be a JSON object".to_string()),
+        _ => Err("The parameters must be a JSON object.".to_string()),
     };
     match given {
         [one] if one == "-" => {
@@ -116,9 +115,9 @@ fn params_of(given: &[String], home: &Path, raw: bool) -> Result<Value, String> 
     }
     let mut all = Map::new();
     for one in given {
-        let (name, value) = one.split_once('=').ok_or_else(|| format!("{one} is not a parameter, write name=value"))?;
-        let value = match value.strip_prefix(FILE) {
-            Some(path) if !path.starts_with("//") => format!("{FILE}//{}", home.join(path).display()).into(),
+        let (name, value) = one.split_once('=').ok_or_else(|| format!("{one} is not a parameter. Write name=value."))?;
+        let value = match value.strip_prefix(FROM_FILE) {
+            Some(path) if !path.starts_with("//") => format!("{FROM_FILE}//{}", home.join(path).display()).into(),
             _ if raw => serde_json::from_str(value).unwrap_or_else(|_| value.into()),
             _ => value.into(),
         };
@@ -135,7 +134,7 @@ pub async fn call(talk: &mut Talk, mut given: &[String], home: &Path) -> Result<
             given = rest;
         }
     }
-    let (method, given) = given.split_first().ok_or("which method?")?;
+    let (method, given) = given.split_first().ok_or("Which method?")?;
     request["method"] = method.clone().into();
     request["params"] = params_of(given, home, method.starts_with("raw/"))?;
     let answer = talk.ask(request).await;

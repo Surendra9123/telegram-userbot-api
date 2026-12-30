@@ -5,14 +5,13 @@
 
 use crate::accounts::password::fresh;
 use crate::accounts::{signin, Account, ApiError};
+use crate::constants::texts::EMAIL_NOT_CONFIRMED;
 use crate::engine::keys::secret;
 use crate::methods::errors::plainly;
 use crate::methods::params::{person, target, Params};
 use crate::methods::table::picked;
 use serde_json::{json, Value};
 use std::rc::Rc;
-
-const NOT_CONFIRMED: &str = "EMAIL_UNCONFIRMED";
 
 fn named(e: &ApiError) -> &str {
     e.raw.split_once(' ').map_or("", |r| r.1)
@@ -23,16 +22,16 @@ pub async fn signed(me: &Rc<Account>, password: Option<String>, method: &str, as
         let about = me.call("account.getPassword", &json!({})).await.map_err(|e| plainly(e, ""))?;
         ask["password"] = match &password {
             Some(password) if about["has_password"] == true => signin::proof(about, password.clone()).await?,
-            None if about["has_password"] == true => return Err(ApiError::bad("the password of the account is needed")),
+            None if about["has_password"] == true => return Err(ApiError::bad("the password of the account is needed.")),
             _ => json!({ "_": "inputCheckPasswordEmpty" }),
         };
         match me.call(method, ask).await {
             Err(e) if named(&e) == "SRP_ID_INVALID" && again => {}
-            Err(e) if named(&e) == "PASSWORD_HASH_INVALID" => return Err(ApiError::bad("the password is wrong").like(&e)),
+            Err(e) if named(&e) == "PASSWORD_HASH_INVALID" => return Err(ApiError::bad("the password is wrong.").like(&e)),
             other => return other,
         }
     }
-    Err(ApiError::new(500, "Internal Server Error: the password could not be checked"))
+    Err(ApiError::new(500, "Internal Server Error: the password could not be checked."))
 }
 
 pub async fn state(me: &Rc<Account>) -> Result<Value, ApiError> {
@@ -51,7 +50,7 @@ pub async fn change(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError
             let random = secret::<32>().map_err(ApiError::from)?;
             let algo = about["new_algo"].clone();
             let work = tokio::task::spawn_blocking(move || fresh(&new, &algo, &random));
-            let mut settings = work.await.map_err(|_| ApiError::new(500, "Internal Server Error: the password could not be made"))?.map_err(ApiError::bad)?;
+            let mut settings = work.await.map_err(|_| ApiError::new(500, "Internal Server Error: the password could not be made."))?.map_err(ApiError::bad)?;
             settings["hint"] = params.whole_text("hint").unwrap_or_default().into();
             settings
         }
@@ -63,8 +62,8 @@ pub async fn change(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError
     }
     let mut ask = json!({ "new_settings": settings });
     match signed(me, params.whole_text("old_password"), "account.updatePasswordSettings", &mut ask).await {
-        Err(e) if !named(&e).starts_with(NOT_CONFIRMED) => Err(plainly(e, "")),
-        Ok(Value::Bool(false)) => Err(ApiError::bad("Telegram did not change the password")),
+        Err(e) if !named(&e).starts_with(EMAIL_NOT_CONFIRMED) => Err(plainly(e, "")),
+        Ok(Value::Bool(false)) => Err(ApiError::bad("Telegram did not change the password.")),
         _ => state(me).await,
     }
 }

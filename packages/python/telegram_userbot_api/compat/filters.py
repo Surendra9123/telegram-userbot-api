@@ -6,29 +6,24 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Callable, Dict, List, Optional, Union
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from . import enums, types
-from .handlers import run
+from .constants import COMMAND_WORDS, ESCAPED_MARKS, FIELD_FILTERS, GROUP_TYPES, MYSELF
+from .handlers import is_async, run
 
-ME = ("me", "self")
-GROUPS = ("GROUP", "SUPERGROUP", "FORUM")
-WORDS = re.compile(r"""(?P<mark>["'])(?P<inner>.*?)(?<!\\)(?P=mark)|(?P<word>\S+)""")
-ESCAPED = re.compile(r"""\\(["'])""")
-PRESENT = {
-    "text": "text", "caption": "caption", "forwarded": "forward_origin", "audio": "audio", "document": "document", "photo": "photo", "sticker": "sticker", "animation": "animation", "game": "game",
-    "giveaway": "giveaway", "giveaway_winners": "giveaway_winners", "gift_code": "premium_gift_code", "gift": "gift", "users_shared": "users_shared", "chat_shared": "chat_shared", "video": "video",
-    "media_group": "media_group_id", "voice": "voice", "video_note": "video_note", "contact": "contact", "venue": "venue", "web_page": "web_page", "poll": "poll", "dice": "dice", "quote": "quote",
-    "media_spoiler": "has_media_spoiler", "story": "story", "new_chat_members": "new_chat_members", "left_chat_member": "left_chat_member", "new_chat_title": "new_chat_title", "new_chat_photo": "new_chat_photo",
-    "delete_chat_photo": "delete_chat_photo", "group_chat_created": "group_chat_created", "supergroup_chat_created": "supergroup_chat_created", "channel_chat_created": "channel_chat_created",
-    "migrate_to_chat_id": "migrate_to_chat_id", "migrate_from_chat_id": "migrate_from_chat_id", "pinned_message": "pinned_message", "game_high_score": "game_high_score", "mentioned": "mentioned",
-    "via_bot": "via_bot", "video_chat_started": "video_chat_started", "video_chat_ended": "video_chat_ended", "video_chat_members_invited": "video_chat_members_invited",
-    "successful_payment": "successful_payment", "service": "service", "media": "media", "scheduled": "scheduled", "from_scheduled": "from_scheduled", "paid_message": "send_paid_messages_stars",
-}
+
+Step = Tuple[Callable[[Any, Any], Any], Any, bool]
 
 
 class Filter:
     fast: Optional[Callable[[Any, Any], Any]] = None
+    _is_async = True
+    _only_looks = False
+
+    def __init_subclass__(cls, **more: Any) -> None:
+        super().__init_subclass__(**more)
+        cls._is_async = is_async(cls.__call__)
 
     async def __call__(self, client: Any, update: Any) -> bool:
         if self.fast is None:
@@ -45,6 +40,17 @@ class Filter:
         return OrFilter(self, other)
 
 
+def steps_of(one: Any) -> Optional[Tuple[Step, ...]]:
+    if isinstance(one, AndFilter):
+        return one.steps
+    fast = getattr(one, "fast", None)
+    if fast is None:
+        return None
+    if isinstance(one, InvertFilter) and one._only_looks:
+        return ((one.base.fast, one.base, False),)
+    return ((fast, one if getattr(one, "_only_looks", False) else None, True),)
+
+
 async def asked(one: Any, client: Any, update: Any) -> bool:
     fast = getattr(one, "fast", None)
     return bool(fast(client, update) if fast is not None else await run(client, one, client, update))
@@ -54,6 +60,7 @@ class InvertFilter(Filter):
     def __init__(self, base: Any) -> None:
         self.base = base
         fast = getattr(base, "fast", None)
+        self._only_looks = getattr(base, "_only_looks", False)
         if fast is not None:
             self.fast = lambda client, update: not fast(client, update)
 
@@ -67,6 +74,7 @@ class PairFilter(Filter):
     def __init__(self, base: Any, other: Any) -> None:
         self.base, self.other = base, other
         one, two, stops_at = getattr(base, "fast", None), getattr(other, "fast", None), self.stops_at
+        self._only_looks = getattr(base, "_only_looks", False) and getattr(other, "_only_looks", False)
         if one is not None and two is not None:
             self.fast = lambda client, update: stops_at if bool(one(client, update)) is stops_at else bool(two(client, update))
 
@@ -75,7 +83,12 @@ class PairFilter(Filter):
 
 
 class AndFilter(PairFilter):
-    pass
+    steps: Optional[Tuple[Step, ...]] = None
+
+    def __init__(self, base: Any, other: Any) -> None:
+        super().__init__(base, other)
+        before, after = steps_of(base), steps_of(other)
+        self.steps = before + after if before and after else None
 
 
 class OrFilter(PairFilter):
@@ -87,7 +100,7 @@ def create(func: Callable[..., Any], name: Optional[str] = None, **kwargs: Any) 
 
 
 def quick(name: str, func: Callable[[Any, Any], Any]) -> Filter:
-    made = type(name.title().replace("_", "") + "Filter", (Filter,), {})()
+    made = type(name.title().replace("_", "") + "Filter", (Filter,), {"_only_looks": True})()
     made.fast = func
     return made
 
@@ -156,7 +169,7 @@ SPECIAL: Dict[str, Callable[[Any, Any], Any]] = {
     "location": is_place(False),
     "live_location": is_place(True),
     "private": in_chat("PRIVATE", "BOT"),
-    "group": in_chat(*GROUPS),
+    "group": in_chat(*GROUP_TYPES),
     "channel": in_chat("CHANNEL"),
     "direct": in_chat("DIRECT"),
     "forum": lambda _, update: getattr(chat_of(update), "is_forum", False),
@@ -172,13 +185,27 @@ SPECIAL: Dict[str, Callable[[Any, Any], Any]] = {
 }
 
 globals().update((name, quick(name, func)) for name, func in SPECIAL.items())
-globals().update((name, quick(name, present(field))) for name, field in PRESENT.items())
+globals().update((name, quick(name, present(field))) for name, field in FIELD_FILTERS.items())
+
+
+_last: Tuple[Any, str, Optional[str]] = (None, "", None)
+
+
+def words_of(given: Any) -> Tuple[Any, str, Optional[str]]:
+    global _last
+    known = _last
+    if known[0] is not given:
+        text = str(given)
+        _last = known = (given, text, text.lower() if text.isascii() else None)
+    return known
 
 
 class CommandFilter(Filter):
     def __init__(self, commands: List[str], prefixes: List[str], case_sensitive: bool) -> None:
         self.commands, self.prefixes, self.case_sensitive = commands, prefixes, case_sensitive
         self.known: Dict[str, "re.Pattern[str]"] = {}
+        starts = [prefix + command for prefix in prefixes for command in commands]
+        self.starts = tuple(start.lower() for start in starts) if "".join(starts).isascii() else None
         self.fast = self.found
 
     def pattern(self, username: str) -> "re.Pattern[str]":
@@ -192,13 +219,15 @@ class CommandFilter(Filter):
         message.command = None
         if not text:
             return False
-        text = str(text)
+        _, text, small = words_of(text)
+        if small is not None and self.starts is not None and not small.startswith(self.starts):
+            return False
         pattern = self.pattern(getattr(client.me, "username", None) or "")
         for prefix in self.prefixes:
             found = pattern.match(text, len(prefix)) if text.startswith(prefix) else None
             if found:
-                rest = WORDS.finditer(text, found.end())
-                message.command = [self.commands[(found.lastindex or 1) - 1], *(ESCAPED.sub(r"\1", word["inner"] or word["word"] or "") for word in rest)]
+                rest = COMMAND_WORDS.finditer(text, found.end())
+                message.command = [self.commands[(found.lastindex or 1) - 1], *(ESCAPED_MARKS.sub(r"\1", word["inner"] or word["word"] or "") for word in rest)]
                 return True
         return False
 
@@ -236,10 +265,11 @@ def regex(pattern: Union[str, "re.Pattern[str]"], flags: int = 0) -> Filter:
 
 class SetFilter(Filter, set):  # type: ignore[type-arg]
     __hash__ = object.__hash__  # type: ignore[assignment]
+    _only_looks = True
 
     def __init__(self, given: Any = None) -> None:
         every = [] if given is None else list(given) if isinstance(given, (list, tuple, set, frozenset, range)) else [given]
-        super().__init__("me" if one in ME else one.lower().strip("@") if isinstance(one, str) else one for one in every)
+        super().__init__("me" if one in MYSELF else one.lower().strip("@") if isinstance(one, str) else one for one in every)
         self.fast = self.found
 
     def names(self, one: Any) -> bool:

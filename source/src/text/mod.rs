@@ -7,31 +7,10 @@ pub mod html;
 pub mod markdown;
 
 use crate::accounts::peers::Peers;
+use crate::constants::formats::{DATE_FLAGS, ENTITIES, ENTITIES_BY_TELEGRAM, INSIDE_OUT};
 use crate::schema::encode::number;
-use crate::text::markdown::INSIDE_OUT;
 use crate::utils::utf16_len;
 use serde_json::{json, Map, Value};
-
-const SAME: [(&str, &str); 15] = [
-    ("mention", "messageEntityMention"),
-    ("hashtag", "messageEntityHashtag"),
-    ("cashtag", "messageEntityCashtag"),
-    ("bot_command", "messageEntityBotCommand"),
-    ("url", "messageEntityUrl"),
-    ("email", "messageEntityEmail"),
-    ("phone_number", "messageEntityPhone"),
-    ("bank_card_number", "messageEntityBankCard"),
-    ("ton_address", "messageEntityTonAddress"),
-    ("bold", "messageEntityBold"),
-    ("italic", "messageEntityItalic"),
-    ("underline", "messageEntityUnderline"),
-    ("strikethrough", "messageEntityStrike"),
-    ("spoiler", "messageEntitySpoiler"),
-    ("code", "messageEntityCode"),
-];
-
-const DATE_FLAGS: [(char, &str); 5] = [('w', "day_of_week"), ('d', "short_date"), ('D', "long_date"), ('t', "short_time"), ('T', "long_time")];
-const FOUND_BY_TELEGRAM: usize = 9;
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Span {
@@ -272,7 +251,7 @@ pub fn to_telegram(spans: &[Span], peers: &Peers) -> Value {
             "blockquote" => ("messageEntityBlockquote", json!({})),
             "expandable_blockquote" => ("messageEntityBlockquote", json!({ "collapsed": true })),
             "date_time" => ("messageEntityFormattedDate", date_flags(&s.arg)),
-            kind => (SAME[FOUND_BY_TELEGRAM..].iter().find(|(k, _)| *k == kind)?.1, json!({})),
+            kind => (ENTITIES[ENTITIES_BY_TELEGRAM..].iter().find(|(k, _)| *k == kind)?.1, json!({})),
         };
         let mut out = more;
         out["_"] = name.into();
@@ -316,7 +295,7 @@ pub fn from_telegram(entities: &Value, peers: &Peers) -> Value {
                 put("date_time_format", date_format(e).into());
                 "date_time"
             }
-            _ => SAME.iter().find(|(_, n)| *n == name)?.0,
+            _ => ENTITIES.iter().find(|(_, n)| *n == name)?.0,
         };
         put("type", kind.into());
         Some(Value::Object(out))

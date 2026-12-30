@@ -19,6 +19,7 @@ pub mod scheduled;
 pub mod send;
 
 use crate::accounts::{Account, ApiError};
+use crate::constants::formats::{MEDIA_KINDS, OTHER_KINDS};
 use crate::methods::params::Params;
 use crate::methods::table::{self, done, files, listed, messages, picked, sent, words, Row};
 use crate::shapes::{crypto, file};
@@ -44,9 +45,6 @@ pub const ROWS: &[Row] = &[
     Row("viewmessages", "messages.getMessagesViews", "chat_id>peer:chat message_ids>id:ints ?increment:flag=true", |_, a| listed(&a["views"], |v| picked(v, &[("views", "views"), ("forwards", "forwards"), ("reply_count", "replies.replies")]))),
 ];
 
-pub const MEDIA: [&str; 9] = ["photo", "live_photo", "video", "document", "animation", "audio", "voice", "video_note", "sticker"];
-pub const OTHERS: [&str; 7] = ["location", "venue", "contact", "dice", "poll", "checklist", "paid_media"];
-
 fn effects(me: &Rc<Account>, answer: &Value) -> Value {
     let sticker = |id: &Value| answer["documents"].as_array().into_iter().flatten().find(|d| d["id"] == *id && id.is_i64()).and_then(|d| file::sticker(d, me.id));
     let one = |e: &Value| {
@@ -63,12 +61,12 @@ fn effects(me: &Rc<Account>, answer: &Value) -> Value {
 
 pub async fn run(me: &Rc<Account>, method: &str, p: &Params) -> Result<Option<Value>, ApiError> {
     let sent = method.strip_prefix("send");
-    if let Some(kind) = sent.and_then(|what| MEDIA.iter().find(|m| m.replace('_', "") == what)) {
+    if let Some(kind) = sent.and_then(|what| MEDIA_KINDS.iter().find(|m| m.replace('_', "") == what)) {
         let chat = send::chat(me, p)?;
         me.find_chat(chat).await?;
         return media::one(me, kind, kind, p, chat).await.map(Some);
     }
-    if let Some(kind) = sent.and_then(|what| OTHERS.iter().find(|m| m.replace('_', "") == what)) {
+    if let Some(kind) = sent.and_then(|what| OTHER_KINDS.iter().find(|m| m.replace('_', "") == what)) {
         return content::send(me, p, kind).await.map(Some);
     }
     Ok(Some(match method {

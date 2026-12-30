@@ -4,12 +4,11 @@
 // SPDX-License-Identifier: MIT
 
 use crate::accounts::{Account, ApiError};
+use crate::constants::methods::PAGE;
 use crate::methods::errors::plainly;
 use crate::methods::params::{target, Params};
 use serde_json::{json, Value};
 use std::rc::Rc;
-
-const MOST: i64 = 100;
 
 pub async fn list(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let chat = target(me, params, "chat_id").await?;
@@ -23,7 +22,7 @@ pub async fn list(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> 
 
 fn ids(params: &Params) -> Result<Vec<i64>, ApiError> {
     let ids = if params.get("message_ids").is_some() { params.ids("message_ids")? } else { vec![params.message_id()?] };
-    if ids.is_empty() || ids.len() > MOST as usize { Err(ApiError::bad(format!("1 to {MOST} message identifiers are needed"))) } else { Ok(ids) }
+    if ids.is_empty() || ids.len() > PAGE as usize { Err(ApiError::bad(format!("1 to {PAGE} message identifiers are needed."))) } else { Ok(ids) }
 }
 
 pub async fn send(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {

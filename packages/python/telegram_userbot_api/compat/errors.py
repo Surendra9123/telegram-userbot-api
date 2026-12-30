@@ -5,18 +5,11 @@
 from __future__ import annotations
 
 import re
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-NAMES = Path(__file__).with_name("tables") / "errors.txt"
-WITH_TEXT = ("APNS_VERIFY_CHECK_", "INTEGRITY_CHECK_CLASSIC_", "RECAPTCHA_CHECK_")
-NUMBER = re.compile(r"_(\d+)")
-TEXTS = {"FILE_MIGRATE_X": "The file to be accessed is currently stored in DC{value}"}
-OWN = {
-    "chat not found": "PEER_ID_INVALID", "user not found": "PEER_ID_INVALID", "bot not found": "PEER_ID_INVALID", "message not found": "MESSAGE_ID_INVALID", "message text is empty": "MESSAGE_EMPTY",
-    "message to edit not found": "MESSAGE_ID_INVALID", "message to delete not found": "MESSAGE_ID_INVALID", "message to be replied not found": "REPLY_MESSAGE_ID_INVALID",
-    "message is not modified": "MESSAGE_NOT_MODIFIED", "query is too old": "QUERY_ID_INVALID", "file_id": "FILE_ID_INVALID", "wrong file identifier": "FILE_ID_INVALID",
-}
+from .constants import ERRORS_WITH_TEXT, ERROR_NUMBER, ERROR_TEXTS, OWN_ERRORS
+from .rows import rows
+
 _ids: Dict[Tuple[int, str], str] = {}
 _names: Dict[str, Tuple[int, str]] = {}
 _groups: Dict[int, str] = {}
@@ -52,7 +45,7 @@ class UnknownError(RPCError):
 
 class BadMsgNotification(Exception):
     def __init__(self, code: int):
-        super().__init__(f"[{code}] Telegram did not accept a packet")
+        super().__init__(f"[{code}] Telegram did not accept a packet.")
         self.code = code
 
 
@@ -75,7 +68,7 @@ class CDNFileHashMismatch(SecurityError):
 
 
 def load() -> None:
-    for line in NAMES.read_text(encoding="utf-8").splitlines():
+    for line in rows("errors"):
         number, group, *words = line.split(" ")
         code = int(number)
         _groups[code], _names[group] = group, (code, "")
@@ -97,7 +90,7 @@ def __getattr__(name: str) -> Any:
     first = next((name[:-n] for n, end in ((3, str(code)), (1, "X")) if about and name.endswith(end) and name[:-n] in _names), "")
     bases = (named(first), group) if first else (group,)
     words = "".join(f" {part.lower()}" if part != "X" else " {value}" for part in about.split("_"))[1:]
-    more = {"CODE": code, "__module__": __name__, "NAME": re.sub(r"(?<=[a-z])(?=[A-Z])", " ", _groups[code]), **({"ID": about, "MESSAGE": TEXTS.get(about) or f"{words[:1].upper()}{words[1:]}"} if about else {})}
+    more = {"CODE": code, "__module__": __name__, "NAME": re.sub(r"(?<=[a-z])(?=[A-Z])", " ", _groups[code]), **({"ID": about, "MESSAGE": ERROR_TEXTS.get(about) or f"{words[:1].upper()}{words[1:]}"} if about else {})}
     globals()[name] = type(name, bases, more)
     return globals()[name]
 
@@ -120,11 +113,11 @@ def again(name: str, words: Tuple[Any, ...], about: Dict[str, Any]) -> Exception
 
 
 def split(text: str) -> Tuple[str, Optional[str]]:
-    for start in WITH_TEXT:
+    for start in ERRORS_WITH_TEXT:
         if text.startswith(start):
             return start + "X", text[len(start):]
-    found = NUMBER.search(text)
-    return NUMBER.sub("_X", text), found and found[1]
+    found = ERROR_NUMBER.search(text)
+    return ERROR_NUMBER.sub("_X", text), found and found[1]
 
 
 def of(answer: Dict[str, Any], method: str) -> Exception:
@@ -138,7 +131,7 @@ def of(answer: Dict[str, Any], method: str) -> Exception:
         elif number == 504:
             return TimeoutError(plain)
         else:
-            code, name = str(number), next((there for start, there in OWN.items() if plain.startswith(start)), "")
+            code, name = str(number), next((there for start, there in OWN_ERRORS.items() if plain.startswith(start)), "")
     if not _names:
         load()
     number = abs(int(code or 0))

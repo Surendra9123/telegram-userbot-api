@@ -7,6 +7,9 @@ use super::history::fetch;
 use super::send::{self, deliver, flags, message_of};
 use super::{markup, media};
 use crate::accounts::{Account, ApiError};
+use crate::constants::formats::{RICH_FILES, RICH_LINKS, RICH_TEXTS};
+use crate::constants::methods::{DEEPEST_RICH, HEADING_LEVELS, MAP_SIZE, MEDIA_LIMIT};
+use crate::constants::names::RICH_BUTTON_STYLES;
 use crate::files::id::FileId;
 use crate::files::is_old;
 use crate::methods::errors::{friendly, plainly, unknown_number};
@@ -16,45 +19,6 @@ use crate::{text, utils};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::rc::Rc;
-
-pub const STYLES: [(&str, &str); 4] = [("primary", "bg_primary"), ("danger", "bg_danger"), ("success", "bg_success"), ("link", "link")];
-pub const TEXTS: [(&str, &str, &str); 15] = [
-    ("bold", "textBold", ""),
-    ("italic", "textItalic", ""),
-    ("underline", "textUnderline", ""),
-    ("strikethrough", "textStrike", ""),
-    ("spoiler", "textSpoiler", ""),
-    ("subscript", "textSubscript", ""),
-    ("superscript", "textSuperscript", ""),
-    ("marked", "textMarked", ""),
-    ("code", "textFixed", ""),
-    ("mention", "textMention", "username"),
-    ("hashtag", "textHashtag", "hashtag"),
-    ("cashtag", "textCashtag", "cashtag"),
-    ("bot_command", "textBotCommand", "bot_command"),
-    ("bank_card_number", "textBankCard", "bank_card_number"),
-    ("ton_address", "textTonAddress", "address"),
-];
-
-pub const LINKS: [(&str, &str, &str, &str); 3] = [
-    ("email_address", "textEmail", "email", "textAutoEmail"),
-    ("phone_number", "textPhone", "phone", "textAutoPhone"),
-    ("url", "textUrl", "url", "textAutoUrl"),
-];
-
-pub const FILES: [(&str, &str, &str, &str); 6] = [
-    ("photo", "photo", "pageBlockPhoto", "photo_id"),
-    ("video", "video", "pageBlockVideo", "video_id"),
-    ("animation", "animation", "pageBlockVideo", "video_id"),
-    ("audio", "audio", "pageBlockAudio", "audio_id"),
-    ("voice_note", "voice", "pageBlockAudio", "audio_id"),
-    ("document", "document", "pageBlockDocument", "document_id"),
-];
-
-const DEEPEST: usize = 40;
-const HEADINGS: usize = 6;
-const MAP: (i64, i64, i64) = (14, 600, 300);
-const LIMIT: f64 = 60.0;
 
 #[derive(Default)]
 struct Writer {
@@ -67,7 +31,7 @@ struct Writer {
 
 impl Writer {
     fn deeper<T>(&mut self, inside: impl FnOnce(&mut Self) -> Result<T, ApiError>) -> Result<T, ApiError> {
-        if self.depth >= DEEPEST {
+        if self.depth >= DEEPEST_RICH {
             return Err(wrong("the parts are nested too deeply"));
         }
         self.depth += 1;
@@ -92,11 +56,11 @@ impl Writer {
 
     fn formatted(&mut self, given: &Value) -> Result<Value, ApiError> {
         let kind = given["type"].as_str().ok_or_else(|| wrong("the type of a text is empty"))?;
-        if let Some((_, name, found_by_telegram)) = TEXTS.iter().find(|t| t.0 == kind) {
+        if let Some((_, name, found_by_telegram)) = RICH_TEXTS.iter().find(|t| t.0 == kind) {
             let text = self.text(&given["text"])?;
             return Ok(if found_by_telegram.is_empty() { json!({ "_": name, "text": text }) } else { text });
         }
-        if let Some((_, name, there, _)) = LINKS.iter().find(|l| l.0 == kind) {
+        if let Some((_, name, there, _)) = RICH_LINKS.iter().find(|l| l.0 == kind) {
             let mut out = json!({ "_": name, "text": self.text(&given["text"])? });
             out[*there] = word(&given[kind]).into();
             if kind == "url" {
@@ -133,7 +97,7 @@ impl Writer {
     fn button(&mut self, name: &str, given: &Value) -> Result<Value, ApiError> {
         let mut out = json!({ "_": name, "text": self.text(&given["text"])?, "type": markup::action(given)? });
         if let Some(style) = given["style"].as_str().filter(|s| !s.is_empty()) {
-            let (_, there) = STYLES.iter().find(|s| s.0 == style).ok_or_else(|| wrong("style of a button must be primary, danger, success or link"))?;
+            let (_, there) = RICH_BUTTON_STYLES.iter().find(|s| s.0 == style).ok_or_else(|| wrong("style of a button must be primary, danger, success or link"))?;
             out["style"] = json!({ "_": "richButtonStyle" });
             out["style"][*there] = true.into();
         }
@@ -198,7 +162,7 @@ impl Writer {
     }
 
     fn file(&mut self, kind: &str, given: &Value) -> Result<Value, ApiError> {
-        let (_, _, name, there) = FILES.iter().find(|f| f.0 == kind).ok_or_else(|| wrong("unknown media"))?;
+        let (_, _, name, there) = RICH_FILES.iter().find(|f| f.0 == kind).ok_or_else(|| wrong("unknown media"))?;
         let input = self.ready.pop_front().ok_or_else(|| wrong(&format!("the {kind} of a block is empty")))?;
         let mut out = json!({ "_": name, "caption": self.caption(&given["caption"])? });
         out[*there] = input["id"].clone();
@@ -223,7 +187,7 @@ impl Writer {
         Ok(match kind {
             "paragraph" => json!({ "_": "pageBlockParagraph", "text": self.text(&given["text"])? }),
             "heading" => {
-                let size = number(&given["size"]).unwrap_or(1).clamp(1, HEADINGS as i64);
+                let size = number(&given["size"]).unwrap_or(1).clamp(1, HEADING_LEVELS as i64);
                 json!({ "_": format!("pageBlockHeading{size}"), "text": self.text(&given["text"])? })
             }
             "pre" => json!({ "_": "pageBlockPreformatted", "text": self.text(&given["text"])?, "language": word(&given["language"]) }),
@@ -272,7 +236,7 @@ impl Writer {
                 let real = |name: &str| place[name].as_f64().or_else(|| place[name].as_str()?.parse().ok()).ok_or_else(|| wrong("the location of a map is empty"));
                 let int = |name: &str, usual: i64| number(&given[name]).filter(|n| *n > 0).unwrap_or(usual);
                 let geo = json!({ "_": "inputGeoPoint", "lat": real("latitude")?, "long": real("longitude")? });
-                json!({ "_": "inputPageBlockMap", "geo": geo, "zoom": int("zoom", MAP.0), "w": int("width", MAP.1), "h": int("height", MAP.2), "caption": self.caption(&given["caption"])? })
+                json!({ "_": "inputPageBlockMap", "geo": geo, "zoom": int("zoom", MAP_SIZE.0), "w": int("width", MAP_SIZE.1), "h": int("height", MAP_SIZE.2), "caption": self.caption(&given["caption"])? })
             }
             "buttons" => {
                 let buttons = list(&given["buttons"]).map(|b| self.button("pageButton", b)).collect::<Result<Vec<_>, _>>()?;
@@ -291,7 +255,7 @@ impl Writer {
 }
 
 fn wrong(what: &str) -> ApiError {
-    ApiError::bad(format!("can't parse the rich message: {what}"))
+    ApiError::bad(format!("can't parse the rich message: {what}."))
 }
 
 fn yes(value: &Value) -> bool {
@@ -307,8 +271,8 @@ pub fn list(value: &Value) -> impl Iterator<Item = &Value> {
 }
 
 fn files_in<'a>(blocks: &'a Value, out: &mut Vec<(&'static str, &'a Value)>, depth: usize) {
-    for block in list(blocks).filter(|_| depth < DEEPEST) {
-        if let Some((name, kind, ..)) = FILES.iter().find(|f| block["type"] == f.0) {
+    for block in list(blocks).filter(|_| depth < DEEPEST_RICH) {
+        if let Some((name, kind, ..)) = RICH_FILES.iter().find(|f| block["type"] == f.0) {
             if block[*name].is_object() {
                 out.push((kind, &block[*name]));
             }
@@ -338,7 +302,7 @@ pub async fn given(me: &Rc<Account>, about: &Value, files: &Files, chat: &Value)
         let mut ready = Vec::new();
         for one in list(&about["media"]) {
             let given = one["media"]["type"].as_str().unwrap_or("");
-            let (_, kind, ..) = FILES.iter().find(|f| f.0 == given || f.1 == given).ok_or_else(|| wrong("the type of a media is unknown"))?;
+            let (_, kind, ..) = RICH_FILES.iter().find(|f| f.0 == given || f.1 == given).ok_or_else(|| wrong("the type of a media is unknown"))?;
             let input = kept(me, kind, &one["media"], files, chat, &mut known).await?;
             let (name, there) = if *kind == "photo" { ("inputRichFilePhoto", "photo") } else { ("inputRichFileDocument", "document") };
             let mut file = json!({ "_": name, "id": word(&one["id"]) });
@@ -376,7 +340,7 @@ pub async fn given(me: &Rc<Account>, about: &Value, files: &Files, chat: &Value)
 }
 
 pub async fn in_params(me: &Rc<Account>, params: &Params, chat: &Value) -> Result<(Value, Vec<FileId>), ApiError> {
-    let about = params.whole("rich_message")?.filter(Value::is_object).ok_or_else(|| ApiError::bad("rich_message must be an object"))?;
+    let about = params.whole("rich_message")?.filter(Value::is_object).ok_or_else(|| ApiError::bad("rich_message must be an object."))?;
     given(me, &about, &params.files, chat).await
 }
 
@@ -394,17 +358,17 @@ pub async fn message(me: &Rc<Account>, params: &Params) -> Result<Value, ApiErro
     let random_id = utils::random_id();
     let mut ask = json!({ "peer": chat, "message": "", "random_id": random_id, "rich_message": rich });
     flags(params, &mut ask);
-    let mut answer = deliver(me, params, "messages.sendMessage", &mut ask, LIMIT).await;
+    let mut answer = deliver(me, params, "messages.sendMessage", &mut ask, MEDIA_LIMIT).await;
     if answer.as_ref().is_err_and(|e| is_old(&e.text)) && !known.is_empty() {
         media::renewed(me, &mut ask, &known).await?;
-        answer = deliver(me, params, "messages.sendMessage", &mut ask, LIMIT).await;
+        answer = deliver(me, params, "messages.sendMessage", &mut ask, MEDIA_LIMIT).await;
     }
     message_of(me, &answer.map_err(|e| friendly(e, "text"))?, random_id).ok_or_else(unknown_number)
 }
 
 pub async fn draft(me: &Rc<Account>, params: &Params, is_rich: bool) -> Result<Value, ApiError> {
     let chat = target(me, params, "chat_id").await?;
-    let id = params.int("draft_id").filter(|n| *n != 0).ok_or_else(|| ApiError::bad("draft_id must be a number other than 0"))?;
+    let id = params.int("draft_id").filter(|n| *n != 0).ok_or_else(|| ApiError::bad("draft_id must be a number other than 0."))?;
     let mut action = if is_rich {
         json!({ "_": "inputSendMessageRichMessageDraftAction", "rich_message": in_params(me, params, &chat.into()).await?.0 })
     } else {

@@ -11,33 +11,25 @@ pub mod webhook;
 
 pub use inbox::Inbox;
 
-use crate::accounts::peers::{chat_id_of, CHANNEL_BASE};
+use crate::accounts::peers::chat_id_of;
 use crate::accounts::{Account, ApiError, App};
+use crate::constants::accounts::LONGEST_WAIT;
+use crate::constants::telegram::{CHANNEL_BASE, TEST_SERVERS};
+use crate::constants::updates::{AROUND_MARK, BOT, CHANNEL_LIMIT, COMMON, COMPLETED_WITHIN, LONGEST_READER_REST, PLACE_LIMIT, QUERY, RETRY_MAX, SHOW_REFUSED_AFTER, STATE_MARK, USUAL_UPDATES};
 use crate::engine::network::book;
 use crate::engine::session::Event;
-use crate::engine::{pause, TEST};
+use crate::engine::pause;
 use crate::methods::params::{Files, Params};
 use crate::shapes::message::may_change_quietly;
 use crate::storage::Change;
 use crate::utils::{self, log};
 use crate::methods;
-use inbox::{BOT, COMMON, Held, Mark, QUERY, Step, Wanted};
+use inbox::{Held, Mark, Step, Wanted};
 use rules::{Handler, Handlers};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use tokio::sync::mpsc;
-
-const LONGEST_REST: f64 = 1.0;
-const LONGEST_WAIT: f64 = 50.0;
-const PLACE_LIMIT: f64 = 15.0;
-const CHANNEL_LIMIT: i32 = 100;
-const RETRY_MAX: f64 = 5.0;
-const SHOW_REFUSED_AFTER: f64 = 5.0;
-const STATE: &str = " state";
-const AROUND: &str = " around";
-const COMPLETED_WITHIN: f64 = 5.0;
-const WITH_REPLY: [&str; 4] = ["message", "edited_message", "channel_post", "edited_channel_post"];
 
 pub async fn run(me: Rc<Account>, mut events: mpsc::UnboundedReceiver<Event>) {
     while !me.closed.get() {
@@ -66,7 +58,7 @@ fn on_event(me: &Rc<Account>, event: Event) {
             match me.app.schema.read_object(&data) {
                 Ok(value) => take(me, value, me.pool().first_up() == Some(session), false),
                 Err(e) => {
-                    crate::warning!("[{}] an update cannot be read ({e}), asking Telegram for it again", me.id);
+                    crate::warning!("[{}] An update cannot be read ({e}). Asking Telegram for it again.", me.id);
                     me.inbox.borrow_mut().line(COMMON).wanted = true;
                 }
             }
@@ -80,7 +72,7 @@ fn look(me: &Rc<Account>) -> f64 {
     let album = kinds::albums(me, utils::now());
     let (due, loose, rest) = me.inbox.borrow_mut().due(utils::now());
     for place in &due {
-        crate::debug!("[{}] asks Telegram for missed updates of {}", me.id, named(*place));
+        crate::debug!("[{}] Asking Telegram for missed updates of {}.", me.id, named(*place));
     }
     for (place, steps) in loose {
         apply(me, place, steps);
@@ -93,7 +85,7 @@ fn look(me: &Rc<Account>) -> f64 {
         tokio::task::spawn_local(catch_up(me.clone(), place));
     }
     act(me);
-    rest.min(album).min(LONGEST_REST)
+    rest.min(album).min(LONGEST_READER_REST)
 }
 
 fn named(place: i64) -> String {
@@ -170,7 +162,7 @@ fn note_chats(value: &mut Value) {
             _ => continue,
         };
         if let Some(chat) = chats.as_array().and_then(|all| all.iter().find(|c| c["id"] == id)) {
-            update[STATE] = chat.clone();
+            update[STATE_MARK] = chat.clone();
         }
     }
 }
@@ -188,11 +180,11 @@ fn surround(update: &mut Value, users: &Value, chats: &Value) {
     let mut ids = HashSet::new();
     named_in(update, "", &mut ids);
     let those = |all: &Value| all.as_array().into_iter().flatten().filter(|one| one["id"].as_i64().is_some_and(|id| ids.contains(&id))).cloned().collect::<Vec<_>>();
-    update[AROUND] = json!([those(users), those(chats)]);
+    update[AROUND_MARK] = json!([those(users), those(chats)]);
 }
 
 pub fn alone(mut update: Value) -> Value {
-    [STATE, AROUND].iter().for_each(|name| drop(update.as_object_mut().and_then(|u| u.remove(*name))));
+    [STATE_MARK, AROUND_MARK].iter().for_each(|name| drop(update.as_object_mut().and_then(|u| u.remove(*name))));
     update
 }
 
@@ -219,8 +211,8 @@ fn mark(me: &Account, update: &Value) {
 
 fn one(me: &Account, update: Value, first: bool, own: bool) {
     match update["_"].as_str() {
-        Some("updateDcOptions") => book::learn_more(me.home() > TEST, &update["dc_options"]),
-        Some("updateConfig") => book::ask_again(me.home() > TEST),
+        Some("updateDcOptions") => book::learn_more(me.home() > TEST_SERVERS, &update["dc_options"]),
+        Some("updateConfig") => book::ask_again(me.home() > TEST_SERVERS),
         Some("updateChatDefaultBannedRights") => me.learn_rights(&update),
         _ => {}
     }
@@ -279,7 +271,7 @@ fn tell(me: &Account, place: i64, pts: Option<i64>, mut update: Value, held: boo
     if message["out"] == true || pts.is_some() && name.starts_with("updateDelete") {
         let mut inbox = me.inbox.borrow_mut();
         if marks.iter().any(|m| inbox.is_own(m)) {
-            crate::debug!("[{}] {name} comes from an own request and is not reported", me.id);
+            crate::debug!("[{}] {name} comes from an own request and is not reported.", me.id);
             return;
         }
         if let Some(before) = inbox.open_calls().filter(|_| !held) {
@@ -294,7 +286,7 @@ fn tell(me: &Account, place: i64, pts: Option<i64>, mut update: Value, held: boo
         }
         marks.into_iter().for_each(|m| inbox.mark(m));
     }
-    let [state, mut around] = [STATE, AROUND].map(|name| update.as_object_mut().and_then(|u| u.remove(name)).unwrap_or_default());
+    let [state, mut around] = [STATE_MARK, AROUND_MARK].map(|name| update.as_object_mut().and_then(|u| u.remove(name)).unwrap_or_default());
     if me.inbox.borrow().wants("raw") {
         push(me, "raw", &update);
     }
@@ -318,13 +310,13 @@ fn tell(me: &Account, place: i64, pts: Option<i64>, mut update: Value, held: boo
     let content = || me.inbox.borrow().recent.content(chat_id_of(&message["peer_id"])?, message["id"].as_i64()?);
     let before = if is_quiet { content() } else { None };
     let Some(mut body) = me.message(message) else {
-        crate::debug!("[{}] {name} has no message that can be shown", me.id);
+        crate::debug!("[{}] {name} has no message that can be shown.", me.id);
         return;
     };
     if is_quiet {
         let is_same = if before.is_some() { before == content() } else { !may_change_quietly(&body, me.id) };
         if is_same {
-            crate::debug!("[{}] {name} changes nothing in the message and is not reported", me.id);
+            crate::debug!("[{}] {name} changes nothing in the message and is not reported.", me.id);
             return;
         }
         if before.is_none() {
@@ -337,7 +329,7 @@ fn tell(me: &Account, place: i64, pts: Option<i64>, mut update: Value, held: boo
     if me.inbox.borrow().wants(kind) {
         push(me, kind, &body);
     } else {
-        crate::debug!("[{}] {kind} is not among the wanted kinds of updates", me.id);
+        crate::debug!("[{}] {kind} is not among the wanted kinds of updates.", me.id);
     }
 }
 
@@ -363,7 +355,7 @@ fn missing_in(kind: &str, body: &Value) -> Option<&'static str> {
     match kind {
         _ if is_apart(body) || is_apart(&body["message"]) => None,
         "callback_query" if is_stub(&body["message"]) || is_stub(&body["message"]["reply_to_message"]) => Some("message"),
-        kind if WITH_REPLY.contains(&kind) => ["reply_to_message", "pinned_message"].into_iter().find(|name| is_stub(&body[*name])),
+        kind if USUAL_UPDATES.contains(&kind) => ["reply_to_message", "pinned_message"].into_iter().find(|name| is_stub(&body[*name])),
         _ => None,
     }
 }
@@ -400,7 +392,7 @@ async fn finish_line(me: Rc<Account>, chat: i64) {
         let Some((kind, mut body)) = next else { break };
         if let Some(name) = missing_in(&kind, &body) {
             if let Err(e) = complete(&me, chat, &kind, name, &mut body).await {
-                crate::notice!("[{}] the message behind an update cannot be fetched: {}", me.id, e.text);
+                crate::notice!("[{}] The message behind an update cannot be fetched: {}", me.id, e.text);
             }
         }
         queue(&me, &kind, &body);
@@ -415,14 +407,14 @@ async fn finish_line(me: Rc<Account>, chat: i64) {
 
 fn queue(me: &Account, kind: &str, body: &Value) {
     if me.meter.blocked.get() || me.app.disk_is_full.get() {
-        crate::debug!("[{}] {kind} is dropped, {}", me.id, if me.meter.blocked.get() { "the account is blocked" } else { "the disk is full" });
+        crate::debug!("[{}] {kind} is dropped because {}.", me.id, if me.meter.blocked.get() { "the account is blocked" } else { "the disk is full" });
         return;
     }
     let handlers = me.inbox.borrow().handlers.clone();
     let mut told = None;
     if let Some((number, handlers)) = handlers {
         let found = handlers.sort(me.id, kind, body);
-        crate::debug!("[{}] {kind} fits {} handlers inside the program and {} of the client", me.id, found.act.len(), found.told.len());
+        crate::debug!("[{}] {kind} fits {} handlers inside the program and {} of the client.", me.id, found.act.len(), found.told.len());
         plan(me, found.act, body);
         if found.told.is_empty() {
             return;
@@ -431,11 +423,11 @@ fn queue(me: &Account, kind: &str, body: &Value) {
     }
     let mut inbox = me.inbox.borrow_mut();
     if let Some((id, date, text)) = inbox.push(kind, body, told) {
-        crate::debug!("[{}] {kind} is update {id}, {} bytes, {} are waiting", me.id, text.len(), inbox.waiting());
+        crate::debug!("[{}] {kind} is update {id} with {} bytes; {} are waiting.", me.id, text.len(), inbox.waiting());
         inbox.pending.push(Change::Update(id, date, text));
     } else if inbox.complain() {
         let (waiting, dropped) = (inbox.waiting(), inbox.dropped());
-        crate::warning!("[{}] {waiting} updates are waiting and nobody collects them, new ones are dropped until there is room ({dropped} since the start)", me.id);
+        crate::warning!("[{}] {waiting} updates are waiting, and nobody collects them. New ones are dropped until there is room ({dropped} since the start).", me.id);
     }
 }
 
@@ -484,7 +476,7 @@ pub async fn carry_out(me: &Rc<Account>, handlers: &Handlers, handler: &Handler,
             }
         };
         if done.is_ok() {
-            crate::debug!("[{}] {} of handler {} is done", me.id, action.method, handler.id);
+            crate::debug!("[{}] {} of handler {} is done.", me.id, action.method, handler.id);
         }
         if let Err(e) = done {
             crate::notice!("[{}] {} of handler {} failed: {}", me.id, action.method, handler.id, e.text);
@@ -510,11 +502,11 @@ fn expire(me: &Account) {
     let mut inbox = me.inbox.borrow_mut();
     if inbox.expire() {
         let oldest = inbox.oldest();
-        crate::debug!("[{}] updates that nobody collected in time are removed, {} are left", me.id, inbox.waiting());
+        crate::debug!("[{}] Updates that nobody collected in time are removed; {} are left.", me.id, inbox.waiting());
         inbox.pending.push(Change::Confirmed(oldest));
     }
     if let Some(count) = inbox.expired() {
-        crate::info!("[{}] {count} updates were not collected in time and are gone, {} are waiting, this is told once an hour", me.id, inbox.waiting());
+        crate::info!("[{}] {count} updates were not collected in time and are gone; {} are waiting. This is told once an hour.", me.id, inbox.waiting());
     }
 }
 
@@ -565,13 +557,13 @@ async fn catch_up(me: Rc<Account>, place: i64) {
     let of_bot = if place == COMMON { me.inbox.borrow_mut().caught_up(BOT, began, failed, RETRY_MAX).0 } else { Vec::new() };
     let took = (utils::now() - began) * 1000.0;
     if let Ok(count) = &result {
-        crate::log_at!(if *count > 0 && place == COMMON { log::INFO } else { log::DEBUG }, "[{}] {count} missed updates of {} came in {took:.0} ms", me.id, named(place));
+        crate::log_at!(if *count > 0 && place == COMMON { log::INFO } else { log::DEBUG }, "[{}] {count} missed updates of {} came in {took:.0} ms.", me.id, named(place));
     }
     if let Err(e) = result {
         let place = named(place);
-        crate::debug!("[{}] missed updates of {place} cannot be fetched, try {fails}: {}", me.id, e.text);
+        crate::debug!("[{}] Missed updates of {place} cannot be fetched (try {fails}): {}", me.id, e.text);
         if fails > 1 && fails.is_power_of_two() && !me.closed.get() && me.gone.borrow().is_none() {
-            crate::warning!("[{}] missed updates of {place} cannot be fetched ({}), trying again", me.id, e.text);
+            crate::warning!("[{}] Missed updates of {place} cannot be fetched ({}). Trying again.", me.id, utils::unended(&e.text));
         }
     }
     apply(&me, place, ready);
@@ -598,7 +590,7 @@ async fn common(me: &Rc<Account>) -> Result<usize, ApiError> {
         }
         let mut answer = match me.call("updates.getDifference", &json!({ "pts": pts, "qts": qts, "date": date })).await {
             Err(e) if e.text.contains("PERSISTENT_TIMESTAMP_INVALID") || e.text.contains("PERSISTENT_TIMESTAMP_EMPTY") => {
-                crate::error!("[{}] Telegram no longer knows the position in the updates, starting from the newest one", me.id);
+                crate::error!("[{}] Telegram no longer knows the position in the updates. Starting from the newest one.", me.id);
                 me.inbox.borrow_mut().move_to(COMMON, 0);
                 continue;
             }
@@ -615,7 +607,7 @@ async fn common(me: &Rc<Account>) -> Result<usize, ApiError> {
                 me.inbox.borrow_mut().set_position(&state, kind == "updates.difference");
             }
             "updates.differenceTooLong" => {
-                crate::warning!("[{}] too many updates were missed, Telegram skips some of them", me.id);
+                crate::warning!("[{}] Too many updates were missed. Telegram skips some of them.", me.id);
                 me.inbox.borrow_mut().fetched(COMMON, whole_number(&answer["pts"]), false);
             }
             _ => me.inbox.borrow_mut().fetched(COMMON, pts, true),
@@ -672,7 +664,7 @@ async fn channel(me: &Rc<Account>, place: i64) -> Result<usize, ApiError> {
         let ask = json!({ "channel": -CHANNEL_BASE - place, "filter": { "_": "channelMessagesFilterEmpty" }, "pts": pts, "limit": CHANNEL_LIMIT });
         let mut answer = match me.call("updates.getChannelDifference", &ask).await {
             Err(e) if e.code == 400 || e.code == 403 => {
-                crate::notice!("[{}] channel {} gives no missed updates: {}", me.id, -CHANNEL_BASE - place, e.text);
+                crate::notice!("[{}] Channel {} gives no missed updates: {}", me.id, -CHANNEL_BASE - place, e.text);
                 me.inbox.borrow_mut().move_to(place, 0);
                 return Ok(count);
             }
@@ -682,7 +674,7 @@ async fn channel(me: &Rc<Account>, place: i64) -> Result<usize, ApiError> {
             return Ok(count);
         }
         let next = if answer["_"] == "updates.channelDifferenceTooLong" {
-            crate::warning!("[{}] too many updates of channel {} were missed, Telegram skips some of them", me.id, -CHANNEL_BASE - place);
+            crate::warning!("[{}] Too many updates of channel {} were missed. Telegram skips some of them.", me.id, -CHANNEL_BASE - place);
             whole_number(&answer["dialog"]["pts"])
         } else {
             count += missed(me, place, &mut answer);
@@ -713,7 +705,7 @@ pub async fn texts(me: &Account, wanted: Vec<Wanted>) -> Result<Vec<(i64, String
         (None, _) => HashMap::new(),
         (Some(from), to) => {
             let read = me.store.read(from, to.unwrap_or(from)).await;
-            read.ok_or_else(|| ApiError::new(500, "Internal Server Error: the waiting updates cannot be read from the disk"))?.into_iter().collect()
+            read.ok_or_else(|| ApiError::new(500, "Internal Server Error: the waiting updates cannot be read from the disk."))?.into_iter().collect()
         }
     };
     let mut out = Vec::with_capacity(wanted.len());
@@ -721,7 +713,7 @@ pub async fn texts(me: &Account, wanted: Vec<Wanted>) -> Result<Vec<(i64, String
         if let Some(text) = text.or_else(|| found.remove(&id)) {
             out.push((id, text));
         } else if me.inbox.borrow_mut().delivered(id) {
-            crate::error!("[{}] the waiting update {id} is damaged and left out", me.id);
+            crate::error!("[{}] The waiting update {id} is damaged and left out.", me.id);
             me.inbox.borrow_mut().pending.push(Change::Delivered(id));
         }
     }
@@ -804,10 +796,10 @@ pub async fn next(me: &Account, offset: i64, limit: usize, timeout: f64, allowed
             return Ok((last, found));
         }
         if me.closed.get() {
-            return Err(ApiError::new(401, "Unauthorized: the account was logged out"));
+            return Err(ApiError::new(401, "Unauthorized: the account was logged out."));
         }
         if me.meter.blocked.get() {
-            return Err(ApiError::new(403, "Forbidden: this account was blocked by the administrator of this server"));
+            return Err(ApiError::new(403, "Forbidden: this account was blocked by the administrator of this server."));
         }
         tokio::select! {
             _ = woken => {}

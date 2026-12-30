@@ -5,12 +5,12 @@
 
 use super::pattern::Pattern;
 use crate::accounts::ApiError;
+use crate::constants::updates::{DEEPEST_RULE, TEXT_FIELDS};
 use crate::schema::encode::number;
-use serde_json::{Map, Value};
-use std::collections::HashSet;
-use std::rc::Rc;
-
-const DEEPEST: usize = 50;
+use serde_json::{json, Map, Value};
+use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::{HashMap, HashSet};
+use std::rc::{Rc, Weak};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Answer {
@@ -21,17 +21,22 @@ enum Answer {
 
 type Path = Vec<Box<str>>;
 
+struct Shared {
+    rule: Rule,
+    seen: Cell<(u64, Answer)>,
+}
+
 enum Rule {
     There(Path),
     In(Path, Vec<Value>),
     Who(Path, HashSet<i64>, HashSet<String>, bool),
     Mine,
-    Command(HashSet<String>, Vec<String>),
+    Command(Vec<String>, Vec<String>),
     Contains(Vec<String>),
     Pattern(Option<Pattern>),
-    And(Vec<Rule>),
-    Or(Vec<Rule>),
-    Not(Box<Rule>),
+    And(Vec<Rc<Shared>>),
+    Or(Vec<Rc<Shared>>),
+    Not(Rc<Shared>),
     Ask,
 }
 
@@ -40,12 +45,26 @@ pub struct Action {
     pub params: Map<String, Value>,
 }
 
+thread_local! {
+    static RULES: RefCell<HashMap<String, Weak<Shared>>> = RefCell::default();
+    static HANDLERS: RefCell<HashMap<String, Weak<Handler>>> = RefCell::default();
+    static ROUND: Cell<u64> = const { Cell::new(0) };
+}
+
+struct Update<'a> {
+    body: &'a Value,
+    me: i64,
+    round: u64,
+    words: OnceCell<&'a str>,
+    small: OnceCell<String>,
+    named: RefCell<Vec<(Vec<String>, Option<(&'a str, String)>)>>,
+}
+
 pub struct Handler {
-    given: Value,
     pub id: i64,
     group: i64,
     kinds: Vec<String>,
-    rule: Rule,
+    rule: Rc<Shared>,
     alone: bool,
     pub actions: Vec<Action>,
 }
@@ -62,10 +81,8 @@ pub struct Found {
     pub act: Vec<Rc<Handler>>,
 }
 
-const WORDS: [&str; 5] = ["text", "caption", "data", "query", "invoice_payload"];
-
 fn path(value: &Value) -> Result<Path, ApiError> {
-    let text = value.as_str().ok_or_else(|| ApiError::bad("a filter needs the name of a field"))?;
+    let text = value.as_str().ok_or_else(|| ApiError::bad("a filter needs the name of a field."))?;
     Ok(text.split('.').map(Into::into).collect())
 }
 
@@ -86,25 +103,70 @@ fn texts(value: Option<&Value>) -> impl Iterator<Item = &str> {
 }
 
 fn words(body: &Value) -> &str {
-    WORDS.iter().find_map(|name| body[*name].as_str()).unwrap_or("")
+    TEXT_FIELDS.iter().find_map(|name| body[*name].as_str()).unwrap_or("")
 }
 
 fn is_space(c: char) -> bool {
     c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
 }
 
-fn is_command(text: &str, names: &HashSet<String>, starts: &[String]) -> bool {
-    let Some(rest) = starts.iter().find_map(|start| text.strip_prefix(start.as_str())) else { return false };
-    let first = rest.split(is_space).next().unwrap_or("");
-    let name = first.split('@').next().unwrap_or("");
-    names.contains(name) || names.contains(&name.to_lowercase())
+fn command<'a>(text: &'a str, starts: &[String]) -> Option<(&'a str, String)> {
+    let rest = starts.iter().find_map(|start| text.strip_prefix(start.as_str()))?;
+    let name = rest.split(is_space).next()?.split('@').next()?;
+    Some((name, name.to_lowercase()))
+}
+
+fn known_or<T>(all: &'static std::thread::LocalKey<RefCell<HashMap<String, Weak<T>>>>, given: &Value, make: impl FnOnce() -> Result<T, ApiError>) -> Result<Rc<T>, ApiError> {
+    let key = given.to_string();
+    if let Some(known) = all.with_borrow(|all| all.get(&key).and_then(Weak::upgrade)) {
+        return Ok(known);
+    }
+    let made = Rc::new(make()?);
+    all.with_borrow_mut(|all| all.insert(key, Rc::downgrade(&made)));
+    Ok(made)
+}
+
+impl<'a> Update<'a> {
+    fn new(body: &'a Value, me: i64) -> Self {
+        Update { body, me, round: ROUND.replace(ROUND.get() + 2) + 2, words: OnceCell::new(), small: OnceCell::new(), named: RefCell::default() }
+    }
+
+    fn words(&self) -> &'a str {
+        self.words.get_or_init(|| words(self.body))
+    }
+
+    fn is_command(&self, names: &[String], starts: &[String]) -> bool {
+        let mut named = self.named.borrow_mut();
+        let at = named.iter().position(|known| known.0 == starts).unwrap_or_else(|| {
+            named.push((starts.to_vec(), command(self.words(), starts)));
+            named.len() - 1
+        });
+        named[at].1.as_ref().is_some_and(|(name, small)| names.iter().any(|one| one == name || one == small))
+    }
+}
+
+impl Shared {
+    fn read(given: &Value, depth: usize) -> Result<Rc<Self>, ApiError> {
+        known_or(&RULES, given, || Ok(Shared { rule: Rule::read(given, depth)?, seen: Cell::new((0, Answer::No)) }))
+    }
+
+    fn look(&self, update: &Update, alone: bool) -> Answer {
+        let round = update.round + alone as u64;
+        let (seen, answer) = self.seen.get();
+        if seen == round {
+            return answer;
+        }
+        let answer = self.rule.look(update, alone);
+        self.seen.set((round, answer));
+        answer
+    }
 }
 
 impl Rule {
     fn read(given: &Value, depth: usize) -> Result<Self, ApiError> {
         let all = list(Some(given));
-        let (Some(name), true) = (all.first().and_then(Value::as_str), depth < DEEPEST) else { return Err(ApiError::bad("a filter must be a list with its name in front")) };
-        let more = |all: &[Value]| all.iter().map(|one| Rule::read(one, depth + 1)).collect::<Result<Vec<_>, _>>();
+        let (Some(name), true) = (all.first().and_then(Value::as_str), depth < DEEPEST_RULE) else { return Err(ApiError::bad("a filter must be a list with its name in front.")) };
+        let more = |all: &[Value]| all.iter().map(|one| Shared::read(one, depth + 1)).collect::<Result<Vec<_>, _>>();
         Ok(match name {
             "there" => Rule::There(path(&given[1])?),
             "in" => Rule::In(path(&given[1])?, all[2..].to_vec()),
@@ -119,23 +181,24 @@ impl Rule {
             "regex" => Rule::Pattern(Pattern::new(given[1].as_str().unwrap_or(""), given[2].as_str().unwrap_or(""))),
             "and" => Rule::And(more(&all[1..])?),
             "or" => Rule::Or(more(&all[1..])?),
-            "not" => Rule::Not(Box::new(Rule::read(&given[1], depth + 1)?)),
+            "not" => Rule::Not(Shared::read(&given[1], depth + 1)?),
             "ask" => Rule::Ask,
-            _ => return Err(ApiError::bad(format!("there is no filter {name}"))),
+            _ => return Err(ApiError::bad(format!("there is no filter {name}."))),
         })
     }
 
     fn alone(&self) -> bool {
         match self {
-            Rule::And(all) | Rule::Or(all) => all.iter().all(Rule::alone),
-            Rule::Not(one) => one.alone(),
+            Rule::And(all) | Rule::Or(all) => all.iter().all(|one| one.rule.alone()),
+            Rule::Not(one) => one.rule.alone(),
             Rule::Pattern(pattern) => pattern.as_ref().is_some_and(|p| p.exact),
             Rule::Ask => false,
             _ => true,
         }
     }
 
-    fn look(&self, body: &Value, me: i64, alone: bool) -> Answer {
+    fn look(&self, update: &Update, alone: bool) -> Answer {
+        let (body, me) = (update.body, update.me);
         let sure = |yes: bool| if yes { Answer::Yes } else { Answer::No };
         let nearly = |yes: bool| if yes && !alone { Answer::Ask } else { sure(yes) };
         match self {
@@ -146,17 +209,17 @@ impl Rule {
                 ids.contains(&id) || *myself && id == me || !names.is_empty() && who["username"].as_str().is_some_and(|name| names.contains(&name.to_lowercase()))
             })),
             Rule::Mine => sure(body["outgoing"] == true || at(body, &["from".into()]).is_some_and(|who| who["id"] == me)),
-            Rule::Command(names, starts) => nearly(is_command(words(body), names, starts)),
+            Rule::Command(names, starts) => nearly(update.is_command(names, starts)),
             Rule::Contains(parts) => {
-                let text = words(body).to_lowercase();
+                let text = update.small.get_or_init(|| update.words().to_lowercase());
                 sure(parts.iter().any(|part| text.contains(part.as_str())))
             }
-            Rule::Pattern(Some(pattern)) if pattern.is_odd(words(body)) => Answer::Ask,
-            Rule::Pattern(pattern) => nearly(pattern.as_ref().is_none_or(|p| p.fits(words(body)))),
+            Rule::Pattern(Some(pattern)) if pattern.is_odd(update.words()) => Answer::Ask,
+            Rule::Pattern(pattern) => nearly(pattern.as_ref().is_none_or(|p| p.fits(update.words()))),
             Rule::And(all) => {
                 let mut out = Answer::Yes;
                 for one in all {
-                    match one.look(body, me, alone) {
+                    match one.look(update, alone) {
                         Answer::No => return Answer::No,
                         Answer::Ask => out = Answer::Ask,
                         Answer::Yes => {}
@@ -167,7 +230,7 @@ impl Rule {
             Rule::Or(all) => {
                 let mut out = Answer::No;
                 for one in all {
-                    match one.look(body, me, alone) {
+                    match one.look(update, alone) {
                         Answer::No => {}
                         Answer::Ask => out = Answer::Ask,
                         Answer::Yes => return if out == Answer::Ask { out } else { Answer::Yes },
@@ -175,7 +238,7 @@ impl Rule {
                 }
                 out
             }
-            Rule::Not(one) => match one.look(body, me, alone) {
+            Rule::Not(one) => match one.look(update, alone) {
                 Answer::No => Answer::Yes,
                 Answer::Ask => Answer::Ask,
                 Answer::Yes => Answer::No,
@@ -187,28 +250,30 @@ impl Rule {
 
 impl Handler {
     fn read(given: &Value) -> Result<Self, ApiError> {
-        let id = given["id"].as_i64().filter(|id| *id > 0).ok_or_else(|| ApiError::bad("a handler needs an id above 0"))?;
+        let everything = json!(["and"]);
+        let id = given["id"].as_i64().filter(|id| *id > 0).ok_or_else(|| ApiError::bad("a handler needs an id above 0."))?;
         let kinds: Vec<String> = texts(given.get("kinds")).map(str::to_lowercase).collect();
         if kinds.is_empty() {
-            return Err(ApiError::bad(format!("handler {id} has no kinds of updates")));
+            return Err(ApiError::bad(format!("handler {id} has no kinds of updates.")));
         }
-        let rule = if given["filter"].is_null() { Rule::And(Vec::new()) } else { Rule::read(&given["filter"], 0)? };
+        let rule = Shared::read(if given["filter"].is_null() { &everything } else { &given["filter"] }, 0)?;
         let action = |one: &Value| match (one["method"].as_str(), one["params"].as_object()) {
             (Some(method), Some(params)) => Ok(Action { method: method.into(), params: params.clone() }),
-            _ => Err(ApiError::bad(format!("an action of handler {id} needs method and params"))),
+            _ => Err(ApiError::bad(format!("an action of handler {id} needs method and params."))),
         };
         let actions = list(given.get("actions")).iter().map(action).collect::<Result<Vec<_>, _>>()?;
-        let alone = !actions.is_empty() && rule.alone();
-        Ok(Handler { given: given.clone(), id, group: given["group"].as_i64().unwrap_or(0), kinds, rule, alone, actions })
+        let alone = !actions.is_empty() && rule.rule.alone();
+        Ok(Handler { id, group: given["group"].as_i64().unwrap_or(0), kinds, rule, alone, actions })
     }
 }
 
 impl Handlers {
-    pub fn read(given: &Value, before: Option<Rc<Handlers>>, patience: f64, failed: Box<dyn Fn(&ApiError)>) -> Result<Self, ApiError> {
-        let all = given.as_array().ok_or_else(|| ApiError::bad("handlers must be a list"))?;
-        let known = |one: &Value| before.as_ref()?.one(one["id"].as_i64()?).filter(|handler| handler.given == *one);
-        let mut all = all.iter().map(|one| known(one).map_or_else(|| Handler::read(one).map(Rc::new), Ok)).collect::<Result<Vec<_>, _>>()?;
+    pub fn read(given: &Value, patience: f64, failed: Box<dyn Fn(&ApiError)>) -> Result<Self, ApiError> {
+        let all = given.as_array().ok_or_else(|| ApiError::bad("handlers must be a list."))?;
+        let mut all = all.iter().map(|one| known_or(&HANDLERS, one, || Handler::read(one))).collect::<Result<Vec<_>, _>>()?;
         all.sort_by_key(|h| h.group);
+        RULES.with_borrow_mut(|all| all.retain(|_, one| one.strong_count() > 0));
+        HANDLERS.with_borrow_mut(|all| all.retain(|_, one| one.strong_count() > 0));
         Ok(Handlers { all, patience, failed })
     }
 
@@ -226,12 +291,13 @@ impl Handlers {
     pub fn sort(&self, me: i64, kind: &str, body: &Value) -> Found {
         let mut out = Found::default();
         let mut done = None;
+        let update = Update::new(body, me);
         for handler in self.all.iter().filter(|h| h.kinds.iter().any(|k| k == kind)) {
             let group = Some(handler.group);
             if done == group {
                 continue;
             }
-            match handler.rule.look(body, me, handler.alone) {
+            match handler.rule.look(&update, handler.alone) {
                 Answer::No => {}
                 Answer::Yes if handler.alone && out.told.is_empty() => {
                     done = group;

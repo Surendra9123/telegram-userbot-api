@@ -4,6 +4,8 @@
 // SPDX-License-Identifier: MIT
 
 use crate::accounts::{Account, ApiError};
+use crate::constants::formats::STICKER_FORMATS;
+use crate::constants::methods::{STICKERS_IN_A_NEW_SET, UPLOAD_LIMIT};
 use crate::files::id::{FileId, Place};
 use crate::files::source::Source;
 use crate::files::upload::upload;
@@ -17,13 +19,9 @@ use crate::shapes::file;
 use serde_json::{json, Value};
 use std::rc::Rc;
 
-const FORMATS: [(&str, &str); 3] = [("static", "image/webp"), ("animated", "application/x-tgsticker"), ("video", "video/webm")];
-const LIMIT: f64 = 120.0;
-const MOST: usize = 50;
-
 async fn stored(me: &Rc<Account>, params: &Params, field: &str, format: &str, user: &Value) -> Result<Value, ApiError> {
-    let usual = FORMATS.iter().find(|f| f.0 == format).ok_or_else(|| ApiError::bad("the format of a sticker must be static, animated or video"))?.1;
-    let Some(Source::New(given)) = media::source(me, params, field).await? else { return Err(ApiError::bad(format!("{field} must be a new file"))) };
+    let usual = STICKER_FORMATS.iter().find(|f| f.0 == format).ok_or_else(|| ApiError::bad("the format of a sticker must be static, animated or video."))?.1;
+    let Some(Source::New(given)) = media::source(me, params, field).await? else { return Err(ApiError::bad(format!("{field} must be a new file."))) };
     let found = given.mime();
     let mime = if format == "static" && found == "image/png" { found } else { usual.to_string() };
     let name = if given.name.trim().is_empty() { format!("sticker.{}", mime.rsplit(['/', '-']).next().unwrap_or("webp").replace("tgsticker", "tgs")) } else { given.name.clone() };
@@ -32,9 +30,9 @@ async fn stored(me: &Rc<Account>, params: &Params, field: &str, format: &str, us
         attributes.insert(0, json!({ "_": "documentAttributeSticker", "alt": "", "stickerset": { "_": "inputStickerSetEmpty" } }));
     }
     let file = json!({ "_": "inputMediaUploadedDocument", "file": upload(me, &given).await?, "mime_type": mime, "attributes": attributes });
-    let mut answer = me.call_within("messages.uploadMedia", &json!({ "peer": user, "media": file }), LIMIT).await.map_err(|e| plainly(e, ""))?;
+    let mut answer = me.call_within("messages.uploadMedia", &json!({ "peer": user, "media": file }), UPLOAD_LIMIT).await.map_err(|e| plainly(e, ""))?;
     let document = answer["document"].take();
-    if document["id"].is_i64() { Ok(document) } else { Err(ApiError::new(500, "Internal Server Error: Telegram did not keep the file")) }
+    if document["id"].is_i64() { Ok(document) } else { Err(ApiError::new(500, "Internal Server Error: Telegram did not keep the file.")) }
 }
 
 fn input(document: &Value) -> Value {
@@ -46,11 +44,11 @@ async fn whose(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
 }
 
 async fn item(me: &Rc<Account>, params: &Params, given: Value, user: &Value, known: &mut Vec<FileId>) -> Result<Value, ApiError> {
-    let Value::Object(all) = given else { return Err(ApiError::bad("a sticker must be an object")) };
+    let Value::Object(all) = given else { return Err(ApiError::bad("a sticker must be an object.")) };
     let given = Params { all, files: params.files.clone() };
     let emoji: String = given.whole("emoji_list")?.as_ref().and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
     if emoji.is_empty() {
-        return Err(ApiError::bad("emoji_list of a sticker is empty"));
+        return Err(ApiError::bad("emoji_list of a sticker is empty."));
     }
     let document = match media::source(me, &given, "sticker").await? {
         Some(Source::Known(file)) => {
@@ -73,10 +71,10 @@ async fn item(me: &Rc<Account>, params: &Params, given: Value, user: &Value, kno
 }
 
 async fn say(me: &Rc<Account>, method: &str, mut ask: Value, known: &[FileId]) -> Result<Value, ApiError> {
-    let mut answer = me.call_within(method, &ask, LIMIT).await;
+    let mut answer = me.call_within(method, &ask, UPLOAD_LIMIT).await;
     if !known.is_empty() && answer.as_ref().is_err_and(|e| is_old(&e.text)) {
         media::renewed(me, &mut ask, known).await?;
-        answer = me.call_within(method, &ask, LIMIT).await;
+        answer = me.call_within(method, &ask, UPLOAD_LIMIT).await;
     }
     answer.map(|_| true.into()).map_err(|e| plainly(e, ""))
 }
@@ -95,9 +93,9 @@ pub async fn upload_file(me: &Rc<Account>, params: &Params) -> Result<Value, Api
 
 pub async fn create(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let user = whose(me, params).await?;
-    let Some(Value::Array(given)) = params.whole("stickers")? else { return Err(ApiError::bad("stickers must be a list")) };
-    if given.is_empty() || given.len() > MOST {
-        return Err(ApiError::bad(format!("1 to {MOST} stickers are needed")));
+    let Some(Value::Array(given)) = params.whole("stickers")? else { return Err(ApiError::bad("stickers must be a list.")) };
+    if given.is_empty() || given.len() > STICKERS_IN_A_NEW_SET {
+        return Err(ApiError::bad(format!("1 to {STICKERS_IN_A_NEW_SET} stickers are needed.")));
     }
     let (mut known, mut all) = (Vec::new(), Vec::with_capacity(given.len()));
     for one in given {

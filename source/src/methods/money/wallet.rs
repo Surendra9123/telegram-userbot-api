@@ -4,11 +4,13 @@
 // SPDX-License-Identifier: MIT
 
 use crate::accounts::{signin, Account, ApiError};
+use crate::constants::methods::PAGE;
+use crate::constants::names::PLACE_FIELDS;
 use crate::methods::errors::plainly;
 use crate::methods::messages::send;
 use crate::methods::params::{people, person, target, Params};
 use crate::schema::encode::{from_base64, number, truth};
-use crate::shapes::crypto::{self, amount, card, changed, copy, gasless, hex, nft, partner, state, text, tidy, transaction, PLACE};
+use crate::shapes::crypto::{self, amount, card, changed, copy, gasless, hex, nft, partner, state, text, tidy, transaction};
 use crate::utils;
 use serde_json::{json, Value};
 use std::rc::Rc;
@@ -72,8 +74,6 @@ const SIMPLE: [Simple; 17] = [
     },
 ];
 
-const LIMIT: i64 = 100;
-
 struct Simple {
     name: &'static str,
     method: &'static str,
@@ -105,13 +105,13 @@ async fn password(me: &Rc<Account>, params: &Params, ask: &mut Value) -> Result<
 
 fn key(params: &Params, name: &str) -> Result<Option<Value>, ApiError> {
     let Some(text) = params.text(name) else { return Ok(None) };
-    from_hex(&text).map(|k| Some(crate::schema::decode::base64_of(&k).into())).ok_or_else(|| ApiError::bad(format!("{name} must be written in hexadecimal digits")))
+    from_hex(&text).map(|k| Some(crate::schema::decode::base64_of(&k).into())).ok_or_else(|| ApiError::bad(format!("{name} must be written in hexadecimal digits.")))
 }
 
 fn proof(params: &Params) -> Result<Option<Value>, ApiError> {
     let Some(given) = params.whole("proof")? else { return Ok(None) };
-    let time = number(&given["timestamp"]).ok_or_else(|| ApiError::bad("the timestamp of the proof is empty"))?;
-    let signature = given["signature"].as_str().filter(|s| from_base64(s).is_some_and(|s| !s.is_empty())).ok_or_else(|| ApiError::bad("the signature of the proof must be base64"))?;
+    let time = number(&given["timestamp"]).ok_or_else(|| ApiError::bad("the timestamp of the proof is empty."))?;
+    let signature = given["signature"].as_str().filter(|s| from_base64(s).is_some_and(|s| !s.is_empty())).ok_or_else(|| ApiError::bad("the signature of the proof must be base64."))?;
     Ok(Some(json!({ "_": "walletOwnershipProof", "timestamp": time, "signature": signature })))
 }
 
@@ -135,12 +135,12 @@ async fn transactions(me: &Rc<Account>, params: &Params) -> Result<Value, ApiErr
     } else if let Some(hashes) = list("message_hashes")? {
         ("wallet.getTransactionsByMsgHash", json!({ "msg_hash": hashes }))
     } else {
-        let mut ask = json!({ "offset": params.text("offset").unwrap_or_default(), "limit": params.limit(LIMIT) });
+        let mut ask = json!({ "offset": params.text("offset").unwrap_or_default(), "limit": params.limit(PAGE) });
         match params.text("direction").as_deref() {
             Some("in") => ask["inbound"] = true.into(),
             Some("out") => ask["outbound"] = true.into(),
             None => {}
-            _ => return Err(ApiError::bad("direction must be in or out")),
+            _ => return Err(ApiError::bad("direction must be in or out.")),
         }
         ("wallet.getTransactions", ask)
     };
@@ -157,11 +157,11 @@ async fn set_card(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> 
     let real = |v: &Value| v.as_f64().or_else(|| v.as_str()?.parse().ok());
     let one = |s: &Value| {
         let mut place = json!({ "_": "mediaAreaCoordinates" });
-        for (name, there) in PLACE {
+        for (name, there) in PLACE_FIELDS {
             match real(&s["position"][name]) {
                 Some(n) => place[there] = n.into(),
                 None if ["radius", "rotation"].contains(&there) => {}
-                None => return Err(ApiError::bad(format!("{name} of a sticker is empty"))),
+                None => return Err(ApiError::bad(format!("{name} of a sticker is empty."))),
             }
         }
         if place["rotation"].is_null() {
@@ -169,7 +169,7 @@ async fn set_card(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> 
         }
         Ok(json!({ "_": "inputWalletCardSticker", "coordinates": place, "nft_address": s["nft_address"] }))
     };
-    let stickers = given.as_array().ok_or_else(|| ApiError::bad("stickers must be a list"))?.iter().map(one).collect::<Result<Vec<_>, _>>()?;
+    let stickers = given.as_array().ok_or_else(|| ApiError::bad("stickers must be a list."))?.iter().map(one).collect::<Result<Vec<_>, _>>()?;
     let mut ask = json!({ "stickers": stickers });
     if let Some(address) = params.text("background_nft_address") {
         ask["bg_nft_address"] = address.into();
@@ -179,12 +179,12 @@ async fn set_card(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> 
 
 async fn replace(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     if !params.flag("confirm") {
-        return Err(ApiError::bad("this takes the current wallet away from the account, pass confirm to do it"));
+        return Err(ApiError::bad("this takes the current wallet away from the account; pass confirm to do it."));
     }
     let new = match (key(params, "public_key")?, proof(params)?) {
         (None, None) => json!({ "_": "inputWalletNew" }),
         (Some(key), Some(proof)) => json!({ "_": "inputWalletImported", "public_key": key, "proof": proof }),
-        _ => return Err(ApiError::bad("an existing wallet needs both public_key and proof")),
+        _ => return Err(ApiError::bad("an existing wallet needs both public_key and proof.")),
     };
     let mut ask = json!({ "wallet": new });
     if let Some(anchor) = key(params, "anchor_public_key")? {
@@ -203,7 +203,7 @@ async fn backup(me: &Rc<Account>, params: &Params, on: bool) -> Result<Value, Ap
         ask["proof"] = proof;
     }
     if on {
-        ask["parts"] = params.whole("parts")?.filter(Value::is_array).ok_or_else(|| ApiError::bad("parts must be a list"))?;
+        ask["parts"] = params.whole("parts")?.filter(Value::is_array).ok_or_else(|| ApiError::bad("parts must be a list."))?;
     } else {
         password(me, params, &mut ask).await?;
     }
@@ -224,11 +224,11 @@ async fn stake(me: &Rc<Account>, params: &Params, on: bool) -> Result<Value, Api
 async fn send_signed(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let signed = |name: &str| match params.text(name) {
         Some(text) if from_base64(&text).is_some_and(|d| !d.is_empty()) => Ok(Some(text)),
-        Some(_) => Err(ApiError::bad(format!("{name} must be base64"))),
+        Some(_) => Err(ApiError::bad(format!("{name} must be base64."))),
         None => Ok(None),
     };
     let random_id = utils::random_id();
-    let data = signed("data")?.ok_or_else(|| ApiError::bad("data is empty, it must be the transfer signed with the key of the wallet"))?;
+    let data = signed("data")?.ok_or_else(|| ApiError::bad("data is empty; it must be the transfer signed with the key of the wallet."))?;
     let mut ask = json!({ "data_normal": data, "user_id": person(me, params, "user_id").await?, "random_id": random_id });
     if let Some(data) = signed("data_gasless")? {
         ask["data_gasless"] = data.into();
@@ -256,7 +256,7 @@ async fn balance(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
 }
 
 async fn history(me: &Rc<Account>, params: &Params, ton: bool) -> Result<Value, ApiError> {
-    let mut ask = json!({ "peer": whose(me, params).await?, "offset": params.text("offset").unwrap_or_default(), "limit": params.limit(LIMIT) });
+    let mut ask = json!({ "peer": whose(me, params).await?, "offset": params.text("offset").unwrap_or_default(), "limit": params.limit(PAGE) });
     let flags = [("ton", ton), ("ascending", me.is_bot && !ton), ("inbound", params.text("direction").as_deref() == Some("in")), ("outbound", params.text("direction").as_deref() == Some("out"))];
     for (name, _) in flags.into_iter().filter(|f| f.1) {
         ask[name] = true.into();
@@ -322,20 +322,20 @@ pub async fn run(me: &Rc<Account>, method: &str, params: &Params) -> Result<Opti
 
 async fn create(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let who = if params.get("user_id").is_some() { person(me, params, "user_id").await? } else { me.id };
-    addresses(me, json!({ "force": true, "id": [who], "addresses": [] })).await?.pop().ok_or_else(|| ApiError::bad("Telegram did not create a wallet"))
+    addresses(me, json!({ "force": true, "id": [who], "addresses": [] })).await?.pop().ok_or_else(|| ApiError::bad("Telegram did not create a wallet."))
 }
 
 async fn find(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let ask = match params.whole("addresses")? {
         Some(Value::Array(all)) => json!({ "id": [], "addresses": all }),
-        Some(_) => return Err(ApiError::bad("addresses must be a list")),
+        Some(_) => return Err(ApiError::bad("addresses must be a list.")),
         None => json!({ "id": people(me, params).await?, "addresses": [] }),
     };
     addresses(me, ask).await.map(Value::from)
 }
 
 async fn nfts(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
-    let answer = call(me, "wallet.getNfts", json!({ "offset": params.text("offset").unwrap_or_default(), "limit": params.limit(LIMIT) })).await?;
+    let answer = call(me, "wallet.getNfts", json!({ "offset": params.text("offset").unwrap_or_default(), "limit": params.limit(PAGE) })).await?;
     let mut out = json!({ "nfts": answer["items"].as_array().into_iter().flatten().map(nft).collect::<Value>() });
     copy(&mut out, &answer, &[("next_offset", "next_offset")]);
     Ok(out)

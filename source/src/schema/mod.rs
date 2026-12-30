@@ -6,6 +6,7 @@
 pub mod decode;
 pub mod encode;
 
+use crate::constants::telegram::FLAG_FIELDS;
 use grammers_tl_parser::errors::ParseError;
 use grammers_tl_parser::parse_tl_file;
 use grammers_tl_parser::tl::{Category, Definition, ParameterType, Type};
@@ -13,11 +14,6 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 const API: &str = include_str!("../../schema/api.tl");
-
-pub const VECTOR: u32 = 0x1cb5c415;
-pub const YES: u32 = 0x997275b5;
-pub const NO: u32 = 0xbc799737;
-pub const FLAG_FIELDS: usize = 4;
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Kind {

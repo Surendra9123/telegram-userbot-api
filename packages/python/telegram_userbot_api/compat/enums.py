@@ -5,10 +5,9 @@
 from __future__ import annotations
 
 import enum
-from pathlib import Path
 from typing import Any, Dict, List
 
-NAMES = Path(__file__).with_name("tables") / "enums.txt"
+from .rows import by_name
 
 
 class AutoName(enum.Enum):
@@ -22,18 +21,17 @@ def value_of(word: str) -> Any:
 
 
 def __getattr__(name: str) -> Any:
-    for line in NAMES.read_text(encoding="utf-8").splitlines() if name[:1].isupper() else ():
-        known, *words = line.split(" ")
-        if known == name:
-            made = AutoName(name, [value_of(word) for word in words], module=__name__)
-            made.__doc__ = f"The values of {name}."
-            globals()[name] = made
-            return made
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    row = by_name("enums").get(name)
+    if row is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    made = AutoName(name, [value_of(word) for word in row.split(" ")[1:]], module=__name__)
+    made.__doc__ = f"The values of {name}."
+    globals()[name] = made
+    return made
 
 
 def __dir__() -> List[str]:
-    return sorted({"AutoName", *(line.split(" ", 1)[0] for line in NAMES.read_text(encoding="utf-8").splitlines())})
+    return sorted({"AutoName", *by_name("enums")})
 
 
 def known(name: str) -> Dict[Any, Any]:

@@ -3,7 +3,10 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
-use super::{Def, FLAG_FIELDS, Kind, NO, Schema, VECTOR, YES};
+use super::{Def, Kind, Schema};
+use crate::constants::methods::DEEPEST_OBJECT;
+use crate::constants::names::{METHODS_ONLY_ONCE, READING_METHODS, REPEATABLE_METHODS};
+use crate::constants::telegram::{FLAG_FIELDS, NO, VECTOR, YES};
 use crate::engine::{put_bytes, session};
 use crate::utils;
 use base64::engine::DecodePaddingMode;
@@ -11,59 +14,6 @@ use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig, STAN
 use base64::{alphabet, Engine};
 use serde_json::{Map, Value};
 use std::rc::Rc;
-
-const DEEPEST: usize = 100;
-const REPEATABLE: [&str; 47] = [
-    "account.updateProfile",
-    "account.updateNotifySettings",
-    "account.updateStatus",
-    "channels.deleteHistory",
-    "channels.deleteMessages",
-    "channels.editAdmin",
-    "channels.editBanned",
-    "channels.editTitle",
-    "channels.joinChannel",
-    "channels.leaveChannel",
-    "channels.readHistory",
-    "channels.readMessageContents",
-    "channels.toggleSlowMode",
-    "channels.updateUsername",
-    "contacts.block",
-    "contacts.unblock",
-    "folders.editPeerFolders",
-    "messages.deleteHistory",
-    "messages.deleteMessages",
-    "messages.deleteScheduledMessages",
-    "messages.editChatAbout",
-    "messages.editChatAdmin",
-    "messages.editChatDefaultBannedRights",
-    "messages.editChatTitle",
-    "messages.editExportedChatInvite",
-    "messages.editForumTopic",
-    "messages.editMessage",
-    "messages.hideChatJoinRequest",
-    "messages.markDialogUnread",
-    "messages.readHistory",
-    "messages.readMentions",
-    "messages.readReactions",
-    "messages.saveDefaultSendAs",
-    "messages.saveDraft",
-    "messages.sendMultiMedia",
-    "messages.sendReaction",
-    "messages.sendVote",
-    "messages.setHistoryTTL",
-    "messages.setTyping",
-    "messages.toggleDialogPin",
-    "messages.toggleNoForwards",
-    "messages.translateText",
-    "messages.unpinAllMessages",
-    "messages.updatePinnedMessage",
-    "messages.uploadMedia",
-    "upload.saveBigFilePart",
-    "upload.saveFilePart",
-];
-const ONLY_ONCE: [&str; 1] = ["messages.getBotCallbackAnswer"];
-const READS: [&str; 4] = ["get", "search", "resolve", "check"];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Side {
@@ -92,7 +42,7 @@ struct Nobody;
 
 impl Book for Nobody {
     fn find(&self, _: &Value, _: Side) -> Result<Value, Trouble> {
-        Err(Trouble::Wrong("no chat is possible here".into()))
+        Err(Trouble::Wrong("no chat is possible here.".into()))
     }
 }
 
@@ -129,7 +79,7 @@ fn short_name(name: &str) -> &str {
 }
 
 fn only_reads(def: &Def) -> bool {
-    !def.name.starts_with("auth.") && READS.iter().any(|r| short_name(&def.name).starts_with(r))
+    !def.name.starts_with("auth.") && READING_METHODS.iter().any(|r| short_name(&def.name).starts_with(r))
 }
 
 struct Writer<'a> {
@@ -140,7 +90,7 @@ struct Writer<'a> {
 
 impl Schema {
     pub fn write_method(&self, name: &str, given: &Value, book: &dyn Book) -> Result<(Rc<Def>, Vec<u8>), Trouble> {
-        let def = self.method(name).ok_or_else(|| format!("method {name} is not in Telegram's list (layer {})", self.layer))?;
+        let def = self.method(name).ok_or_else(|| format!("method {name} is not in Telegram's list (layer {}).", self.layer))?;
         let mut out = Vec::with_capacity(128);
         Writer { schema: self, book, relaxed: only_reads(def) }.fields(def, given, &mut out, 0)?;
         Ok((def.clone(), out))
@@ -148,7 +98,7 @@ impl Schema {
 
     pub fn write_type(&self, ty: &str, given: &Value) -> Result<Vec<u8>, String> {
         let mut out = Vec::with_capacity(128);
-        let wrong = |what: &str| Trouble::Wrong(format!("{ty} must be {what}"));
+        let wrong = |what: &str| Trouble::Wrong(format!("{ty} must be {what}."));
         match (Writer { schema: self, book: &Nobody, relaxed: false }).object(ty, given, &mut out, 0, &wrong) {
             Ok(()) => Ok(out),
             Err(Trouble::Wrong(text) | Trouble::Unknown(text)) => Err(text),
@@ -163,11 +113,11 @@ impl Schema {
     }
 
     pub fn kind_of(&self, def: &Def) -> session::Kind {
-        if ONLY_ONCE.contains(&&*def.name) {
+        if METHODS_ONLY_ONCE.contains(&&*def.name) {
             session::Kind::Once
         } else if only_reads(def) {
             session::Kind::Read
-        } else if REPEATABLE.contains(&&*def.name) || def.fields.iter().any(|f| f.name == "random_id") {
+        } else if REPEATABLE_METHODS.contains(&&*def.name) || def.fields.iter().any(|f| f.name == "random_id") {
             session::Kind::Numbered
         } else {
             session::Kind::Once
@@ -177,13 +127,13 @@ impl Schema {
 
 impl Writer<'_> {
     fn fields(&self, def: &Def, given: &Value, out: &mut Vec<u8>, depth: usize) -> Result<(), Trouble> {
-        if depth > DEEPEST {
-            return Err(Trouble::Wrong("the parameters are nested too deeply".into()));
+        if depth > DEEPEST_OBJECT {
+            return Err(Trouble::Wrong("the parameters are nested too deeply.".into()));
         }
         let none = Map::new();
         let given = given.as_object().unwrap_or(&none);
         if let Some(odd) = given.keys().find(|k| *k != "_" && !def.fields.iter().any(|f| f.name == **k && f.kind != Kind::Flags)) {
-            return Err(Trouble::Wrong(format!("{} has no parameter {odd}", def.name)));
+            return Err(Trouble::Wrong(format!("{} has no parameter {odd}.", def.name)));
         }
         let get = |name: &str| given.get(name).filter(|v| !v.is_null());
         let mut flags = [0u32; FLAG_FIELDS];
@@ -208,7 +158,7 @@ impl Writer<'_> {
             match get(&field.name) {
                 Some(value) => self.value(&field.kind, value, out, depth, &|what| self.wrong(def, &field.name, what))?,
                 None => {
-                    let value = self.usual(&field.name, &field.kind, given, depth).ok_or_else(|| format!("parameter {} is missing in {}", field.name, def.name))?;
+                    let value = self.usual(&field.name, &field.kind, given, depth).ok_or_else(|| format!("parameter {} is missing in {}.", field.name, def.name))?;
                     self.value(&field.kind, &value, out, depth, &|what| self.wrong(def, &field.name, what))?;
                 }
             }
@@ -217,7 +167,7 @@ impl Writer<'_> {
     }
 
     fn wrong(&self, def: &Def, field: &str, what: &str) -> Trouble {
-        Trouble::Wrong(format!("parameter {field} in {} must be {what}", def.name))
+        Trouble::Wrong(format!("parameter {field} in {} must be {what}.", def.name))
     }
 
     fn usual(&self, name: &str, kind: &Kind, given: &Map<String, Value>, depth: usize) -> Option<Value> {

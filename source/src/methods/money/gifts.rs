@@ -134,13 +134,13 @@ pub fn acquired(me: &Rc<Account>, about: &Value) -> Value {
 }
 
 fn wanted(me: &Account, about: &Value) -> Result<Value, ApiError> {
-    let known = || about["sticker"].as_str().ok_or_else(|| ApiError::bad("sticker of the attribute is empty")).and_then(|id| media::file_id(me, id)).map(|f| f.id);
+    let known = || about["sticker"].as_str().ok_or_else(|| ApiError::bad("sticker of the attribute is empty.")).and_then(|id| media::file_id(me, id)).map(|f| f.id);
     let sticker = || number(&about["sticker_id"]).map_or_else(known, Ok);
     Ok(match about["type"].as_str() {
         Some("model") => json!({ "_": "starGiftAttributeIdModel", "document_id": sticker()? }),
         Some("symbol") => json!({ "_": "starGiftAttributeIdPattern", "document_id": sticker()? }),
         Some("backdrop") => json!({ "_": "starGiftAttributeIdBackdrop", "backdrop_id": about["backdrop_id"] }),
-        _ => return Err(ApiError::bad("type of an attribute must be one of: model, symbol, backdrop")),
+        _ => return Err(ApiError::bad("type of an attribute must be one of: model, symbol, backdrop.")),
     })
 }
 
@@ -150,7 +150,7 @@ async fn resale(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
         Some("price") => ask["sort_by_price"] = true.into(),
         Some("number") => ask["sort_by_num"] = true.into(),
         Some("date") | None => {}
-        _ => return Err(ApiError::bad("order must be one of: price, number, date")),
+        _ => return Err(ApiError::bad("order must be one of: price, number, date.")),
     }
     for (name, there) in [("for_crafting", "for_craft"), ("for_stars", "stars_only"), ("for_toncoins", "ton_only")] {
         ask[there] = params.flag(name).into();
@@ -271,7 +271,7 @@ async fn paid(me: &Rc<Account>, method: &str, params: &Params) -> Result<Option<
                 let which = match (params.int("gift_id"), params.text("auction_name")) {
                     (Some(id), _) => json!({ "_": "inputStarGiftAuction", "gift_id": id }),
                     (None, Some(name)) => json!({ "_": "inputStarGiftAuctionSlug", "slug": last_part(&name) }),
-                    _ => return Err(ApiError::bad("gift_id or auction_name is needed")),
+                    _ => return Err(ApiError::bad("gift_id or auction_name is needed.")),
                 };
                 auction(me, &me.call("payments.getStarGiftAuctionState", &json!({ "auction": which, "version": 0 })).await.map_err(|e| plainly(e, ""))?)
             }
@@ -287,7 +287,7 @@ async fn paid(me: &Rc<Account>, method: &str, params: &Params) -> Result<Option<
 
 fn needs_stars(e: ApiError) -> ApiError {
     if e.text.ends_with("PAYMENT_REQUIRED") {
-        return ApiError::bad("this must be paid, give the price in star_count").like(&e);
+        return ApiError::bad("this must be paid; give the price in star_count.").like(&e);
     }
     plainly(e, "")
 }

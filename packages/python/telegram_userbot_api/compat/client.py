@@ -21,6 +21,7 @@ from typing import Any, Dict, Iterable, List as Listing, Optional
 from ..program import place
 from . import calls, enums, errors, raw, types
 from .calls import both
+from .constants import RETRIES, TOO_MANY_LOGINS, TRANSPORTS, UNUSED_PARAMS
 from .dispatcher import Dispatcher, decorators
 from .link import Engine, names_for
 from .objects import chat
@@ -28,16 +29,6 @@ from .session import Sessions
 from .special import Special
 
 log = logging.getLogger(__name__)
-RETRIES = 10
-TRANSPORTS = {
-    "TCPAbridged": "abridged", "TCPAbridgedO": "obfuscated_abridged", "TCPFull": "full", "TCPIntermediate": "intermediate", "TCPIntermediateO": "obfuscated_intermediate", "TCPIntermediatePadded": "padded",
-    "TCPIntermediatePaddedO": "obfuscated_padded",
-}
-UNUSED = {
-    "app_version", "connection_factory", "device_model", "fetch_stickers", "fetch_stories", "fetch_topics", "in_memory", "init_connection_params", "ipv6", "lang_pack", "max_concurrent_transmissions", "max_message_cache_size",
-    "max_sticker_set_name_cache_size", "max_topic_cache_size", "retries", "retry_delay", "storage_engine", "system_lang_code", "system_version", "takeout", "timeout",
-}
-FULL = "too many logins are open"
 
 
 class StopTransmission(Exception):
@@ -88,7 +79,7 @@ class Client(Special):
         workdir: Any = None, folder: Any = None, download_dir: Any = None, plugins: Any = None, parse_mode: Any = enums.ParseMode.DEFAULT, no_updates: Optional[bool] = None, skip_updates: bool = True, sleep_threshold: float = SLEEP_THRESHOLD,
         client_platform: Any = None, link_preview_options: Any = None, fetch_replies: bool = True, raw_updates: Optional[Iterable[Any]] = None, **unused: Any,
     ) -> None:
-        for odd in set(unused) - UNUSED:
+        for odd in set(unused) - UNUSED_PARAMS:
             raise TypeError(f"Client() got an unexpected keyword argument {odd!r}")
         self.name, self.api_id, self.api_hash, self.lang_code = str(name), int(api_id) if api_id else None, api_hash, lang_code.lower()
         self.bot_token, self.session_string, self.proxy, self.test_mode = bot_token, session_string, proxy, test_mode
@@ -183,7 +174,7 @@ class Client(Special):
             try:
                 return await self.engine.ask("login", about)
             except errors.RPCError as problem:
-                if FULL not in str(problem):
+                if TOO_MANY_LOGINS not in str(problem):
                     raise
                 await asyncio.sleep(0.5)
 
@@ -191,7 +182,7 @@ class Client(Special):
         user = answer["user"]
         self.account, self._is_bot = user["id"], bool(user.get("is_bot"))
         self.names.write(self.name, user["id"], self._is_bot)
-        log.info("[%s] Logged in as account %s", self.name, user["id"])
+        log.info("[%s] Logged in as account %s.", self.name, user["id"])
         return types.User._of(user, self)
 
     async def _is_known(self) -> bool:
@@ -226,7 +217,7 @@ class Client(Special):
             await self.engine.close()
             raise
         self.is_connected = True
-        log.debug("[%s] Account %s is %s", self.name, self.account, "known" if known else "not logged in yet")
+        log.debug("[%s] Account %s is %s.", self.name, self.account, "known" if known else "not logged in yet")
         return known
 
     @both
@@ -404,7 +395,7 @@ class Client(Special):
             raise ConnectionError("Client has not been started yet")
         method = raw.method_of(query)
         if method is None:
-            raise TypeError("invoke() needs a function of raw.functions")
+            raise TypeError("invoke() needs a function of raw.functions.")
         params = raw.written(query)
         del params["_"]
         return raw.read(await self.request("raw/" + method, params, sleep_threshold, retries, timeout, dc))

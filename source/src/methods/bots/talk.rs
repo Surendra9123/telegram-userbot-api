@@ -4,6 +4,8 @@
 // SPDX-License-Identifier: MIT
 
 use crate::accounts::{Account, ApiError};
+use crate::constants::methods::SEND_LIMIT;
+use crate::constants::names::INLINE_CHAT_TYPES;
 use crate::methods::account::password::signed;
 use crate::methods::errors::{friendly, plainly, unknown_number};
 use crate::methods::messages::history::fetch;
@@ -16,18 +18,6 @@ use crate::shapes::button::buttons;
 use crate::utils;
 use serde_json::{json, Value};
 use std::rc::Rc;
-
-const KINDS: [(&str, &str); 7] = [
-    ("Url", "url"),
-    ("UrlAuth", "login_url"),
-    ("WebView", "web_app"),
-    ("SwitchInline", "switch_inline_query"),
-    ("UserProfile", "url"),
-    ("Copy", "copy_text"),
-    ("Buy", "pay"),
-];
-
-const LIMIT: f64 = 30.0;
 
 pub async fn web_app(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let bot = target(me, params, "bot").await?;
@@ -83,10 +73,10 @@ fn wanted(params: &Params, rows: &Value) -> Result<(usize, usize), ApiError> {
     if let (Some(row), column) = (place("row"), place("column").unwrap_or(0)) {
         return Ok((row, column));
     }
-    let text = params.text("text").ok_or_else(|| ApiError::bad("text, callback_data or row and column of the button is needed"))?;
+    let text = params.text("text").ok_or_else(|| ApiError::bad("text, callback_data or row and column of the button is needed."))?;
     let all = rows.as_array().into_iter().flatten().enumerate();
     let mut places = all.flat_map(|(r, row)| row["buttons"].as_array().into_iter().flatten().enumerate().map(move |(c, b)| (r, c, b["text"].as_str().unwrap_or("").trim())));
-    places.find(|(.., label)| *label == text).map(|(r, c, _)| (r, c)).ok_or_else(|| ApiError::bad("the message has no such button"))
+    places.find(|(.., label)| *label == text).map(|(r, c, _)| (r, c)).ok_or_else(|| ApiError::bad("the message has no such button."))
 }
 
 async fn press(me: &Rc<Account>, chat: i64, id: i64, about: Value, password: Option<String>) -> Result<Value, ApiError> {
@@ -100,7 +90,7 @@ async fn press(me: &Rc<Account>, chat: i64, id: i64, about: Value, password: Opt
         password => signed(me, password, "messages.getBotCallbackAnswer", &mut ask).await,
     };
     let answer = answer.map_err(|e| match e.text.ends_with("BOT_RESPONSE_TIMEOUT") {
-        true => ApiError::new(504, "Gateway Timeout: the button was pressed, but the bot did not answer in time"),
+        true => ApiError::new(504, "Gateway Timeout: the button was pressed, but the bot did not answer in time."),
         false => plainly(e, ""),
     })?;
     let mut out = json!({ "type": "callback", "show_alert": answer["alert"] == true });
@@ -117,7 +107,7 @@ pub async fn click(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError>
     let password = params.whole_text("password");
     let given = match (params.whole_text("callback_data"), params.text("callback_data_base64")) {
         (Some(text), _) => Some(text.into_bytes()),
-        (_, Some(text)) => Some(from_base64(&text).ok_or_else(|| ApiError::bad("callback_data_base64 is wrong"))?),
+        (_, Some(text)) => Some(from_base64(&text).ok_or_else(|| ApiError::bad("callback_data_base64 is wrong."))?),
         _ => None,
     };
     if let Some(data) = given {
@@ -127,16 +117,16 @@ pub async fn click(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError>
     let markup = &message["reply_markup"];
     let (row, column) = wanted(params, &markup["rows"])?;
     let button = &markup["rows"][row]["buttons"][column];
-    let kind = button["type"]["_"].as_str().ok_or_else(|| ApiError::bad("the message has no such button"))?;
+    let kind = button["type"]["_"].as_str().ok_or_else(|| ApiError::bad("the message has no such button."))?;
     let shown = buttons(markup).map_or(Value::Null, |(_, mut all)| match all.get_mut("inline_keyboard") {
         Some(rows) => rows[row][column].take(),
         None => all["keyboard"][row][column].take(),
     });
     let mut out = match kind.strip_prefix("inlineButtonType") {
-        Some("Callback") if button["type"]["requires_password"] == true && password.is_none() => return Err(ApiError::bad("this button wants the password of the account, press it in a Telegram app")),
+        Some("Callback") if button["type"]["requires_password"] == true && password.is_none() => return Err(ApiError::bad("this button wants the password of the account; press it in a Telegram app.")),
         Some("Callback") => press(me, chat, id, button["type"]["data"].clone(), password).await?,
         Some("Game") => press(me, chat, id, Value::Null, None).await?,
-        Some(other) => json!({ "type": KINDS.iter().find(|k| k.0 == other).map_or("unknown", |k| k.1) }),
+        Some(other) => json!({ "type": INLINE_CHAT_TYPES.iter().find(|k| k.0 == other).map_or("unknown", |k| k.1) }),
         None if kind == "buttonTypeDefault" => {
             let mut say = json!({ "chat_id": chat, "text": button["text"] });
             if chat < 0 {
@@ -145,7 +135,7 @@ pub async fn click(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError>
             let say = Params { all: say.as_object().cloned().unwrap_or_default(), ..Params::default() };
             json!({ "type": "message", "message": send::message(me, &say).await? })
         }
-        None => return Err(ApiError::bad("this button only works in a Telegram app")),
+        None => return Err(ApiError::bad("this button only works in a Telegram app.")),
     };
     out["button"] = shown;
     Ok(out)
@@ -158,9 +148,9 @@ pub async fn inline_results(me: &Rc<Account>, params: &Params) -> Result<Value, 
         ask["peer"] = target(me, params, "chat_id").await?.into();
     }
     let answer = me.call("messages.getInlineBotResults", &ask).await.map_err(|e| match e.text.rsplit(": ").next() {
-        Some("BOT_RESPONSE_TIMEOUT") => ApiError::new(504, "Gateway Timeout: the bot did not answer in time"),
-        Some("BOT_INLINE_DISABLED") => ApiError::bad("this bot has no inline mode"),
-        Some("BOT_INVALID") => ApiError::bad("this is not a bot"),
+        Some("BOT_RESPONSE_TIMEOUT") => ApiError::new(504, "Gateway Timeout: the bot did not answer in time."),
+        Some("BOT_INLINE_DISABLED") => ApiError::bad("this bot has no inline mode."),
+        Some("BOT_INVALID") => ApiError::bad("this is not a bot."),
         _ => plainly(e, ""),
     })?;
     let one = |r: &Value| {
@@ -200,12 +190,12 @@ pub async fn send_result(me: &Rc<Account>, params: &Params) -> Result<Value, Api
             ask[there] = n.into();
         }
     }
-    let answer = deliver(me, params, "messages.sendInlineBotResult", &mut ask, LIMIT).await.map_err(|e| friendly(e, "text"))?;
+    let answer = deliver(me, params, "messages.sendInlineBotResult", &mut ask, SEND_LIMIT).await.map_err(|e| friendly(e, "text"))?;
     message_of(me, &answer, random_id).ok_or_else(unknown_number)
 }
 
 fn not_a_bot() -> ApiError {
-    ApiError::bad("this is not a bot")
+    ApiError::bad("this is not a bot.")
 }
 
 pub async fn start_bot(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {

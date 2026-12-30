@@ -3,14 +3,12 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
-use crate::accounts::peers::{chat_id_of, CHANNEL_BASE, Peers};
+use crate::accounts::peers::{chat_id_of, Peers};
+use crate::constants::names::{LONG_NUMBERS, PLACE_FIELDS};
+use crate::constants::telegram::CHANNEL_BASE;
 use crate::schema::encode::from_base64;
 use crate::shapes;
 use serde_json::{json, Map, Value};
-
-const LONG: [&str; 12] = ["id", "session_id", "event_id", "msg_id", "amount", "balance", "fee", "value", "staked", "available", "pending_ton", "min_amount"];
-pub const PLACE: [(&str, &str); 6] =
-    [("x_percentage", "x"), ("y_percentage", "y"), ("width_percentage", "w"), ("height_percentage", "h"), ("rotation_angle", "rotation"), ("corner_radius_percentage", "radius")];
 
 pub fn text(value: &Value) -> Value {
     if value.is_number() { value.to_string().into() } else { value.clone() }
@@ -53,7 +51,7 @@ pub fn tidy(value: &Value) -> Value {
             let one = |(name, inside): (&String, &Value)| {
                 let shown = match name.as_str() {
                     "_" => return None,
-                    long if LONG.contains(&long) => text(inside),
+                    long if LONG_NUMBERS.contains(&long) => text(inside),
                     _ => tidy(inside),
                 };
                 let name = match name.as_str() {
@@ -102,7 +100,7 @@ pub fn nft(item: &Value) -> Value {
 pub fn card(card: &Value) -> Value {
     let sticker = |s: &Value| {
         let mut place = json!({});
-        copy(&mut place, &s["coordinates"], &PLACE);
+        copy(&mut place, &s["coordinates"], &PLACE_FIELDS);
         if place["corner_radius_percentage"].is_null() {
             place["corner_radius_percentage"] = 0.0.into();
         }

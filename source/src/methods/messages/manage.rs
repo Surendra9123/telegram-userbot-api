@@ -8,6 +8,8 @@ use super::history::fetch;
 use super::send::{formatted, reply_to};
 use crate::accounts::peers::channel_id;
 use crate::accounts::{Account, ApiError};
+use crate::constants::methods::MESSAGES_AT_ONCE;
+use crate::constants::names::CHAT_ACTIONS;
 use crate::methods::chats::info;
 use crate::methods::errors::{plainly, unchanged};
 use crate::methods::params::{target, Params};
@@ -17,27 +19,8 @@ use crate::text;
 use serde_json::{json, Value};
 use std::rc::Rc;
 
-const ACTIONS: [(&str, &str); 14] = [
-    ("typing", "sendMessageTypingAction"),
-    ("cancel", "sendMessageCancelAction"),
-    ("record_video", "sendMessageRecordVideoAction"),
-    ("record_voice", "sendMessageRecordAudioAction"),
-    ("record_audio", "sendMessageRecordAudioAction"),
-    ("record_video_note", "sendMessageRecordRoundAction"),
-    ("choose_sticker", "sendMessageChooseStickerAction"),
-    ("find_location", "sendMessageGeoLocationAction"),
-    ("choose_contact", "sendMessageChooseContactAction"),
-    ("upload_photo", "sendMessageUploadPhotoAction"),
-    ("upload_video", "sendMessageUploadVideoAction"),
-    ("upload_document", "sendMessageUploadDocumentAction"),
-    ("upload_video_note", "sendMessageUploadRoundAction"),
-    ("upload_voice", "sendMessageUploadAudioAction"),
-];
-
-const MOST: usize = 100;
-
 pub fn action_name(there: &str) -> String {
-    if let Some((name, _)) = ACTIONS.iter().find(|a| a.1 == there) {
+    if let Some((name, _)) = CHAT_ACTIONS.iter().find(|a| a.1 == there) {
         return name.to_string();
     }
     let short = there.trim_start_matches("sendMessage").trim_end_matches("Action");
@@ -46,8 +29,8 @@ pub fn action_name(there: &str) -> String {
 
 pub async fn delete(me: &Rc<Account>, params: &Params, mut ids: Vec<i64>, only: bool) -> Result<Value, ApiError> {
     let chat = target(me, params, "chat_id").await?;
-    if ids.is_empty() || ids.len() > MOST {
-        return Err(ApiError::bad(format!("1 to {MOST} message identifiers are needed")));
+    if ids.is_empty() || ids.len() > MESSAGES_AT_ONCE {
+        return Err(ApiError::bad(format!("1 to {MESSAGES_AT_ONCE} message identifiers are needed.")));
     }
     let answer = if channel_id(chat).is_some() {
         me.call("channels.deleteMessages", &json!({ "channel": chat, "id": ids })).await
@@ -104,7 +87,7 @@ pub async fn action(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError
     let chat = target(me, params, "chat_id").await?;
     let wanted = params.text("action").unwrap_or_default().to_ascii_lowercase();
     let wanted = if wanted == "upload_audio" { "upload_voice".to_string() } else { wanted };
-    let name = ACTIONS.iter().find(|a| a.0 == wanted).ok_or_else(|| ApiError::bad("wrong parameter action in request"))?.1;
+    let name = CHAT_ACTIONS.iter().find(|a| a.0 == wanted).ok_or_else(|| ApiError::bad("wrong parameter action in request"))?.1;
     let mut ask = json!({ "peer": chat, "action": { "_": name } });
     if wanted.starts_with("upload_") {
         ask["action"]["progress"] = 0.into();

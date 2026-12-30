@@ -13,23 +13,8 @@ from typing import Any, AsyncIterator, Dict, List as Listing, Optional
 
 from . import calls, enums, raw, types
 from .calls import both
+from .constants import AREA_FIELDS, CHANNEL_BASE, FAR_FUTURE, FOLDER_FLAGS, GIFT_FLAGS, RAW_PRIVACY_KEYS, STORY_AREAS, STORY_AUDIENCE, STORY_LINK
 from .objects import List
-
-AUDIENCE = {"public": "everybody", "contacts": "contacts", "close_friends": "close_friends", "selected_users": "nobody"}
-PLACES = {"post": "message", "reaction": "suggested_reaction", "url": "link", "gift": "unique_gift", "venue": "location"}
-SPOTS = {"x": "x_percentage", "y": "y_percentage", "width": "width_percentage", "height": "height_percentage", "rotation": "rotation_angle", "radius": "corner_radius_percentage"}
-KEYS = {
-    "about": "bio", "added_by_phone": "find_by_phone_number", "birthday": "birthday", "chat_invite": "invites", "forwards": "forwards", "phone_call": "calls", "phone_number": "phone_number", "phone_p2p": "peer_to_peer_calls",
-    "profile_photo": "profile_photo", "status": "last_seen", "voice_messages": "voice_messages", "gifts": "gifts", "no_paid_messages": "messages", "saved_music": "music",
-}
-RAW_KEYS = {"about": "About", "added_by_phone": "AddedByPhone", "chat_invite": "ChatInvite", "status": "StatusTimestamp", "gifts": "StarGiftsAutoSave", "phone_p2p": "PhoneP2P"}
-GIFT_FLAGS = {
-    "exclude_unsaved": "exclude_unsaved", "exclude_saved": "exclude_saved", "exclude_unlimited": "exclude_unlimited", "exclude_upgradable": "exclude_limited_upgradable", "exclude_non_upgradable": "exclude_limited_non_upgradable",
-    "exclude_upgraded": "exclude_unique", "exclude_without_colors": "exclude_without_colors", "exclude_hosted": "exclude_from_blockchain", "sort_by_price": "sort_by_price",
-}
-STORY = re.compile(r"(?:https?://)?(?:www\.)?(?:t|telegram)\.(?:org|me|dog)/(\w+)/s/(\d+)/?")
-FAR = 2147483647
-FOLDER = ("exclude_muted", "exclude_read", "exclude_archived", "include_contacts", "include_non_contacts", "include_bots", "include_groups", "include_channels")
 
 
 def many(value: Any) -> Listing[Any]:
@@ -56,7 +41,7 @@ class Extras:
             elif name in ("allowed_users", "disallowed_users"):
                 given["allowed_chat_ids" if name[0] == "a" else "forbidden_chat_ids"] = [getattr(one, "id", one) for one in about]
             elif name == "privacy":
-                given["privacy"] = AUDIENCE[about.value]
+                given["privacy"] = STORY_AUDIENCE[about.value]
         if media is not None:
             given[self._story_kind(media)] = media
         return {name: value for name, value in given.items() if value is not None and not (name == "duration" and not value)}
@@ -74,7 +59,7 @@ class Extras:
 
     def _area(self, area: Any) -> Dict[str, Any]:
         kind = area.type.value
-        about: Dict[str, Any] = {"type": PLACES.get(kind, kind)}
+        about: Dict[str, Any] = {"type": STORY_AREAS.get(kind, kind)}
         if kind == "post":
             about.update(chat_id=area.sender_chat.id, message_id=area.message_id)
         elif kind in ("location", "venue"):
@@ -88,7 +73,7 @@ class Extras:
             about["url"] = area.url
         else:
             about["name"] = area.gift.name
-        return {"position": {there: getattr(area, name) or 0 for name, there in SPOTS.items()}, "type": about}
+        return {"position": {there: getattr(area, name) or 0 for name, there in AREA_FIELDS.items()}, "type": about}
 
     @both
     async def send_story(
@@ -141,7 +126,7 @@ class Extras:
 
     @both
     async def get_stories(self, chat_id: Any = None, story_ids: Any = None) -> Any:
-        link = STORY.fullmatch(story_ids) if isinstance(story_ids, str) else None
+        link = STORY_LINK.fullmatch(story_ids) if isinstance(story_ids, str) else None
         if link is None and (chat_id is None or not isinstance(story_ids, (int, list, tuple, set, range))):
             raise ValueError("Invalid chat_id." if chat_id is None else "Invalid story link" if isinstance(story_ids, str) else "Invalid story_ids.")
         chat, ids = (link[1], [int(link[2])]) if link else (chat_id, many(story_ids))
@@ -170,7 +155,7 @@ class Extras:
 
     @both
     async def read_chat_stories(self, chat_id: Any, max_id: int = 0) -> Any:
-        return List(await self.request("raw/stories.readStories", {"peer": await self._id(chat_id), "max_id": max_id or FAR}))
+        return List(await self.request("raw/stories.readStories", {"peer": await self._id(chat_id), "max_id": max_id or FAR_FUTURE}))
 
     async def _pin_stories(self, chat_id: Any, ids: Any, pinned: bool) -> Any:
         return List(await self.request("raw/stories.togglePinned", {"peer": await self._id(chat_id), "id": many(ids), "pinned": pinned}))
@@ -333,7 +318,7 @@ class Extras:
         return (await self.run_method("boostChat", {"chat_id": chat_id}, "[MyBoost]"))[0]
 
     async def _folder(self, given: Dict[str, Any]) -> Dict[str, Any]:
-        out = {name: given[name] for name in ("name", "parse_mode", "entities", "color", *FOLDER)}
+        out = {name: given[name] for name in ("name", "parse_mode", "entities", "color", *FOLDER_FLAGS)}
         out.update(icon_emoji=given["icon"], animate_custom_emoji=bool(given["animate_custom_emoji"]))
         for name in ("pinned", "included", "excluded"):
             chats = given[name + "_chats"]
@@ -375,14 +360,14 @@ class Extras:
 
     async def _rules(self, key: Any, rules: Any = None) -> Any:
         name = getattr(key, "value", key)
-        ask: Dict[str, Any] = {"key": {"_": "inputPrivacyKey" + (RAW_KEYS.get(name) or "".join(word.title() for word in name.split("_")))}}
+        ask: Dict[str, Any] = {"key": {"_": "inputPrivacyKey" + (RAW_PRIVACY_KEYS.get(name) or "".join(word.title() for word in name.split("_")))}}
         if rules is not None:
             ask["rules"] = [await self._rule(one) for one in rules]
         answer = await self.request("raw/account." + ("getPrivacy" if rules is None else "setPrivacy"), ask)
         found = await self.request("getUsers", {"user_ids": [one["id"] for one in answer["users"]][:200]}) if answer["users"] else []
         people, chats = {one["id"]: one for one in found}, {}
         for one in answer["chats"]:
-            about = await self.request("getChat", {"chat_id": -one["id"] if one["_"].startswith("chat") else -1000000000000 - one["id"], "is_short": True})
+            about = await self.request("getChat", {"chat_id": -one["id"] if one["_"].startswith("chat") else CHANNEL_BASE - one["id"], "is_short": True})
             chats[one["id"]] = about
         return List(types.PrivacyRule._of(shown_rule(rule, people, chats), self) for rule in answer["rules"])
 
@@ -393,7 +378,7 @@ class Extras:
         if name.endswith("Users"):
             out["users"] = ids
         elif name.endswith("ChatParticipants"):
-            out["chats"] = [-1000000000000 - one if one < -1000000000000 else abs(one) for one in ids]
+            out["chats"] = [CHANNEL_BASE - one if one < CHANNEL_BASE else abs(one) for one in ids]
         return out
 
     @both

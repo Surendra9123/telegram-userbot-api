@@ -13,6 +13,7 @@ pub mod talk;
 pub mod way;
 
 use super::{pause, Failure};
+use crate::constants::network::{FORGIVE_AFTER, NEXT_ADDRESS_AFTER, NEXT_THROUGH_PROXY, UNFIT_FOR};
 use crate::utils;
 use crate::utils::web::Trust;
 use book::Target;
@@ -24,12 +25,6 @@ use std::ops::Range;
 use std::rc::Rc;
 use tokio::net::TcpStream;
 use tokio::task::JoinSet;
-
-pub const AT_ONCE: usize = 3;
-const NEXT_AFTER: f64 = 0.5;
-const NEXT_THROUGH_PROXY: f64 = 1.5;
-const FORGIVE_AFTER: f64 = 600.0;
-const UNFIT_FOR: f64 = 3600.0;
 
 pub type Address = (String, u16);
 
@@ -116,7 +111,7 @@ impl Network {
     }
 
     fn late(&self, road: usize, target: &Target) {
-        crate::debug!("[Telegram] {}:{} does not answer in time over {}", target.address.0, target.address.1, self.name(road));
+        crate::debug!("[Telegram] {}:{} does not answer in time over {}.", target.address.0, target.address.1, self.name(road));
         self.mark(road, target, 0.0);
     }
 
@@ -139,7 +134,7 @@ impl Network {
         let mut left = self.targets(road, dc, bulk).into_iter().take(most);
         let mut newest = left.next().ok_or_else(|| Failure::down("no such data center"))?;
         let (mut tries, mut last) = (JoinSet::new(), Failure::Timeout);
-        let step = if self.entry(road).is_some() { NEXT_THROUGH_PROXY } else { NEXT_AFTER };
+        let step = if self.entry(road).is_some() { NEXT_THROUGH_PROXY } else { NEXT_ADDRESS_AFTER };
         let end = utils::now() + limit;
         let begin = |tries: &mut JoinSet<_>, target: Target| {
             let me = self.clone();
@@ -226,7 +221,7 @@ impl Network {
             };
             if let Some(road) = found {
                 self.first.set(road);
-                crate::info!("[Telegram] {} is the quickest way", self.name(road));
+                crate::info!("[Telegram] {} is the quickest way.", self.name(road));
             }
         }
     }

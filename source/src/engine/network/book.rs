@@ -5,17 +5,13 @@
 
 use super::framing::Secret;
 use super::Address;
-use crate::engine::TEST;
+use crate::constants::network::{ADDRESSES_ASK_AGAIN, ADDRESSES_LATEST, ADDRESSES_SOONEST};
+use crate::constants::telegram::{PORTS, TEST_SERVERS};
 use crate::schema::encode::from_base64;
 use crate::utils;
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::net::IpAddr;
-
-const PORTS: [u16; 3] = [443, 80, 5222];
-const ASK_AGAIN: f64 = 60.0;
-const SOONEST: f64 = 60.0;
-const LATEST: f64 = 86_400.0;
 
 #[derive(Clone, PartialEq)]
 pub struct Target {
@@ -85,10 +81,10 @@ fn place(test: bool, option: &Value) -> Option<Place> {
         None => None,
         Some(data) => Some(Secret::read(&data?)?),
     };
-    let dc = option["id"].as_i64().and_then(|n| i32::try_from(n).ok()).filter(|n| (1..TEST).contains(n))?;
+    let dc = option["id"].as_i64().and_then(|n| i32::try_from(n).ok()).filter(|n| (1..TEST_SERVERS).contains(n))?;
     let is = |name: &str| option[name] == true;
     let target = Target { address: (ip.to_string(), port), media: is("media_only"), hidden: is("tcpo_only"), secret, fixed: is("static") };
-    (!is("cdn")).then_some(Place { dc: if test { TEST + dc } else { dc }, six: ip.is_ipv6(), target })
+    (!is("cdn")).then_some(Place { dc: if test { TEST_SERVERS + dc } else { dc }, six: ip.is_ipv6(), target })
 }
 
 fn note(test: bool, book: &mut Known) {
@@ -96,11 +92,11 @@ fn note(test: bool, book: &mut Known) {
 }
 
 pub fn is_home(dc: i32) -> bool {
-    !usual(dc, false).is_empty() || known(dc > TEST, |book| book.places.iter().any(|p| p.dc == dc))
+    !usual(dc, false).is_empty() || known(dc > TEST_SERVERS, |book| book.places.iter().any(|p| p.dc == dc))
 }
 
 pub fn targets(dc: i32, six: bool, bulk: bool) -> Vec<Target> {
-    let mut out: Vec<Target> = known(dc > TEST, |book| book.places.iter().filter(|p| p.dc == dc && p.six == six && (bulk || !p.target.media)).map(|p| p.target.clone()).collect());
+    let mut out: Vec<Target> = known(dc > TEST_SERVERS, |book| book.places.iter().filter(|p| p.dc == dc && p.six == six && (bulk || !p.target.media)).map(|p| p.target.clone()).collect());
     out.sort_by_key(|t| !t.media);
     for port in PORTS {
         for ip in usual(dc, six) {
@@ -113,7 +109,7 @@ pub fn targets(dc: i32, six: bool, bulk: bool) -> Vec<Target> {
 }
 
 pub fn has_media(dc: i32) -> bool {
-    known(dc > TEST, |book| book.places.iter().any(|p| p.dc == dc && p.target.media))
+    known(dc > TEST_SERVERS, |book| book.places.iter().any(|p| p.dc == dc && p.target.media))
 }
 
 pub fn learn(test: bool, config: &Value) -> bool {
@@ -124,9 +120,9 @@ pub fn learn(test: bool, config: &Value) -> bool {
             return false;
         }
         (book.date, book.expires, book.options) = (date, expires, options);
-        book.ask_at = utils::now() + (book.expires as f64 - utils::wall().max(date as f64)).clamp(SOONEST, LATEST);
+        book.ask_at = utils::now() + (book.expires as f64 - utils::wall().max(date as f64)).clamp(ADDRESSES_SOONEST, ADDRESSES_LATEST);
         note(test, book);
-        crate::debug!("[Telegram] {} addresses of the data centers are known", book.places.len());
+        crate::debug!("[Telegram] {} addresses of the data centers are known.", book.places.len());
         !book.places.is_empty()
     })
 }
@@ -142,7 +138,7 @@ pub fn learn_more(test: bool, options: &Value) {
         book.options.splice(0..0, new);
         book.ask_at = f64::NEG_INFINITY;
         note(test, book);
-        crate::info!("[Telegram] Telegram has changed the addresses of its data centers, {} are known now", book.places.len());
+        crate::info!("[Telegram] Telegram has changed the addresses of its data centers; {} are known now.", book.places.len());
     });
 }
 
@@ -154,7 +150,7 @@ pub fn is_due(test: bool) -> bool {
     known(test, |book| {
         let due = utils::now() >= book.ask_at;
         if due {
-            book.ask_at = utils::now() + ASK_AGAIN;
+            book.ask_at = utils::now() + ADDRESSES_ASK_AGAIN;
         }
         due
     })

@@ -4,20 +4,11 @@
 // SPDX-License-Identifier: MIT
 
 use crate::accounts::{Account, ApiError};
+use crate::constants::names::{BUTTON_STYLES, INLINE_PLACES};
 use crate::methods::params::Params;
 use crate::schema::decode::base64_of;
 use crate::schema::encode::{number, truth};
 use serde_json::{json, Map, Value};
-
-const STYLES: [(&str, &str); 3] = [("primary", "bg_primary"), ("danger", "bg_danger"), ("success", "bg_success")];
-pub const PLACES: [(&str, &str); 6] = [
-    ("allow_user_chats", "inlineQueryPeerTypePM"),
-    ("allow_bot_chats", "inlineQueryPeerTypeBotPM"),
-    ("allow_group_chats", "inlineQueryPeerTypeChat"),
-    ("allow_channel_chats", "inlineQueryPeerTypeBroadcast"),
-    ("allow_bot_chats", "inlineQueryPeerTypeSameBotPM"),
-    ("allow_group_chats", "inlineQueryPeerTypeMegagroup"),
-];
 
 fn text(value: &Value) -> Option<String> {
     value.as_str().map(str::to_string).or_else(|| value.is_number().then(|| value.to_string()))
@@ -32,11 +23,11 @@ fn wrong(what: &str) -> ApiError {
 }
 
 fn button(kind: &str, given: &Value, about: Value) -> Result<Value, ApiError> {
-    let name = text(&given["text"]).filter(|t| !t.is_empty()).ok_or_else(|| wrong("the text of a button is empty"))?;
+    let name = text(&given["text"]).filter(|t| !t.is_empty()).ok_or_else(|| wrong("the text of a button is empty."))?;
     let mut out = json!({ "_": kind, "text": name, "type": about });
     let mut look = Map::new();
     if let Some(style) = given["style"].as_str().filter(|s| !s.is_empty()) {
-        let found = STYLES.iter().find(|s| s.0 == style).ok_or_else(|| wrong("style must be primary, danger or success"))?;
+        let found = BUTTON_STYLES.iter().find(|s| s.0 == style).ok_or_else(|| wrong("style must be primary, danger or success."))?;
         look.insert(found.1.into(), true.into());
     }
     if let Some(icon) = number(&given["icon_custom_emoji_id"]) {
@@ -72,7 +63,7 @@ pub fn action(given: &Value) -> Result<Value, ApiError> {
         json!({ "_": "inlineButtonTypeSwitchInline", "query": query, "same_peer": true })
     } else if given["switch_inline_query_chosen_chat"].is_object() {
         let chosen = &given["switch_inline_query_chosen_chat"];
-        let places: Vec<Value> = PLACES.iter().filter(|p| yes(&chosen[p.0])).map(|p| json!({ "_": p.1 })).collect();
+        let places: Vec<Value> = INLINE_PLACES.iter().filter(|p| yes(&chosen[p.0])).map(|p| json!({ "_": p.1 })).collect();
         json!({ "_": "inlineButtonTypeSwitchInline", "query": text(&chosen["query"]).unwrap_or_default(), "peer_types": places })
     } else if let Some(copy) = text(&given["copy_text"]["text"]) {
         json!({ "_": "inlineButtonTypeCopy", "copy_text": copy })
@@ -159,8 +150,8 @@ fn plain(given: &Value) -> Result<Value, ApiError> {
 
 fn rows(given: &Value, row: &str, one: fn(&Value) -> Result<Value, ApiError>) -> Result<Vec<Value>, ApiError> {
     let mut out = Vec::new();
-    for given in given.as_array().ok_or_else(|| wrong("the keyboard must be a list of rows"))? {
-        let buttons = given.as_array().ok_or_else(|| wrong("a row of the keyboard must be a list of buttons"))?;
+    for given in given.as_array().ok_or_else(|| wrong("the keyboard must be a list of rows."))? {
+        let buttons = given.as_array().ok_or_else(|| wrong("a row of the keyboard must be a list of buttons."))?;
         if !buttons.is_empty() {
             out.push(json!({ "_": row, "buttons": buttons.iter().map(one).collect::<Result<Vec<_>, _>>()? }));
         }
@@ -179,7 +170,7 @@ fn copy_words(given: &Value, out: &mut Value) {
 
 pub fn markup(me: &Account, params: &Params) -> Result<Option<Value>, ApiError> {
     if params.get("reply_markup").is_some() && !me.is_bot {
-        return Err(ApiError::bad("reply_markup is not possible, only bots can send buttons"));
+        return Err(ApiError::bad("reply_markup is not possible; only bots can send buttons."));
     }
     params.whole("reply_markup")?.map_or(Ok(None), |given| read(&given))
 }
@@ -203,7 +194,7 @@ pub fn read(given: &Value) -> Result<Option<Value>, ApiError> {
         (true, _) => "replyKeyboardHide",
         (_, true) => "replyKeyboardForceReply",
         _ if given.as_object().is_some_and(Map::is_empty) => return Ok(None),
-        _ => return Err(wrong("inline_keyboard, keyboard, remove_keyboard or force_reply is needed")),
+        _ => return Err(wrong("inline_keyboard, keyboard, remove_keyboard or force_reply is needed.")),
     };
     let mut out = json!({ "_": name });
     copy_words(given, &mut out);

@@ -6,8 +6,11 @@
 use super::history::one_message;
 use super::{markup, rich};
 use crate::accounts::{Account, ApiError};
+use crate::constants::methods::SEND_LIMIT;
+use crate::constants::names::{BUSINESS_UPDATE, EPHEMERAL_PARAMS, SCHEDULED_UPDATE};
+use crate::constants::texts::NO_SUCH_REPLY;
 use crate::methods::bots::business;
-use crate::methods::errors::{friendly, unknown_number, NO_REPLY};
+use crate::methods::errors::{friendly, unknown_number};
 use crate::methods::params::{target_of, Params};
 use crate::schema::encode::{number, truth};
 use crate::shapes::gift::price;
@@ -15,11 +18,6 @@ use crate::text::{self, html, markdown, Span};
 use crate::utils;
 use serde_json::{json, Value};
 use std::rc::Rc;
-
-const LIMIT: f64 = 30.0;
-const SCHEDULED: &str = "updateNewScheduledMessage";
-const OF_BUSINESS: &str = "updateBotNewBusinessMessage";
-const EPHEMERAL: &str = "ephemeral_message_parameters";
 
 pub fn formatted(words: String, mode: &str, entities: &Value) -> Result<(String, Vec<Span>), ApiError> {
     let parsed = match mode.to_ascii_lowercase().as_str() {
@@ -84,7 +82,7 @@ pub fn chat<'a>(me: &Account, params: &'a Params) -> Result<&'a Value, ApiError>
     markup::markup(me, params)?;
     match params.get("chat_id") {
         Some(chat) => Ok(chat),
-        None if params.get(EPHEMERAL).is_some() => Ok(&Value::Null),
+        None if params.get(EPHEMERAL_PARAMS).is_some() => Ok(&Value::Null),
         None => Err(ApiError::bad("chat_id is empty")),
     }
 }
@@ -167,7 +165,7 @@ async fn for_one(me: &Rc<Account>, about: &Value, ask: &Value, limit: f64) -> Re
     let query = number(&about["callback_query_id"]);
     let receiver = match &about["receiver_user_id"] {
         Value::Null if query.is_some() => me.inbox.borrow().memory.asked_by.get(&query.unwrap_or(0)).copied().map(Value::from).ok_or_else(|| ApiError::bad("receiver_user_id is empty"))?,
-        Value::Null => return Err(ApiError::bad("receiver_user_id or callback_query_id is needed")),
+        Value::Null => return Err(ApiError::bad("receiver_user_id or callback_query_id is needed.")),
         who => target_of(me, who).await?.into(),
     };
     out["receiver_id"] = receiver;
@@ -216,11 +214,11 @@ pub async fn deliver(me: &Rc<Account>, params: &Params, method: &str, ask: &mut 
         check_reply(me, params, &ask["peer"]).await?;
         ask["reply_to"] = reply;
     }
-    if let Some(about) = params.whole(EPHEMERAL)? {
+    if let Some(about) = params.whole(EPHEMERAL_PARAMS)? {
         return for_one(me, &about, ask, limit).await;
     }
     let mut answer = me.call_within(method, ask, limit).await;
-    if optional && answer.as_ref().is_err_and(|e| NO_REPLY.iter().any(|n| e.text.ends_with(n))) {
+    if optional && answer.as_ref().is_err_and(|e| NO_SUCH_REPLY.iter().any(|n| e.text.ends_with(n))) {
         if let Some(ask) = ask.as_object_mut() {
             ask.remove("reply_to");
         }
@@ -236,7 +234,7 @@ pub async fn message(me: &Rc<Account>, params: &Params) -> Result<Value, ApiErro
     words(me, params, &mut ask)?;
     flags(params, &mut ask);
     let method = if ask["media"].is_object() { "messages.sendMedia" } else { "messages.sendMessage" };
-    let answer = deliver(me, params, method, &mut ask, LIMIT).await.map_err(|e| friendly(e, "text"))?;
+    let answer = deliver(me, params, method, &mut ask, SEND_LIMIT).await.map_err(|e| friendly(e, "text"))?;
     let found = if answer["_"] == "updateShortSentMessage" { short(me, chat, &ask, &answer) } else { message_of(me, &answer, random_id) };
     found.ok_or_else(unknown_number)
 }
@@ -263,21 +261,21 @@ fn short(me: &Account, chat: &Value, ask: &Value, answer: &Value) -> Option<Valu
 }
 
 pub fn messages_of(me: &Account, answer: &Value, ids: &[i64]) -> Vec<Value> {
-    let of_business = answer["updates"].as_array().into_iter().flatten().filter(|u| u["_"] == OF_BUSINESS);
+    let of_business = answer["updates"].as_array().into_iter().flatten().filter(|u| u["_"] == BUSINESS_UPDATE);
     let all: Vec<Value> = of_business.filter_map(|u| me.of_business(u)).collect();
     if all.is_empty() { ids.iter().filter_map(|id| message_of(me, answer, *id)).collect() } else { all }
 }
 
 pub fn message_of(me: &Account, answer: &Value, random_id: i64) -> Option<Value> {
     let all = answer["updates"].as_array()?;
-    if let Some(found) = all.iter().find(|u| u["_"] == OF_BUSINESS) {
+    if let Some(found) = all.iter().find(|u| u["_"] == BUSINESS_UPDATE) {
         return me.of_business(found);
     }
     if let Some(found) = all.iter().find(|u| u["_"] == "updateNewEphemeralMessage") {
         return me.ephemeral(&found["message"]);
     }
     let id = all.iter().find(|u| u["_"] == "updateMessageID" && u["random_id"] == random_id).map(|u| &u["id"]);
-    let new = |u: &&Value| ["updateNewMessage", "updateNewChannelMessage", SCHEDULED].iter().any(|n| u["_"] == *n);
+    let new = |u: &&Value| ["updateNewMessage", "updateNewChannelMessage", SCHEDULED_UPDATE].iter().any(|n| u["_"] == *n);
     let found = all.iter().filter(new).find(|u| id.is_none_or(|id| u["message"]["id"] == *id))?;
-    if found["_"] == SCHEDULED { me.scheduled(&found["message"]) } else { me.message(&found["message"]) }
+    if found["_"] == SCHEDULED_UPDATE { me.scheduled(&found["message"]) } else { me.message(&found["message"]) }
 }

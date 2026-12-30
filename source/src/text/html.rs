@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 use super::{date, emoji_id, link, space, Parsed, Span, Text};
+use crate::constants::formats::HTML_TAGS;
 
 struct Tag {
     name: String,
@@ -68,8 +69,7 @@ fn html_value(t: &mut Text) -> Result<String, String> {
 }
 
 fn html_tag(t: &mut Text) -> Result<Tag, String> {
-    const KNOWN: [&str; 17] =
-        ["a", "b", "strong", "i", "em", "s", "strike", "del", "u", "ins", "tg-spoiler", "tg-emoji", "tg-time", "span", "pre", "code", "blockquote"];
+
     let begin = t.i;
     t.i += 1;
     t.skip_while(|c| !space(c) && c != b'>');
@@ -77,7 +77,7 @@ fn html_tag(t: &mut Text) -> Result<Tag, String> {
         return Err(format!("Unclosed start tag at byte offset {begin}"));
     }
     let name = t.slice(begin + 1).to_lowercase();
-    if !KNOWN.contains(&name.as_str()) {
+    if !HTML_TAGS.contains(&name.as_str()) {
         return Err(format!("Unsupported start tag \"{name}\" at byte offset {begin}"));
     }
     let mut tag = Tag { name, arg: String::new(), unix: String::new(), at: t.units, out: t.out.len() };

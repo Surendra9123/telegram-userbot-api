@@ -10,10 +10,9 @@ pub mod network;
 pub mod pool;
 pub mod session;
 
+use crate::constants::telegram::TEST_SERVERS;
 use std::cell::Cell;
 use std::time::Duration;
-
-pub const TEST: i32 = 10_000;
 
 thread_local! {
     pub static HEARD_AT: Cell<f64> = const { Cell::new(f64::NEG_INFINITY) };
@@ -71,14 +70,14 @@ impl std::fmt::Display for Failure {
         match self {
             Failure::Down(t) | Failure::KeyLost(t) | Failure::TooMany(t) => f.write_str(t),
             Failure::Refused(code, text) => write!(f, "{code} {text}"),
-            Failure::Unsure => f.write_str("the connection was lost, it is unknown whether Telegram carried out the request"),
+            Failure::Unsure => f.write_str("the connection was lost; it is unknown whether Telegram carried out the request"),
             Failure::Timeout => f.write_str("Telegram did not answer in time"),
         }
     }
 }
 
 pub fn beside(home: i32, dc: i32) -> i32 {
-    home / TEST * TEST + dc % TEST
+    home / TEST_SERVERS * TEST_SERVERS + dc % TEST_SERVERS
 }
 
 pub async fn within<T>(limit: f64, what: impl std::future::Future<Output = Result<T, Failure>>) -> Result<T, Failure> {

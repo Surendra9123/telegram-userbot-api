@@ -10,11 +10,10 @@ import re
 import weakref
 from typing import Any, Awaitable, Callable, Coroutine, Iterable, List, Optional, Tuple, Union
 
+from .constants import OTHER_NAMES, PATTERN_FLAGS, TEXT_FIELDS
+
 Aside = Optional[Callable[..., Awaitable[Any]]]
 Who = Union[int, str]
-WORDS = ("text", "caption", "data", "query", "invoice_payload")
-OTHER_NAMES = {"from_user": "from"}
-FLAGS = {"i": re.I, "m": re.M, "s": re.S, "x": re.X, "a": re.A}
 
 
 def at_once(work: "Coroutine[Any, Any, Any]") -> Any:
@@ -23,7 +22,7 @@ def at_once(work: "Coroutine[Any, Any, Any]") -> Any:
     except StopIteration as done:
         return done.value
     work.close()
-    raise TypeError("this filter has to wait for something, so it only works in a handler")
+    raise TypeError("This filter has to wait for something, so it only works in a handler.")
 
 
 def is_async(function: Any) -> bool:
@@ -55,7 +54,7 @@ def found_at(data: Any, path: str) -> Any:
 
 def words_of(update: Any) -> str:
     data = update.to_dict()
-    return next((data[name] for name in WORDS if data.get(name)), "")
+    return next((data[name] for name in TEXT_FIELDS if data.get(name)), "")
 
 
 class Filter:
@@ -121,7 +120,7 @@ class Own(Filter):
         self.function, self.count, self.name = function, wants(function, 3), name or getattr(function, "__name__", "filter")
         self.simple = not is_async(function)
         if not self.count:
-            raise TypeError("a filter must take the message")
+            raise TypeError("A filter must take the message.")
         self.__dict__.update(data)
 
     def __repr__(self) -> str:
@@ -170,7 +169,7 @@ class Command(Filter):
 class Pattern(Filter):
     def __init__(self, pattern: "Union[str, re.Pattern[str]]", flags: int):
         self.pattern = re.compile(pattern, flags)
-        self.rule = ["regex", self.pattern.pattern, "".join(letter for letter, flag in FLAGS.items() if self.pattern.flags & flag)]
+        self.rule = ["regex", self.pattern.pattern, "".join(letter for letter, flag in PATTERN_FLAGS.items() if self.pattern.flags & flag)]
 
     def test(self, update: Any) -> bool:
         update.matches = self.pattern.search(words_of(update))
@@ -226,7 +225,7 @@ def made(given: Any) -> Filter:
     if isinstance(given, Filter):
         return given
     if not callable(given):
-        raise TypeError(f"{given!r} is not a filter")
+        raise TypeError(f"{given!r} is not a filter.")
     return Own(given)
 
 

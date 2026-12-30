@@ -4,12 +4,11 @@
 // SPDX-License-Identifier: MIT
 
 use crate::accounts::ApiError;
+use crate::constants::texts::NO_SUCH_REPLY;
 use serde_json::Value;
 
-pub const NO_REPLY: [&str; 3] = ["REPLY_MESSAGE_ID_INVALID", "MESSAGE_ID_INVALID", "REPLY_TO_INVALID"];
-
 pub fn unknown_number() -> ApiError {
-    ApiError::new(500, "Internal Server Error: the message was sent, but Telegram did not describe it")
+    ApiError::new(500, "Internal Server Error: the message was sent, but Telegram did not describe it.")
 }
 
 fn name_in(e: &ApiError) -> &str {
@@ -30,7 +29,7 @@ pub fn plainly(e: ApiError, what: &str) -> ApiError {
         "USER_NOT_PARTICIPANT" => "user is not a member of the chat".into(),
         "USER_ID_INVALID" | "PARTICIPANT_ID_INVALID" | "USER_INVALID" => "user not found".into(),
         "CHAT_ABOUT_NOT_MODIFIED" => "chat description is not modified".into(),
-        "INVITE_HASH_EMPTY" | "INVITE_HASH_INVALID" | "INVITE_HASH_EXPIRED" => "the invite link is wrong or has expired".into(),
+        "INVITE_HASH_EMPTY" | "INVITE_HASH_INVALID" | "INVITE_HASH_EXPIRED" => "the invite link is wrong or has expired.".into(),
         _ => return friendly(e, "text"),
     };
     ApiError::bad(text).like(&e)
@@ -38,11 +37,11 @@ pub fn plainly(e: ApiError, what: &str) -> ApiError {
 
 pub fn of_username(e: ApiError) -> ApiError {
     let text = match name_in(&e) {
-        "USERNAME_INVALID" => "this username cannot be used",
-        "USERNAME_OCCUPIED" => "this username is taken",
-        "USERNAME_PURCHASE_AVAILABLE" => "this username is for sale on fragment.com",
-        "USERNAMES_ACTIVE_TOO_MUCH" => "too many usernames are active",
-        "CHANNELS_ADMIN_PUBLIC_TOO_MUCH" => "this account has too many public chats, make one of them private first",
+        "USERNAME_INVALID" => "this username cannot be used.",
+        "USERNAME_OCCUPIED" => "this username is taken.",
+        "USERNAME_PURCHASE_AVAILABLE" => "this username is for sale on fragment.com.",
+        "USERNAMES_ACTIVE_TOO_MUCH" => "too many usernames are active.",
+        "CHANNELS_ADMIN_PUBLIC_TOO_MUCH" => "this account has too many public chats; make one of them private first.",
         _ => return plainly(e, ""),
     };
     ApiError::bad(text).like(&e)
@@ -66,11 +65,11 @@ pub fn friendly(e: ApiError, what: &str) -> ApiError {
         "MEDIA_GROUPED_INVALID" => (400, "can't use the media of the specified type in the album".into()),
         "CHAT_WRITE_FORBIDDEN" | "CHAT_SEND_PLAIN_FORBIDDEN" | "CHAT_ADMIN_REQUIRED" => (400, rights(what)),
         name if name.starts_with("CHAT_SEND_") && name.ends_with("_FORBIDDEN") => (400, rights(what)),
-        "USER_IS_BLOCKED" | "YOU_BLOCKED_USER" => (403, "the user is blocked or has blocked this account".into()),
+        "USER_IS_BLOCKED" | "YOU_BLOCKED_USER" => (403, "the user is blocked or has blocked this account.".into()),
         "INPUT_USER_DEACTIVATED" => (403, "user is deactivated".into()),
-        "CHANNEL_PRIVATE" => (403, "this account is not a member of the chat".into()),
-        "RANDOM_ID_DUPLICATE" => return ApiError::new(500, "Internal Server Error: the message was sent, but its number is unknown because the connection was lost"),
-        name if NO_REPLY.contains(&name) => (400, "message to be replied not found".into()),
+        "CHANNEL_PRIVATE" => (403, "this account is not a member of the chat.".into()),
+        "RANDOM_ID_DUPLICATE" => return ApiError::new(500, "Internal Server Error: the message was sent, but its number is unknown because the connection was lost."),
+        name if NO_SUCH_REPLY.contains(&name) => (400, "message to be replied not found".into()),
         _ => return e,
     };
     if code == 403 { ApiError::new(403, format!("Forbidden: {text}")) } else { ApiError::bad(text) }.like(&e)

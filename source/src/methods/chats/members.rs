@@ -6,6 +6,10 @@
 use super::info;
 use crate::accounts::peers::{channel_id, chat_id_of, Peers};
 use crate::accounts::{Account, ApiError};
+use crate::constants::methods::MEMBERS_PAGE;
+use crate::constants::names::{ADMIN_RIGHTS, MEDIA_PERMISSIONS, PERMISSIONS, RIGHTS_IN_CHANNELS, RIGHTS_IN_GROUPS, RIGHTS_OF_A_BASIC_GROUP};
+use crate::constants::telegram::FOREVER;
+use crate::constants::texts::{ONLY_CHANNELS, ONLY_SUPERGROUPS};
 use crate::methods::errors::{plainly, unchanged};
 use crate::methods::params::{people, person, target, Params};
 use crate::methods::{agreed, repeat};
@@ -13,61 +17,12 @@ use crate::schema::encode::truth;
 use serde_json::{json, Map, Value};
 use std::rc::Rc;
 
-const RIGHTS: [(&str, &str); 18] = [
-    ("is_anonymous", "anonymous"),
-    ("can_manage_chat", "other"),
-    ("can_delete_messages", "delete_messages"),
-    ("can_manage_video_chats", "manage_call"),
-    ("can_restrict_members", "ban_users"),
-    ("can_promote_members", "add_admins"),
-    ("can_change_info", "change_info"),
-    ("can_invite_users", "invite_users"),
-    ("can_post_stories", "post_stories"),
-    ("can_edit_stories", "edit_stories"),
-    ("can_delete_stories", "delete_stories"),
-    ("can_post_messages", "post_messages"),
-    ("can_edit_messages", "edit_messages"),
-    ("can_pin_messages", "pin_messages"),
-    ("can_manage_topics", "manage_topics"),
-    ("can_manage_direct_messages", "manage_direct_messages"),
-    ("can_manage_tags", "manage_ranks"),
-    ("can_send_welcome_messages", "manage_welcome_messages"),
-];
-
-const IN_CHANNELS: [&str; 3] = ["can_post_messages", "can_edit_messages", "can_manage_direct_messages"];
-const IN_GROUPS: [&str; 3] = ["can_pin_messages", "can_manage_topics", "can_manage_tags"];
-const OF_A_GROUP: [&str; 7] = ["can_manage_chat", "can_delete_messages", "can_manage_video_chats", "can_restrict_members", "can_change_info", "can_invite_users", "can_pin_messages"];
-const MEDIA: [&str; 6] = ["can_send_audios", "can_send_documents", "can_send_photos", "can_send_videos", "can_send_video_notes", "can_send_voice_notes"];
-const PERMISSIONS: [(&str, &[&str]); 16] = [
-    ("can_send_messages", &["send_plain"]),
-    ("can_send_audios", &["send_audios"]),
-    ("can_send_documents", &["send_docs"]),
-    ("can_send_photos", &["send_photos"]),
-    ("can_send_videos", &["send_videos"]),
-    ("can_send_video_notes", &["send_roundvideos"]),
-    ("can_send_voice_notes", &["send_voices"]),
-    ("can_send_polls", &["send_polls"]),
-    ("can_send_other_messages", &["send_stickers", "send_gifs", "send_games", "send_inline"]),
-    ("can_add_web_page_previews", &["embed_links"]),
-    ("can_react_to_messages", &["send_reactions"]),
-    ("can_edit_tag", &["edit_rank"]),
-    ("can_change_info", &["change_info"]),
-    ("can_invite_users", &["invite_users"]),
-    ("can_pin_messages", &["pin_messages"]),
-    ("can_manage_topics", &["manage_topics"]),
-];
-
-const FOREVER: i64 = 0x7fff_ffff;
-const MOST: i64 = 200;
-const ONLY_CHANNELS: &str = "method is available only in supergroup and channel chats";
-const ONLY_SUPERGROUPS: &str = "method is available only in supergroups";
-
 pub async fn leave(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let chat = target(me, params, "chat_id").await?;
     let answer = match channel_id(chat) {
         Some(_) => me.call("channels.leaveChannel", &json!({ "channel": chat })).await,
         None if chat < 0 => me.call("messages.deleteChatUser", &json!({ "chat_id": -chat, "user_id": "me" })).await,
-        None => return Err(ApiError::bad("a private chat cannot be left")),
+        None => return Err(ApiError::bad("a private chat cannot be left.")),
     };
     match answer {
         Err(e) if !e.text.ends_with("USER_NOT_PARTICIPANT") => Err(plainly(e, "")),
@@ -90,7 +45,7 @@ fn all_with_off(banned: &Value) -> impl Iterator<Item = (&'static str, bool)> + 
     let (nothing, no_words, no_media) = (is("view_messages"), is("send_messages"), is("send_media"));
     PERMISSIONS.iter().map(move |(name, there)| {
         let sending = || name.starts_with("can_send") || *name == "can_add_web_page_previews";
-        (*name, nothing || no_words && sending() || no_media && MEDIA.contains(name) || there.iter().any(|n| is(n)))
+        (*name, nothing || no_words && sending() || no_media && MEDIA_PERMISSIONS.contains(name) || there.iter().any(|n| is(n)))
     })
 }
 
@@ -104,21 +59,21 @@ pub fn denied(banned: &Value) -> Value {
 
 pub fn rights_given(params: &Params) -> Value {
     let mut out = json!({ "_": "chatAdminRights" });
-    RIGHTS.iter().filter(|(name, _)| params.flag(name)).for_each(|(_, there)| out[*there] = true.into());
+    ADMIN_RIGHTS.iter().filter(|(name, _)| params.flag(name)).for_each(|(_, there)| out[*there] = true.into());
     out
 }
 
 pub fn rights_shown(rights: &Value, channel: bool) -> Value {
-    let not_there = if channel { &IN_GROUPS } else { &IN_CHANNELS };
-    RIGHTS.iter().filter(|(name, _)| !not_there.contains(name)).map(|(name, there)| (name.to_string(), Value::from(rights[*there] == true))).collect::<Map<_, _>>().into()
+    let not_there = if channel { &RIGHTS_IN_GROUPS } else { &RIGHTS_IN_CHANNELS };
+    ADMIN_RIGHTS.iter().filter(|(name, _)| !not_there.contains(name)).map(|(name, there)| (name.to_string(), Value::from(rights[*there] == true))).collect::<Map<_, _>>().into()
 }
 
 fn banned_rights(params: &Params, until: i64) -> Result<Value, ApiError> {
-    let given = params.whole("permissions")?.filter(Value::is_object).ok_or_else(|| ApiError::bad("permissions must be an object"))?;
+    let given = params.whole("permissions")?.filter(Value::is_object).ok_or_else(|| ApiError::bad("permissions must be an object."))?;
     let has = |name: &str| given.get(name).is_some_and(|v| !v.is_null());
     let yes = |name: &str| truth(&given[name]).unwrap_or(false);
     let alone = params.flag("use_independent_chat_permissions");
-    let all_media = !MEDIA.iter().any(|n| has(n)) && yes("can_send_media_messages");
+    let all_media = !MEDIA_PERMISSIONS.iter().any(|n| has(n)) && yes("can_send_media_messages");
     let wide = !alone && (yes("can_send_other_messages") || yes("can_add_web_page_previews"));
     let messages = yes("can_send_messages") || !alone && (wide || all_media || yes("can_send_polls"));
     let mut out = json!({ "_": "chatBannedRights", "until_date": until });
@@ -127,7 +82,7 @@ fn banned_rights(params: &Params, until: i64) -> Result<Value, ApiError> {
             "can_send_messages" => messages,
             "can_react_to_messages" if !has(name) => yes("can_send_messages") || !alone && all_media,
             "can_edit_tag" | "can_manage_topics" if !has(name) => yes("can_pin_messages"),
-            name if MEDIA.contains(&name) => yes(name) || all_media || wide,
+            name if MEDIA_PERMISSIONS.contains(&name) => yes(name) || all_media || wide,
             name => yes(name),
         };
         there.iter().for_each(|n| out[*n] = (!on).into());
@@ -166,8 +121,8 @@ pub fn member(about: &Value, peers: &Peers, chat: i64) -> Option<Value> {
             put("status", "administrator".into());
             put("can_be_edited", (about["can_edit"] == true).into());
             let channel = peers.chat(chat)["type"] == "channel";
-            for (name, there) in RIGHTS {
-                if !(if channel { &IN_GROUPS } else { &IN_CHANNELS }).contains(&name) {
+            for (name, there) in ADMIN_RIGHTS {
+                if !(if channel { &RIGHTS_IN_GROUPS } else { &RIGHTS_IN_CHANNELS }).contains(&name) {
                     put(name, (rights[there] == true).into());
                 }
             }
@@ -176,9 +131,9 @@ pub fn member(about: &Value, peers: &Peers, chat: i64) -> Option<Value> {
         "chatParticipantAdmin" => {
             put("status", "administrator".into());
             put("can_be_edited", false.into());
-            for (name, _) in RIGHTS {
-                if !IN_CHANNELS.contains(&name) {
-                    put(name, OF_A_GROUP.contains(&name).into());
+            for (name, _) in ADMIN_RIGHTS {
+                if !RIGHTS_IN_CHANNELS.contains(&name) {
+                    put(name, RIGHTS_OF_A_BASIC_GROUP.contains(&name).into());
                 }
             }
             put("custom_title", about["rank"].clone());
@@ -209,7 +164,7 @@ async fn in_group(me: &Rc<Account>, chat: i64) -> Result<Vec<Value>, ApiError> {
     let (mut full, _) = info::full(me, chat).await?;
     match full["participants"]["participants"].take() {
         Value::Array(all) => Ok(all),
-        _ => Err(ApiError::new(403, "Forbidden: this account is not a member of the chat")),
+        _ => Err(ApiError::new(403, "Forbidden: this account is not a member of the chat.")),
     }
 }
 
@@ -246,9 +201,9 @@ pub async fn list(me: &Rc<Account>, params: &Params, only: Option<&str>) -> Resu
     let wanted = only.map(str::to_string).or(params.text("filter")).unwrap_or_else(|| "recent".into());
     let query = params.text("query").unwrap_or_default();
     let offset = params.int("offset").unwrap_or(0).max(0);
-    let limit = params.limit(MOST);
+    let limit = params.limit(MEMBERS_PAGE);
     if chat > 0 {
-        return Err(ApiError::bad("there are no members in a private chat"));
+        return Err(ApiError::bad("there are no members in a private chat."));
     }
     let (total, found) = if channel_id(chat).is_some() {
         let filter = match wanted.as_str() {
@@ -259,11 +214,11 @@ pub async fn list(me: &Rc<Account>, params: &Params, only: Option<&str>) -> Resu
             "contacts" => json!({ "_": "channelParticipantsContacts", "q": query }),
             "restricted" => json!({ "_": "channelParticipantsBanned", "q": query }),
             "banned" => json!({ "_": "channelParticipantsKicked", "q": query }),
-            _ => return Err(ApiError::bad("filter must be recent, search, administrators, bots, contacts, restricted or banned")),
+            _ => return Err(ApiError::bad("filter must be recent, search, administrators, bots, contacts, restricted or banned.")),
         };
         let ask = json!({ "channel": chat, "filter": filter, "offset": offset, "limit": limit });
         let mut answer = me.call("channels.getParticipants", &ask).await.map_err(|e| plainly(e, ""))?;
-        let Value::Array(all) = answer["participants"].take() else { return Err(ApiError::bad("the member list is not available")) };
+        let Value::Array(all) = answer["participants"].take() else { return Err(ApiError::bad("the member list is not available.")) };
         (answer["count"].as_i64().unwrap_or(0), all)
     } else {
         let all = in_group(me, chat).await?;
@@ -366,13 +321,13 @@ pub async fn promote(me: &Rc<Account>, params: &Params) -> Result<Value, ApiErro
     let chat = target(me, params, "chat_id").await?;
     let who = person(me, params, "user_id").await?;
     let mut rights = json!({ "_": "chatAdminRights" });
-    for (name, there) in RIGHTS {
+    for (name, there) in ADMIN_RIGHTS {
         rights[there] = params.flag(name).into();
     }
     if params.flag("can_manage_voice_chats") {
         rights["manage_call"] = true.into();
     }
-    let any = RIGHTS.iter().any(|r| rights[r.1] == true);
+    let any = ADMIN_RIGHTS.iter().any(|r| rights[r.1] == true);
     let answer = if channel_id(chat).is_some() {
         if any {
             rights["other"] = true.into();

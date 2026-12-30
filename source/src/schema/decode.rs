@@ -3,11 +3,11 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
-use super::{FLAG_FIELDS, Kind, NO, Schema, VECTOR, YES};
+use super::{Kind, Schema};
 use base64::Engine;
+use crate::constants::methods::DEEPEST_OBJECT;
+use crate::constants::telegram::{FLAG_FIELDS, NO, VECTOR, YES};
 use serde_json::{Map, Number, Value};
-
-const DEEPEST: usize = 100;
 
 struct Reader<'a> {
     data: &'a [u8],
@@ -57,7 +57,7 @@ impl Schema {
     }
 
     fn value(&self, kind: &Kind, from: &mut Reader, depth: usize) -> Result<Value, String> {
-        if depth > DEEPEST {
+        if depth > DEEPEST_OBJECT {
             return Err("the answer is nested too deeply".into());
         }
         Ok(match kind {

@@ -71,7 +71,6 @@ delete_user_history chat_id user_id | deleteUserHistory | bool
 edit_folder_invite_link chat_folder_id invite_link chat_ids? name? | editChatFolderInviteLink chat_folder_id>folder_id | FolderInviteLink
 edit_forum_topic chat_id message_thread_id name? icon_custom_emoji_id? | editForumTopic | bool
 edit_general_forum_topic chat_id name | editGeneralForumTopic | bool
-get_chat_member chat_id user_id | getChatMember | ChatMember
 get_chat_members_count chat_id | getChatMemberCount | int
 get_chat_online_count chat_id | getChatOnlineCount | int
 get_chat_settings chat_id | getChatSettings | ChatSettings

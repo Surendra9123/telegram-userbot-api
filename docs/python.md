@@ -9,7 +9,7 @@ nav_order: 1.1
 The package brings the finished program along. There is nothing to compile, no server to start and nothing else to install. It works on Linux, Windows and macOS with Python 3.9 or newer.
 
 ```bash
-pip install telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.6.0
+pip install telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.7.0
 ```
 
 ## The first program
@@ -80,18 +80,18 @@ Messages that arrive while your program is not running are handed over at the ne
 
 | Filter | Fits |
 |---|---|
-| `me`, `incoming` | written by you, written by others |
-| `private`, `group`, `channel` | the kind of chat |
-| `chat("@name")`, `user([123, "@name"])` | certain chats, certain people |
-| `command("ping")` | `.ping` and `/ping`, the words are then in `message.command` |
+| `me`, `incoming` | Written by you, written by others. |
+| `private`, `group`, `channel` | The kind of chat. |
+| `chat("@name")`, `user([123, "@name"])` | Certain chats, certain people. |
+| `command("ping")` | `.ping` and `/ping`, the words are then in `message.command`. |
 | `command("ping", prefixes="!")` | `!ping` |
-| `regex(r"(\d+) euros")` | the result is then in `message.matches` |
-| `contains(["sale", "discount"])` | one of these words is somewhere in the text |
-| `field("document.mime_type", "application/pdf")` | any field, with one of these values |
-| `create(function)` | your own function says yes |
-| `text`, `caption`, `photo`, `video`, `audio`, `voice`, `document`, `animation`, `sticker`, `video_note`, `location`, `venue`, `contact`, `poll`, `dice`, `media`, `media_group` | the content |
-| `reply`, `quote`, `forwarded`, `edited`, `mentioned`, `bot`, `via_bot`, `sender_chat`, `forum`, `topic`, `linked_channel`, `media_spoiler` | other properties |
-| `service`, `new_chat_members`, `left_chat_member`, `new_chat_title`, `new_chat_photo`, `pinned_message` | messages of Telegram about the chat |
+| `regex(r"(\d+) euros")` | The result is then in `message.matches`. |
+| `contains(["sale", "discount"])` | One of these words is somewhere in the text. |
+| `field("document.mime_type", "application/pdf")` | Any field, with one of these values. |
+| `create(function)` | Your own function says yes. |
+| `text`, `caption`, `photo`, `video`, `audio`, `voice`, `document`, `animation`, `sticker`, `video_note`, `location`, `venue`, `contact`, `poll`, `dice`, `media`, `media_group` | The content. |
+| `reply`, `quote`, `forwarded`, `edited`, `mentioned`, `bot`, `via_bot`, `sender_chat`, `forum`, `topic`, `linked_channel`, `media_spoiler` | Other properties. |
+| `service`, `new_chat_members`, `left_chat_member`, `new_chat_title`, `new_chat_photo`, `pinned_message` | Messages of Telegram about the chat. |
 
 Combine them with `&` (and), `|` (or) and `~` (not). A function works as a filter too: `lambda message: message.text == "hi"`.
 

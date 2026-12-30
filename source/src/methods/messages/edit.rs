@@ -7,6 +7,7 @@ use super::history::one_message;
 use super::send::{self, chat};
 use super::{content, markup, media, rich};
 use crate::accounts::{Account, ApiError};
+use crate::constants::methods::{SEND_LIMIT, UPLOAD_LIMIT};
 use crate::files::is_old;
 use crate::methods::bots::business;
 use crate::methods::bots::inline::edit_inline;
@@ -15,12 +16,9 @@ use crate::methods::params::{target, Params};
 use serde_json::{json, Value};
 use std::rc::Rc;
 
-const LIMIT: f64 = 30.0;
-const FILE_LIMIT: f64 = 120.0;
-
 pub async fn place(me: &Rc<Account>, params: &Params) -> Result<(i64, i64), ApiError> {
     if params.get("inline_message_id").is_some() {
-        return Err(ApiError::bad(if me.is_bot { "this is not possible with an inline message" } else { "inline messages belong to bots" }));
+        return Err(ApiError::bad(if me.is_bot { "this is not possible with an inline message." } else { "inline messages belong to bots." }));
     }
     chat(me, params)?;
     Ok((target(me, params, "chat_id").await?, params.message_id()?))
@@ -35,7 +33,7 @@ pub async fn edited(me: &Rc<Account>, chat: i64, id: i64, answer: &Value) -> Res
     let found = answer["updates"].as_array().into_iter().flatten().find(is_it).and_then(|u| me.message(&u["message"]));
     match found {
         Some(message) => Ok(message),
-        None => one_message(me, chat, id).await?.ok_or_else(|| ApiError::new(500, "Internal Server Error: the message was changed, but Telegram did not describe it")),
+        None => one_message(me, chat, id).await?.ok_or_else(|| ApiError::new(500, "Internal Server Error: the message was changed, but Telegram did not describe it.")),
     }
 }
 
@@ -58,7 +56,7 @@ pub async fn change(me: &Rc<Account>, params: &Params, mut ask: Value) -> Result
     ask["id"] = id.into();
     planned(params, &mut ask);
     markup::put(me, params, &mut ask)?;
-    let answer = me.call_within("messages.editMessage", &ask, LIMIT).await.map_err(|e| plainly(e, "edit"))?;
+    let answer = me.call_within("messages.editMessage", &ask, SEND_LIMIT).await.map_err(|e| plainly(e, "edit"))?;
     edited(me, chat, id, &answer).await
 }
 
@@ -114,11 +112,11 @@ async fn inline_content(me: &Rc<Account>, params: &Params, kind: &str, item: &Pa
 }
 
 pub async fn content(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
-    let Some(Value::Object(item)) = params.whole("media")? else { return Err(ApiError::bad("media must be an object")) };
+    let Some(Value::Object(item)) = params.whole("media")? else { return Err(ApiError::bad("media must be an object.")) };
     let item = Params { all: item, files: params.files.clone() };
     let kind = item.text("type").unwrap_or_default();
     if !["photo", "video", "animation", "audio", "document", "live_photo"].contains(&kind.as_str()) {
-        return Err(ApiError::bad("type of the media must be photo, video, animation, audio, document or live_photo"));
+        return Err(ApiError::bad("type of the media must be photo, video, animation, audio, document or live_photo."));
     }
     if of_a_bot(params) {
         return inline_content(me, params, &kind, &item).await;
@@ -135,9 +133,9 @@ pub async fn content(me: &Rc<Account>, params: &Params) -> Result<Value, ApiErro
     let send = |media: Value| async move {
         let mut ask = ask.clone();
         ask["media"] = media;
-        me.call_within("messages.editMessage", &ask, FILE_LIMIT).await
+        me.call_within("messages.editMessage", &ask, UPLOAD_LIMIT).await
     };
-    let answer = media::attempt(me, &kind, "media", &item, &chat.into(), send).await.map_err(|e| plainly(e, "edit"))?;
+    let answer = media::attempt(me, &kind, "media", &item, &chat.into(), true, send).await.map_err(|e| plainly(e, "edit"))?;
     edited(me, chat, id, &answer).await
 }
 

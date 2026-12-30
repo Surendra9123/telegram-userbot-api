@@ -28,6 +28,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set,
 
 from . import events
 from . import filters as tests
+from .constants import CANCELLED_REST, ENDINGS, FIRST_NUMBER, KEYS_FROM, LAST_REST, WITH_FILES
 from .engine import ApiError, Engine
 from .events import Actions, ConnectHandler, DisconnectHandler, ErrorHandler, Handler, Life, LifeHandler, StartHandler, StopHandler, plugins
 from .handlers import Handlers, MessageHandler
@@ -37,12 +38,6 @@ from .program import place
 from .types import User
 
 SHAPES = {kind: one.shape for one in Handler.__subclasses__() for kind in one.kinds}
-FIRST = -(2 ** 60)
-CANCELLED_REST = 1
-LAST_REST = 2
-ENDINGS = {"photo": "jpg", "video": "mp4", "animation": "mp4", "video_note": "mp4", "audio": "mp3", "voice": "ogg", "sticker": "webp"}
-WITH_FILES = ("document", "photo", "video", "animation", "audio", "voice", "video_note", "sticker")
-WHERE = "https://my.telegram.org"
 log = logging.getLogger("telegram_userbot_api")
 
 
@@ -117,7 +112,7 @@ class Workers:
             try:
                 work(*given)
             except BaseException:
-                log.exception("A handler has failed")
+                log.exception("A handler has failed.")
             with self.lock:
                 if self.count > self.most:
                     self.count -= 1
@@ -353,7 +348,7 @@ class Client(Methods, Handlers):
             self._deal(what, steps) if chat is None else self._queue(chat, what, steps)
 
     def _queue(self, chat: int, what: Any, steps: List[Tuple[int, bool, Handler, int]]) -> None:
-        asked, usual = [step for step in steps if step[3] == FIRST], [step for step in steps if step[3] != FIRST]
+        asked, usual = [step for step in steps if step[3] == FIRST_NUMBER], [step for step in steps if step[3] != FIRST_NUMBER]
         if not asked:
             return self._lines.add(chat, partial(self._deal, what, usual))
         taken = self._spawn(self._hand_out(what, asked, self._aside))
@@ -396,7 +391,7 @@ class Client(Methods, Handlers):
                 continue
             try:
                 if not (sure or await handler.filters.fits(what, aside)):
-                    log.debug("The filters of %s do not fit", handler)
+                    log.debug("The filters of %s do not fit.", handler)
                     continue
             except Exception as problem:
                 await self._failed(problem, what, aside)
@@ -414,7 +409,7 @@ class Client(Methods, Handlers):
         return False
 
     async def _run_one(self, number: int, handler: Handler, what: Any, aside: tests.Aside) -> None:
-        log.debug("%s is called", handler)
+        log.debug("%s is called.", handler)
         if not handler.callback:
             self._engine.ask("runHandler", {"handler": number, "update": what.to_dict()}, account=self._account)
         elif handler.waits:
@@ -437,8 +432,8 @@ class Client(Methods, Handlers):
             except StopPropagation:
                 return
             except Exception:
-                log.exception("An error handler has failed")
-        log.error("A handler has failed", exc_info=problem)
+                log.exception("An error handler has failed.")
+        log.error("A handler has failed.", exc_info=problem)
 
     def _problem(self, problem: ApiError) -> None:
         if not any(isinstance(handler, ErrorHandler) for handler, _ in self._placed.values()):
@@ -491,12 +486,12 @@ class Client(Methods, Handlers):
         handler = event.handler(answer, filters)
         self._expected.add(future)
         future.add_done_callback(lambda _: (self._expected.discard(future), self.remove_handler(handler)))
-        self.add_handler(handler, FIRST)
+        self.add_handler(handler, FIRST_NUMBER)
         return future
 
     def _wait(self, future: "Future[Any]", timeout: Optional[float]) -> Any:
         if timeout is not None:
-            late = lambda: settle(future, problem=TimeoutError(f"no answer within {timeout} seconds"))
+            late = lambda: settle(future, problem=TimeoutError(f"There was no answer within {timeout} seconds."))
             self._loop.call_soon_threadsafe(self._loop.call_later, timeout, late)
         if loop_here():
             return asyncio.wrap_future(future)
@@ -554,7 +549,7 @@ class Client(Methods, Handlers):
         there = settings.read_text() if settings.exists() else ""
         missing = [name for name, value in given.items() if not self.session_string and not value and not re.search(rf"^\s*{name}\s*=\s*\S", there, re.M)]
         if missing:
-            print(f"Get your own api_id and api_hash at {WHERE} under \"API development tools\"")
+            print(f"Get your own api_id and api_hash at {KEYS_FROM} under \"API development tools\".")
             typed = {"API_ID": lambda: asked("api_id: ", r"\d+"), "API_HASH": lambda: asked("api_hash: ", r"[0-9a-fA-F]{32}")}
             lines = "".join(f"{name}={typed[name]()}\n" for name in missing)
             with open(os.open(settings, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "w") as file:
@@ -581,7 +576,7 @@ class Client(Methods, Handlers):
         self.me = shaped(state["user"], "User", self)
         self._account = self.me.id
         if state["login"]:
-            print(f"Logged in as {self.me.full_name}")
+            print(f"Logged in as {self.me.full_name}.")
         elif self._way():
             ask("setProxy", **self._way())
 
@@ -624,7 +619,7 @@ class Client(Methods, Handlers):
                 return state
             except ApiError as problem:
                 if "API_ID" in str(problem):
-                    raise ApiError(f"api_id and api_hash do not belong together, look at {WHERE}. If you typed them here, delete {self.folder / '.env'} and start again") from None
+                    raise ApiError(f"api_id and api_hash do not belong together. Look at {KEYS_FROM}. If you typed them here, delete {self.folder / '.env'} and start again.") from None
                 if self.phone_number or not re.search("phone number is wrong|bot token", str(problem)):
                     raise
                 print(problem)
@@ -652,10 +647,10 @@ class Client(Methods, Handlers):
 
     def _close(self) -> None:
         for future in list(self._expected):
-            settle(future, problem=ApiError("the client has stopped"))
+            settle(future, problem=ApiError("The client has stopped."))
         left = self._lines.end() if self._lines else 0
         if left:
-            log.warning("%d messages were still waiting for their turn and are not handled", left)
+            log.warning("%d messages were still waiting for their turn and are not handled.", left)
         self._workers.end()
         if self._own_loop:
             with suppress(NotYet):
@@ -682,7 +677,7 @@ class Client(Methods, Handlers):
             if main is not None:
                 return asyncio.run(self._run_main(main))
             self._start()
-            log.info("Waiting for messages, Ctrl+C ends the program")
+            log.info("Waiting for messages. Ctrl+C ends the program.")
             self.idle()
         except KeyboardInterrupt:
             pass
@@ -728,7 +723,7 @@ def asked(question: str, pattern: str) -> str:
         try:
             answer = input(question).strip()
         except EOFError:
-            raise ApiError("the login needs answers: run the program once in a terminal") from None
+            raise ApiError("The login needs answers. Run the program once in a terminal.") from None
         if re.fullmatch(pattern, answer):
             return answer
 
@@ -740,7 +735,7 @@ def secret(question: str) -> str:
 def show_way(state: Dict[str, Any]) -> None:
     ways = {"app": "in your Telegram app", "sms": "by SMS", "call": "by a phone call", "emailcode": "by email"}
     if state["state"] == "code":
-        print(f"Telegram has sent you a code {ways.get(state.get('sent_by'), '')}".rstrip())
+        print(f"Telegram has sent you a code {ways.get(state.get('sent_by'), '')}".rstrip() + ".")
 
 
 def file_in(what: Any) -> Tuple[str, str]:
@@ -754,7 +749,7 @@ def file_in(what: Any) -> Tuple[str, str]:
             return file.file_id, clean_name(file.get("file_name")) or f"{kind}_{stamp}.{ENDINGS.get(kind, 'bin')}"
     if "file_id" in what:
         return what.file_id, clean_name(what.get("file_name")) or "file"
-    raise ApiError("there is no file in this message")
+    raise ApiError("There is no file in this message.")
 
 
 def clean_name(name: Optional[str]) -> str:

@@ -5,16 +5,11 @@
 
 use super::reply::replied;
 use crate::accounts::peers::Peers;
+use crate::constants::updates::{CONTENTS_KEPT, MESSAGES_KEPT, MESSAGE_BYTES_KEPT, POLLS_KEPT, REFERENCES_KEPT, REPLIED_MARK};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, VecDeque};
 use std::hash::{Hash, Hasher};
 
-const REMEMBERED: usize = 5000;
-const REMEMBERED_BYTES: usize = 256 << 10;
-const REFERENCES: usize = 5000;
-const POLLS: usize = 500;
-const CONTENTS: usize = 10_000;
-const REPLIED: &str = "replied";
 const MIX: u64 = 0x9e37_79b9_7f4a_7c15;
 
 #[derive(Default)]
@@ -117,7 +112,7 @@ impl Recent {
     pub fn learn(&mut self, file: i64, reference: Vec<u8>) {
         if self.references.insert(file, reference.into()).is_none() {
             self.learned.push_back(file);
-            if self.learned.len() > REFERENCES {
+            if self.learned.len() > REFERENCES_KEPT {
                 self.learned.pop_front().map(|old| self.references.remove(&old));
             }
         }
@@ -136,7 +131,7 @@ impl Recent {
         feed(message, is_around, &mut content);
         if self.contents.insert(place, content.finish() as u32).is_none() {
             self.noted.push_back(place);
-            if self.noted.len() > CONTENTS {
+            if self.noted.len() > CONTENTS_KEPT {
                 self.noted.pop_front().map(|old| self.contents.remove(&old));
             }
         }
@@ -144,7 +139,7 @@ impl Recent {
 
     fn stored(&self, chat: i64, message: i64) -> Option<(Value, Option<i64>)> {
         let mut found: Value = self.all.get(&(chat, message)).and_then(|text| serde_json::from_str(text).ok())?;
-        let reply = found.as_object_mut().and_then(|m| m.remove(REPLIED)).and_then(|id| id.as_i64());
+        let reply = found.as_object_mut().and_then(|m| m.remove(REPLIED_MARK)).and_then(|id| id.as_i64());
         Some((found, reply))
     }
 
@@ -181,7 +176,7 @@ impl Recent {
             }
         }
         whole["results"] = results;
-        if self.polls.len() >= POLLS {
+        if self.polls.len() >= POLLS_KEPT {
             self.polls.clear();
         }
         self.polls.insert(id, whole.to_string().into());
@@ -194,7 +189,7 @@ impl Recent {
         let short = match message.as_object().filter(|m| m.contains_key("reply_to_message")) {
             Some(all) => {
                 let mut short: Map<_, _> = all.iter().filter(|(name, _)| *name != "reply_to_message").map(|(name, value)| (name.clone(), value.clone())).collect();
-                short.insert(REPLIED.into(), message["reply_to_message"]["message_id"].clone());
+                short.insert(REPLIED_MARK.into(), message["reply_to_message"]["message_id"].clone());
                 Value::Object(short).to_string()
             }
             None => message.to_string(),
@@ -205,7 +200,7 @@ impl Recent {
             Some(old) => self.bytes -= old.len(),
             None => self.order.push_back(key),
         }
-        while self.order.len() > REMEMBERED || self.bytes > REMEMBERED_BYTES {
+        while self.order.len() > MESSAGES_KEPT || self.bytes > MESSAGE_BYTES_KEPT {
             let Some(old) = self.order.pop_front() else { break };
             self.bytes -= self.all.remove(&old).map_or(0, |t| t.len());
         }

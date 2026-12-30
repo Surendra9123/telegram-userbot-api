@@ -7,8 +7,9 @@ import asyncio, hashlib, io, json, os, sys, time
 from importlib import import_module
 
 lib, text, *ids = sys.argv[1:]
-Client, filters = (getattr(import_module(lib), name) for name in ("Client", "filters"))
+Client, ContinuePropagation, filters = (getattr(import_module(lib), name) for name in ("Client", "ContinuePropagation", "filters"))
 functions = import_module(lib + ".raw").functions
+types, enums, handlers, errors = (import_module(f"{lib}.{name}") for name in ("types", "enums", "handlers", "errors"))
 app = Client("somebody", session_string=text, in_memory=True)
 WAYS = {"document": "voice.bin", "voice": "voice.ogg", "audio": "song.mp3", "video": "video.mp4", "sticker": "one.webp"}
 
@@ -82,7 +83,69 @@ async def again(_, message):
     note("again", out)
 
 
+@app.on_message(filters.command("member"))
+async def member(_, message):
+    out = []
+    for word in message.command[1:]:
+        chat, who = (int(one) for one in word.split(":"))
+        try:
+            out.append([word, str((await app.get_chat_member(chat, who)).status)])
+        except Exception as problem:
+            out.append([word, type(problem).__name__, isinstance(problem, errors.UserNotParticipant), getattr(problem, "ID", None), getattr(problem, "value", None)])
+    note("member", out)
+
+
+@app.on_message(filters.command("links"))
+async def links(_, message):
+    address = message.command[1]
+    one = await message.reply_photo(address + "one.jpg", caption="by link", has_spoiler=True)
+    two = await message.reply_media_group([types.InputMediaPhoto(address + "one.jpg", caption="first"), types.InputMediaPhoto(address + "two.jpg")])
+    new = await one.edit_media(types.InputMediaPhoto(address + "two.jpg", caption="other"))
+    note("links", [[sent.photo.file_size, sent.caption, bool(sent.has_media_spoiler)] for sent in (one, *two, new)])
+
+
+guests, told = filters.user([1002]), []
+rules = [
+    filters.command("shared") & filters.private & ~guests, filters.private & ~guests & filters.command("other"), filters.private & ~guests & filters.command("shared"), filters.private & ~guests & filters.command("shared"),
+    filters.private & guests, ~guests, filters.group | guests, filters.regex(r"w(o)rd") & guests, filters.text & ~filters.group & filters.command("word", ""), filters.command("shared"),
+]
+
+
+def telling(number):
+    async def told_of(_, message):
+        told.append([number, message.command, [one.group() for one in message.matches or []]])
+        if number == 2:
+            guests.add(1001)
+        if number == 4 and (message.command or [""])[0] == "shared":
+            message.text = "word 5"
+        raise ContinuePropagation
+
+    return told_of
+
+
+for place, rule in enumerate(rules):
+    app.add_handler(handlers.MessageHandler(telling(place), rule), 50 + place // 4)
+    app.add_handler(handlers.MessageHandler(telling(100 + place), rule), 60 + place // 4)
+
+
+@app.on_message(filters.command("shared"), group=49)
+async def begin(_, message):
+    told.clear()
+
+
+@app.on_message(filters.regex("^word 5$"), group=70)
+async def shared(_, message):
+    note("shared", told)
+
+
+def names():
+    for part in (types, enums, handlers, errors):
+        words = [word for word in dir(part) if word[0].isupper() and isinstance(getattr(part, word), type) and getattr(part, word).__module__.startswith(lib)]
+        yield [part.__name__[len(lib) + 1:], words]
+
+
 async def main():
+    note("names", [*names(), types.ChatPrivileges is types.ChatAdministratorRights])
     async with app:
         note("up")
         await asyncio.get_running_loop().run_in_executor(None, sys.stdin.readline)

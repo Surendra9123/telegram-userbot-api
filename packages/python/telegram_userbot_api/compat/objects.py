@@ -18,15 +18,8 @@ from datetime import datetime, timedelta
 from typing import Any, Callable, Dict, Iterable, List as Listing, Optional, Tuple
 
 from . import enums, parser
-
-WORD = re.compile(r"(\w+)(?::([^<=]+))?(?:<([\w.]+))?(?:=(.*))?")
-WORDS = ("message_text", "caption", "text", "title")
-UNUSED = ("", 0, None)
-HIDDEN = "raw"
-FILES = ("animation", "audio", "cover", "document", "live_photo", "media", "photo", "sticker", "thumbnail", "video", "video_note", "voice")
-CHATS = ("chat_id", "from_chat_id", "user_id", "chat_ids", "user_ids", "sender_chat_id", "to_chat_id", "new_owner_chat_id", "actor_chat_id", "linked_chat_id", "receiver_user_id", "manager_bot_id")
-LINKED = re.compile(r"(?:(?:https?://)?(?:www\.)?(?:t|telegram)\.(?:me|dog)/|@)?([A-Za-z]\w{3,31})/?")
-USUAL_NAMES = {"photo": "photo.jpg", "video": "video.mp4", "audio": "audio.mp3", "voice": "voice.ogg", "animation": "animation.mp4", "video_note": "video.mp4", "sticker": "sticker.webp", "thumbnail": "photo.jpg", "cover": "photo.jpg"}
+from ..constants import USUAL_NAMES
+from .constants import CHAT_FIELDS, CHAT_LINK, FIELD_WORD, FILE_FIELDS, HIDDEN_FIELD, TEXT_FIELDS, UNUSED_VALUES
 
 
 def chat(value: str) -> Any:
@@ -35,7 +28,7 @@ def chat(value: str) -> Any:
         return "me"
     if text.lstrip("-").isdecimal():
         return int(text)
-    found = LINKED.fullmatch(text)
+    found = CHAT_LINK.fullmatch(text)
     return "@" + found[1] if found else text
 
 
@@ -81,7 +74,7 @@ class Field:
     __slots__ = ("name", "kind", "path", "default", "reader")
 
     def __init__(self, word: str) -> None:
-        self.name, kind, path, default = WORD.fullmatch(word).groups()
+        self.name, kind, path, default = FIELD_WORD.fullmatch(word).groups()
         self.kind = kind or ""
         self.path = (path or self.name).split(".")
         self.default = usual(self.kind, default)
@@ -167,7 +160,7 @@ class Object:
             return repr(value) if isinstance(value, (bytes, re.Match)) else str(value)
         out = {"_": type(value).__name__}
         for name, one in value._public().items():
-            if one is not None and name != HIDDEN:
+            if one is not None and name != HIDDEN_FIELD:
                 out[name] = "*" * 9 if name == "phone_number" else one
         return out
 
@@ -194,7 +187,7 @@ class Object:
         out = dict(self._fixed) if raw is None else dict(raw)
         for name, value in list(self.__dict__.items()):
             field = self._fields.get(name)
-            if field is None or name == HIDDEN or len(field.path) > 1:
+            if field is None or name == HIDDEN_FIELD or len(field.path) > 1:
                 continue
             key = field.path[0]
             if field.kind.startswith("@"):
@@ -208,12 +201,12 @@ class Object:
                     continue
             if value is None:
                 out.pop(key, None)
-            elif raw is not None or value != field.default or not any(value is one or value == one for one in UNUSED):
+            elif raw is not None or value != field.default or not any(value is one or value == one for one in UNUSED_VALUES):
                 out[key] = writer.value(value, key, self)
         return self._worded(out, writer) if "parse_mode" in self._fields else out
 
     def _worded(self, out: Dict[str, Any], writer: "Writer") -> Dict[str, Any]:
-        text = next(name for name in WORDS if name in self._fields)
+        text = next(name for name in TEXT_FIELDS if name in self._fields)
         entities = self._fields.get("caption_entities") or self._fields["entities"]
         mode = out.pop("parse_mode", None)
         if out.get(text) and not out.get(entities.path[0]):
@@ -236,10 +229,10 @@ class Writer:
         return parser.parse(str(text), "default" if mode is None else str(getattr(mode, "value", mode)).lower())
 
     def value(self, value: Any, name: str = "", owner: Optional[Object] = None) -> Any:
-        if name in FILES and (isinstance(value, (str, os.PathLike)) or "file_id" in getattr(value, "_fields", ())):
+        if name in FILE_FIELDS and (isinstance(value, (str, os.PathLike)) or "file_id" in getattr(value, "_fields", ())):
             return self.media(value, name, owner)
         if type(value) is str:
-            return chat(value) if name in CHATS else value
+            return chat(value) if name in CHAT_FIELDS else value
         if value is None or type(value) in (int, bool, float):
             return value
         if isinstance(value, Object):

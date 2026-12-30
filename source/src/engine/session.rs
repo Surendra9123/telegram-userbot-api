@@ -5,81 +5,23 @@
 
 use super::clock::Clock;
 use super::crypto::Key;
-use super::network::framing::{next, Unwrap, Wrap, ROOM};
+use super::network::framing::{next, Unwrap, Wrap};
 use super::network::way::{self, Open};
-use super::network::{Line, Network, AT_ONCE};
+use super::network::{Line, Network};
 use super::pool::hello_through;
 use super::{bytes_at, i32_at, i64_at, pause, u32_at, Answer, Failure, HEARD_AT};
+use crate::constants::engine::{ACKS_TOGETHER, AWAY_SHARE, BOXES_KEPT, BOX_BYTES, BULK_AGAIN_AFTER, BULK_PATIENCE, BULK_READ_SIZE, BUSY_FOR, CLOCK_SLACK, CONNECT_LIMIT, DEEPEST_CONTAINER, DISCONNECT_AFTER, FAILS_AT_ONCE, FAILS_SHOWN, FIRST_MESSAGE_AT, FIRST_TRIES_SOONER, FLOOD_RETRY, FLOOD_RETRY_MAX, GRACE, LOST_KEYS, MOST_IN_BOX, PACKET_START, PING_BUSY, PING_IDLE, PROXY_LIMIT, READ_AGAIN_AFTER, READ_SIZE, REFUSED_WITHIN, REPEATED, RESEND_LIMIT, SALTS_WANTED, SEEN_KEPT, TICK, TRY_EVERY, TRY_RARELY, UNEVEN_PAUSES, YOUNG_KEY, YOUNG_LOST_KEYS};
+use crate::constants::network::{ADDRESSES_AT_ONCE, ROOM};
+use crate::constants::telegram::{ACKS, BAD_MSG, BAD_SALT, BIGGEST_PACKET, CONTAINER, DETAILS, GZIP, NEW_DETAILS, NEW_SESSION, PING, PONG, RESEND_PLEASE, RESULT, RPC_ERROR, SALTS, SALTS_PLEASE, STATE, STATE_PLEASE, UNUSUAL_CODE, VECTOR};
 use crate::utils::{self, log, system};
 use bytes::{Buf, BytesMut};
 use grammers_tl_types as tl;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
-use std::time::Duration;
-use tl::{Deserializable, Identifiable};
+use tl::Deserializable;
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot, Notify};
-
-const CONTAINER: u32 = 0x73f1f8dc;
-const RESULT: u32 = 0xf35c6d01;
-const RPC_ERROR: u32 = tl::types::RpcError::CONSTRUCTOR_ID;
-const GZIP: u32 = 0x3072cfa1;
-const PONG: u32 = tl::types::Pong::CONSTRUCTOR_ID;
-const ACKS: u32 = tl::types::MsgsAck::CONSTRUCTOR_ID;
-const VECTOR: u32 = 0x1cb5c415;
-const BAD_SALT: u32 = tl::types::BadServerSalt::CONSTRUCTOR_ID;
-const BAD_MSG: u32 = tl::types::BadMsgNotification::CONSTRUCTOR_ID;
-const NEW_SESSION: u32 = tl::types::NewSessionCreated::CONSTRUCTOR_ID;
-const DETAILS: u32 = tl::types::MsgDetailedInfo::CONSTRUCTOR_ID;
-const NEW_DETAILS: u32 = tl::types::MsgNewDetailedInfo::CONSTRUCTOR_ID;
-const RESEND_PLEASE: u32 = tl::types::MsgResendReq::CONSTRUCTOR_ID;
-const STATE_PLEASE: u32 = tl::types::MsgsStateReq::CONSTRUCTOR_ID;
-const STATE: u32 = tl::types::MsgsStateInfo::CONSTRUCTOR_ID;
-const SALTS: u32 = tl::types::FutureSalts::CONSTRUCTOR_ID;
-const SALTS_PLEASE: u32 = tl::functions::GetFutureSalts::CONSTRUCTOR_ID;
-const PING: u32 = tl::functions::PingDelayDisconnect::CONSTRUCTOR_ID;
-
-const DISCONNECT_AFTER: i32 = 35;
-const RESEND_LIMIT: u32 = 3;
-const ODD_CODE: u32 = 10_000;
-const BOX_BYTES: usize = 28_000;
-const BOX_MOST: usize = 1000;
-const BOXES_KEPT: usize = 300;
-const SEEN_KEPT: usize = 1000;
-const CLOCK_SLACK: f64 = 5.0;
-const SALTS_WANTED: u32 = 64;
-const START: usize = ROOM + 24;
-const FIRST: usize = START + 40;
-const BIGGEST_PACKET: usize = 1 << 24;
-const ACKS_TOGETHER: usize = 100;
-const DEEPEST: u8 = 4;
-const REPEATED: u8 = 100;
-const TICK: Duration = Duration::from_millis(20);
-const CONNECT_LIMIT: f64 = 4.0;
-const PROXY_LIMIT: f64 = 10.0;
-const GRACE: f64 = 3.0;
-const PING_BUSY: f64 = 1.0;
-const PING_IDLE: f64 = 5.0;
-const BUSY_FOR: f64 = 300.0;
-const READ_AGAIN_AFTER: f64 = 8.0;
-const BULK_AGAIN_AFTER: f64 = 15.0;
-const BULK_PATIENCE: f64 = 2.0;
-const READ_SIZE: usize = 1 << 14;
-const BULK_READ_SIZE: usize = 1 << 18;
-const LOST_KEYS: u32 = 3;
-const YOUNG_LOST_KEYS: u32 = 9;
-const YOUNG_KEY: f64 = 60.0;
-const FLOOD_RETRY: f64 = 3.0;
-const FLOOD_RETRY_MAX: f64 = 10.0;
-const FAILS_SHOWN: usize = 3;
-const FAILS_AT_ONCE: usize = 3;
-const REFUSED_WITHIN: f64 = 1.0;
-const TRY_EVERY: f64 = 1.0;
-const TRY_RARELY: f64 = 8.0;
-const SHARE: f64 = 0.1;
-const SOONER: f64 = 4.0;
-const UNEVEN: f64 = 0.25;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind {
@@ -370,7 +312,7 @@ impl Session {
     }
 
     async fn run(self: Rc<Self>) {
-        let (mut fails, mut lost_keys, mut floods, mut good_at, mut most) = (0usize, 0u32, 0i32, utils::now(), AT_ONCE);
+        let (mut fails, mut lost_keys, mut floods, mut good_at, mut most) = (0usize, 0u32, 0i32, utils::now(), ADDRESSES_AT_ONCE);
         self.setup.net.settle(self.setup.dc).await;
         if self.closed.get() {
             return;
@@ -383,7 +325,7 @@ impl Session {
             let began = utils::now();
             self.began.set(began);
             *self.place.borrow_mut() = format!("data center {} over {}", self.setup.dc, route.net.name(route.road));
-            crate::debug!("{} to {} begins, try {}, limit {limit:.1} s", self.name(), self.place.borrow(), fails + 1);
+            crate::debug!("{} to {} begins (try {}, limit {limit:.1} s).", self.name(), self.place.borrow(), fails + 1);
             let why = match route.net.connect(route.road, self.setup.dc, self.setup.bulk, most, limit).await {
                 Ok((line, target)) => match way.enter(&route) {
                     Ok(open) => {
@@ -410,13 +352,13 @@ impl Session {
             }
             let level = if was_up || fails < FAILS_SHOWN || fails.is_power_of_two() { log::INFO } else { log::DEBUG };
             let (what, load) = (if was_up { "ended after" } else { "failed after" }, self.load());
-            crate::log_at!(level, "{} to {} {what} {}: {why}, {load} requests are waiting", self.name(), self.place.borrow(), utils::duration(utils::now() - self.began.get()));
+            crate::log_at!(level, "{} to {} {what} {}: {why}. {load} requests are waiting.", self.name(), self.place.borrow(), utils::duration(utils::now() - self.began.get()));
             way.look_elsewhere(self.setup.dc);
             let rest = match &why {
                 Failure::KeyLost(text) => {
                     lost_keys += 1;
                     if lost_keys >= if utils::now() - self.born < YOUNG_KEY { YOUNG_LOST_KEYS } else { LOST_KEYS } {
-                        crate::info!("{} gives up, Telegram did not know the login {lost_keys} times", self.name());
+                        crate::info!("{} gives up because Telegram did not know the login {lost_keys} times.", self.name());
                         let is_sure = route.is_direct() || !self.setup.careful;
                         if is_sure {
                             *self.lost.borrow_mut() = Some(text.clone());
@@ -437,9 +379,9 @@ impl Session {
                     } else {
                         fails += 1;
                     }
-                    most = if fails >= FAILS_AT_ONCE && now - began < REFUSED_WITHIN { 1 } else { AT_ONCE };
+                    most = if fails >= FAILS_AT_ONCE && now - began < REFUSED_WITHIN { 1 } else { ADDRESSES_AT_ONCE };
                     let usual = if fails > 1 { (0.05 * 2f64.powi(fails.min(10) as i32)).min(TRY_EVERY) } else { 0.0 };
-                    usual.max(((now - good_at) * SHARE).min(TRY_RARELY) - (now - began))
+                    usual.max(((now - good_at) * AWAY_SHARE).min(TRY_RARELY) - (now - began))
                 }
             };
             self.rest(rest, matches!(why, Failure::TooMany(_))).await;
@@ -451,8 +393,8 @@ impl Session {
     }
 
     async fn rest(&self, seconds: f64, is_told: bool) {
-        let uneven = if seconds < TRY_EVERY { 1.0 } else { 1.0 + UNEVEN * (f64::from(utils::random::<1>()[0]) / 127.5 - 1.0) };
-        let least = if is_told { seconds } else { seconds.min(TRY_EVERY.max(seconds / SOONER)) };
+        let uneven = if seconds < TRY_EVERY { 1.0 } else { 1.0 + UNEVEN_PAUSES * (f64::from(utils::random::<1>()[0]) / 127.5 - 1.0) };
+        let least = if is_told { seconds } else { seconds.min(TRY_EVERY.max(seconds / FIRST_TRIES_SOONER)) };
         tokio::select! {
             _ = pause(least * uneven) => {}
             _ = self.stop.notified() => return,
@@ -580,7 +522,7 @@ impl Session {
         let (again, moved) = if self.setup.bulk { (BULK_AGAIN_AFTER, lane.moved) } else { (READ_AGAIN_AFTER, 0.0) };
         let slow: Vec<i64> = lane.waiting.iter().filter(|(_, a)| a.kind == Kind::Read && now - a.sent.max(moved) > again).map(|(i, _)| *i).collect();
         if !slow.is_empty() {
-            crate::debug!("{}: {} requests without an answer for {again} s are sent again", self.name(), slow.len());
+            crate::debug!("{}: {} requests without an answer for {again} s are sent again.", self.name(), slow.len());
         }
         lane.take_back(&slow);
         let every = if now - self.busy_at.get() < BUSY_FOR { PING_BUSY } else { PING_IDLE };
@@ -609,7 +551,7 @@ impl Session {
         let clock = self.setup.clock.borrow();
         let now = utils::now();
         let mut msg_id = clock.message_id().max(lane.last_id + 4);
-        let mut plain = vec![0; FIRST];
+        let mut plain = vec![0; FIRST_MESSAGE_AT];
         let mut inside = Vec::new();
         let hello = if lane.greeted { Rc::default() } else { lane.hello.clone() };
         for mut ask in std::mem::take(&mut lane.queue) {
@@ -627,8 +569,8 @@ impl Session {
             lane.waiting.insert(msg_id, ask);
             inside.push(msg_id);
             msg_id += 4;
-            if plain.len() > BOX_BYTES || inside.len() >= BOX_MOST {
-                self.seal(&mut lane, &clock, std::mem::replace(&mut plain, vec![0; FIRST]), std::mem::take(&mut inside), &[], now);
+            if plain.len() > BOX_BYTES || inside.len() >= MOST_IN_BOX {
+                self.seal(&mut lane, &clock, std::mem::replace(&mut plain, vec![0; FIRST_MESSAGE_AT]), std::mem::take(&mut inside), &[], now);
                 msg_id = lane.last_id + 4;
             }
         }
@@ -671,7 +613,7 @@ impl Session {
     fn send_service(&self, bodies: &[Vec<u8>]) -> i64 {
         let mut lane = self.lane.borrow_mut();
         let clock = self.setup.clock.borrow();
-        self.seal(&mut lane, &clock, vec![0; FIRST], Vec::new(), bodies, utils::now())
+        self.seal(&mut lane, &clock, vec![0; FIRST_MESSAGE_AT], Vec::new(), bodies, utils::now())
     }
 
     fn seal(&self, lane: &mut Lane, clock: &Clock, mut plain: Vec<u8>, inside: Vec<i64>, bodies: &[Vec<u8>], now: f64) -> i64 {
@@ -708,8 +650,8 @@ impl Session {
                 lane.boxes.pop_front();
             }
         }
-        let size = (plain.len() - START - 32) as u32;
-        let head = &mut plain[START..FIRST];
+        let size = (plain.len() - PACKET_START - 32) as u32;
+        let head = &mut plain[PACKET_START..FIRST_MESSAGE_AT];
         head[..8].copy_from_slice(&clock.salt.to_le_bytes());
         head[8..16].copy_from_slice(&lane.id);
         head[16..24].copy_from_slice(&msg_id.to_le_bytes());
@@ -717,15 +659,15 @@ impl Session {
         head[28..32].copy_from_slice(&size.to_le_bytes());
         head[32..36].copy_from_slice(&CONTAINER.to_le_bytes());
         head[36..40].copy_from_slice(&count.to_le_bytes());
-        let gap = (16 - (plain.len() - START + 12) % 16) % 16 + 12;
+        let gap = (16 - (plain.len() - PACKET_START + 12) % 16) % 16 + 12;
         plain.extend_from_slice(&utils::random::<32>()[..gap]);
         lane.pinged = now;
         if lane.asked == 0.0 {
             lane.asked = now;
         }
-        let msg_key = self.setup.key.encrypt(&mut plain[START..]);
-        plain[START - 24..START - 16].copy_from_slice(&self.setup.key.id);
-        plain[START - 16..START].copy_from_slice(&msg_key);
+        let msg_key = self.setup.key.encrypt(&mut plain[PACKET_START..]);
+        plain[PACKET_START - 24..PACKET_START - 16].copy_from_slice(&self.setup.key.id);
+        plain[PACKET_START - 16..PACKET_START].copy_from_slice(&msg_key);
         let data = lane.wrap.wrap(&mut plain, ROOM);
         lane.small = if has_asks { 0 } else { lane.small + data.len() };
         let done = if lane.out.is_empty() { stream.try_write(&data).unwrap_or(0) } else { 0 };
@@ -791,14 +733,14 @@ impl Session {
         if let Some(is_new) = is_new {
             return self.on_message(msg_id, seq, body, if is_new { 0 } else { REPEATED });
         }
-        crate::debug!("{} begins a new session, a packet from long ago came again", self.name());
+        crate::debug!("{} begins a new session because a packet from long ago came again.", self.name());
         self.lane.borrow_mut().start_over();
         Err(Failure::down("a packet from long ago came again"))
     }
 
     fn on_message(&self, msg_id: i64, seq: u32, body: &[u8], depth: u8) -> Result<(), Failure> {
         let Some(kind) = u32_at(body, 0) else { return Ok(()) };
-        if depth % REPEATED > DEEPEST {
+        if depth % REPEATED > DEEPEST_CONTAINER {
             return Err(damaged());
         }
         if kind == GZIP {
@@ -825,7 +767,7 @@ impl Session {
             RESULT => self.on_result(number(4)?, &body[12..])?,
             PONG => self.on_pong(msg_id, number(12)?),
             BAD_SALT => {
-                crate::debug!("{} got a new salt, the message is sent again", self.name());
+                crate::debug!("{} got a new salt; the message is sent again.", self.name());
                 self.setup.clock.borrow_mut().use_salt(number(20)?);
                 self.again(number(4)?)?;
             }
@@ -840,7 +782,7 @@ impl Session {
                     lane.start_over();
                     return Err(Failure::down(format!("message rejected with code {code}")));
                 }
-                crate::debug!("{}: Telegram rejected a message with code {code} because of its time", self.name());
+                crate::debug!("{}: Telegram rejected a message with code {code} because of its time.", self.name());
                 self.setup.clock.borrow_mut().follow(msg_id);
                 self.lane.borrow_mut().last_id = 0;
                 self.again(bad)?;
@@ -849,7 +791,7 @@ impl Session {
                 let first = number(4)?;
                 self.setup.clock.borrow_mut().use_salt(number(20)?);
                 let count = self.forgotten(first);
-                crate::debug!("{}: Telegram began a new session, {count} requests are sent again", self.name());
+                crate::debug!("{}: Telegram began a new session; {count} requests are sent again.", self.name());
             }
             STATE => {
                 if number(4)? == self.lane.borrow().question {
@@ -926,7 +868,7 @@ impl Session {
             return Err(damaged());
         }
         let unknown = info.iter().filter(|state| (1..=3).contains(&(*state & 7))).count();
-        crate::debug!("{}: Telegram never got {unknown} of {} requests", self.name(), checked.len());
+        crate::debug!("{}: Telegram never got {unknown} of {} requests.", self.name(), checked.len());
         for (id, state) in checked.iter().zip(info) {
             match state & 7 {
                 1 if lane.waiting.get(id).is_some_and(|a| a.kind == Kind::Once) => {
@@ -960,7 +902,7 @@ impl Session {
                 lane.queue.push(ask);
                 return Err(Failure::down(text));
             }
-            refusal = Some(Failure::Refused(if code == 0 || code.unsigned_abs() >= ODD_CODE { 500 } else { code.abs() }, text));
+            refusal = Some(Failure::Refused(if code == 0 || code.unsigned_abs() >= UNUSUAL_CODE { 500 } else { code.abs() }, text));
         }
         if let Reply::Greeting = ask.reply {
             if let Some(why) = refusal.filter(Failure::login_gone) {
@@ -974,7 +916,7 @@ impl Session {
             let far = lane.rtt * 1000.0;
             drop(lane);
             let level = if self.setup.bulk { log::DEBUG } else { log::INFO };
-            crate::log_at!(level, "{} to {} is up after {:.0} ms, answers take {far:.0} ms", self.name(), self.place.borrow(), (utils::now() - self.began.get()) * 1000.0);
+            crate::log_at!(level, "{} to {} is up after {:.0} ms; answers take {far:.0} ms.", self.name(), self.place.borrow(), (utils::now() - self.began.get()) * 1000.0);
             let _ = self.events.send(Event::Up);
             self.ready.notify_waiters();
             return Ok(());

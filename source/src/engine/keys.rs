@@ -7,19 +7,14 @@ use super::crypto::big::{self, Modulus, Num};
 use super::crypto::{lock, sha1, sha256, unlock, Key};
 use super::network::talk::Talk;
 use super::network::{way, Network};
-use super::{within, Failure, TEST};
+use super::{within, Failure};
+use crate::constants::engine::KEY_LIMIT;
+use crate::constants::telegram::{KEY_EXPONENT, MARGIN_BIT, SERVER_KEY, TEST_KEY, TEST_SERVERS, USUAL_PRIME};
 use crate::utils;
 use grammers_tl_types as tl;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use tl::{Cursor, Deserializable, Serializable};
-
-const SERVER_KEY: &str = "6LszBcC1LGzyr992NzE0ieY+BSaOW622Aa9Bd4ZHLl+TuFQ4lo4g5nKaMBwK/BIb9xUfg0Q29/2mgIR6Zr9krM7HjuIcCzFvDtr+L0GQjae9H0pRB2OO62cECs5HKhT5DZ98K33vmWiLowc621dQuwKWSQKjWf50XYFw42h21P2KXUGyp2y/+aEyZ+uVgLLQbRA1dEjSDZ2iGRy12Mk5gpYc397aYp438fsJoHIgJ2lgMv5h7WY9t6N/byY9Nw9p21Og3AoXSL2q/2IJ1WRUhebgAdGVMlV1fkuOQoEzR7EdpqtQD9Cs5+bfo3Nhmcyvk5ftB0WkJ9z6bNZ7yxrP8w==";
-const TEST_KEY: &str = "yMEdY1aR+sCR3ZSJrtztKTKqigvO/vBfqACJLZtS7QMgCGXJ6XIRyy7mx66W0/sOFa7/1mAZtEoIokDP3ShoqF4fVNb6XeqgQfaUHd8wJpDWHcR2OFwvplUUI1PLTktZ9uW2WE23b+ixNwJjJGwBDJPQEQFBE+vfmH0JP503wr5INS1poWg/j25sIWeYPHYeOrFp/eXaqhISP6G+q2IeTaWTXpwZj4LzXq5YOpk4bYEQ6mvRq7D1aHWfYmlEGepfaYR8Q0YqvvhYtMte3ITnuSJs171+GDqpdKcSwHnd6FudwGO4pcCOj4WcDuXc2CTHgH8gFTNhp/Y8/SpDOhvn9Q==";
-const EXPONENT: [u8; 3] = [1, 0, 1];
-const USUAL_PRIME: &str = "xxyuucaxyQSObFIvcPE/c5gNQCOOPiHBSTTQN1Y9kw9IGYoKp8FAWCKUk9IlMPTb+jNvbgrJJROVQ67UTM58NyD9UfaUWHBaxozU/mtrE6vcl0ZRKWkyhFTxj6+MWV9kJHf+lrsqlB1bzR1KyMxJiAcI+ps3jjxPOpBgvuZ8+aSkppWBEFGQfhYnU7VrD2tBDbp02KhLKhSzFE4O8ShHVP0X7ZUNWWW0ud1GWC2xF40WnGvEZbDW/5yjko/vW5rk5Bj8Feg+vqD4f6n/Xu1wBQ3tKEn0e/lZ2VaFDOkphR8NgRX2NbEF7i5OFdBLJFS/b0+t8DSxBAMRnNjjuS/MWw==";
-const MARGIN_BIT: usize = 2048 - 64;
-const KEY_LIMIT: f64 = 10.0;
 
 static GOOD_PRIME: Mutex<Option<Num>> = Mutex::new(None);
 
@@ -43,7 +38,7 @@ fn joined(parts: &[&[u8]]) -> Vec<u8> {
 }
 
 fn server_keys(dc: i32) -> Vec<Num> {
-    let keys = number_in(if dc > TEST { TEST_KEY } else { SERVER_KEY }).into_iter();
+    let keys = number_in(if dc > TEST_SERVERS { TEST_KEY } else { SERVER_KEY }).into_iter();
     #[cfg(feature = "fake")]
     let keys = keys.chain(std::env::var("TRUST_KEY").ok().and_then(|k| number_in(&k)));
     keys.collect()
@@ -56,7 +51,7 @@ fn number_in(text: &str) -> Option<Num> {
 
 fn fingerprint(key: &Num) -> i64 {
     let mut whole = big::to_bytes(key).to_vec().to_bytes();
-    whole.extend(EXPONENT.to_vec().to_bytes());
+    whole.extend(KEY_EXPONENT.to_vec().to_bytes());
     let hash = sha1(&whole);
     i64::from_le_bytes(std::array::from_fn(|i| hash[12 + i]))
 }
@@ -74,7 +69,7 @@ fn seal_for(key: &Num, data: &[u8]) -> Result<Vec<u8>, Failure> {
         let mut whole: Vec<u8> = pass.iter().zip(sha256(&body)).map(|(a, b)| a ^ b).collect();
         whole.extend_from_slice(&body);
         if let Some(number) = big::from_bytes(&whole).filter(|n| big::less(n, key)) {
-            return Ok(big::to_bytes(&modulus.power(&number, &EXPONENT)).to_vec());
+            return Ok(big::to_bytes(&modulus.power(&number, &KEY_EXPONENT)).to_vec());
         }
     }
 }
@@ -200,13 +195,13 @@ pub async fn new_key(who: &str, net: &Rc<Network>, dc: i32) -> Result<Made, Fail
         let began = utils::now();
         match within(KEY_LIMIT, make_key(net, road, dc)).await {
             Ok(made) => {
-                crate::info!("[{who}] a new login key was made with data center {dc} over {} in {:.0} ms", net.name(road), (utils::now() - began) * 1000.0);
+                crate::info!("[{who}] A new login key was made with data center {dc} over {} in {:.0} ms.", net.name(road), (utils::now() - began) * 1000.0);
                 net.worked(road);
                 way::of(Key::new(made.key).id, net);
                 return Ok(made);
             }
             Err(e) => {
-                crate::info!("[{who}] no login key could be made with data center {dc} over {}: {e}", net.name(road));
+                crate::info!("[{who}] No login key could be made with data center {dc} over {}: {e}", net.name(road));
                 last = e;
             }
         }

@@ -9,19 +9,13 @@ use super::network::proxy::Entry;
 use super::network::Network;
 use super::session::{Event, Kind, Session, Setup};
 use super::{put_bytes, Answer, Failure};
+use crate::constants::engine::{ASK_NEXT_AFTER, POOL_LOOK_AGAIN, SILENT_AFTER};
+use crate::constants::telegram::{CLIENT_PROXY, INIT_CONNECTION, INIT_FLAGS_AT, INVOKE_WITH_LAYER};
 use crate::utils;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 use tokio::sync::{mpsc, Notify};
-
-const INVOKE_WITH_LAYER: u32 = 0xda9b0d0d;
-const INIT_CONNECTION: u32 = 0xc1cd5ea9;
-const CLIENT_PROXY: u32 = 0x75588b3f;
-const FLAGS_AT: usize = 12;
-const ASK_NEXT_AFTER: f64 = 1.5;
-const SILENT_AFTER: f64 = 1.5;
-const LOOK_AGAIN: f64 = 0.05;
 
 pub struct Pool {
     sessions: Vec<Rc<Session>>,
@@ -45,7 +39,7 @@ pub fn hello(layer: i32, api_id: i32) -> Vec<u8> {
 pub fn hello_through(hello: &Rc<Vec<u8>>, entry: &Entry) -> Rc<Vec<u8>> {
     let Some(proxy) = entry.as_ref().filter(|p| p.is_whole_road()) else { return hello.clone() };
     let mut out = hello.to_vec();
-    out[FLAGS_AT] |= 1;
+    out[INIT_FLAGS_AT] |= 1;
     out.extend_from_slice(&CLIENT_PROXY.to_le_bytes());
     put_bytes(&mut out, proxy.host.as_bytes());
     out.extend_from_slice(&(proxy.port as u32).to_le_bytes());
@@ -73,7 +67,7 @@ impl Pool {
         let sessions = (0..plan.links)
             .map(|i| {
                 let setup = Setup {
-                    who: format!("[{}] {}connection {}", plan.who, if plan.bulk { "file " } else { "" }, i + 1),
+                    who: format!("[{}] {}onnection {}", plan.who, if plan.bulk { "File c" } else { "C" }, i + 1),
                     key: plan.key.clone(),
                     net: plan.net.clone(),
                     dc: plan.dc,
@@ -131,7 +125,7 @@ impl Pool {
                 return Err(Failure::down("no connection to Telegram"));
             }
             self.sessions.iter().for_each(|s| s.hurry());
-            let _ = tokio::time::timeout(Duration::from_secs_f64(LOOK_AGAIN), self.ready.notified()).await;
+            let _ = tokio::time::timeout(Duration::from_secs_f64(POOL_LOOK_AGAIN), self.ready.notified()).await;
         }
     }
 
@@ -153,7 +147,7 @@ impl Pool {
                 Err(_) => match self.best(Some(&session)) {
                     None => tokio::time::timeout(left(utils::now()), first).await.unwrap_or(Ok(Err(Failure::Timeout))),
                     Some(other) => {
-                        crate::debug!("{} has not answered for {ASK_NEXT_AFTER} s, the request goes over connection {} too", session.name(), other.number());
+                        crate::debug!("{} has not answered for {ASK_NEXT_AFTER} s; the request goes over connection {} too.", session.name(), other.number());
                         let second = other.ask(body.clone(), kind);
                         let either = async {
                             tokio::select! {
@@ -169,7 +163,7 @@ impl Pool {
                 Ok(Ok(data)) => return Ok(data),
                 Ok(Err(e @ (Failure::Refused(..) | Failure::Timeout | Failure::KeyLost(_)))) => return Err(e),
                 _ if utils::now() > end => return Err(Failure::Timeout),
-                _ => super::pause(LOOK_AGAIN).await,
+                _ => super::pause(POOL_LOOK_AGAIN).await,
             }
         }
     }
@@ -184,7 +178,7 @@ impl Pool {
                 Ok(Ok(Err(e @ (Failure::Refused(..) | Failure::KeyLost(_))))) => return Err(e),
                 Err(_) => return Err(Failure::Timeout),
                 _ if utils::now() > end => return Err(Failure::Timeout),
-                _ => super::pause(LOOK_AGAIN).await,
+                _ => super::pause(POOL_LOOK_AGAIN).await,
             }
         }
     }

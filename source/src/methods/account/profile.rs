@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 use crate::accounts::{Account, ApiError};
+use crate::constants::methods::MEDIA_LIMIT;
 use crate::files::is_old;
 use crate::methods::chats::list::on;
 use crate::methods::errors::{self, unchanged};
@@ -13,8 +14,6 @@ use crate::methods::{agreed, set};
 use crate::schema::encode::number;
 use serde_json::{json, Value};
 use std::rc::Rc;
-
-const LIMIT: f64 = 60.0;
 
 pub async fn name(me: &Rc<Account>) -> Result<Value, ApiError> {
     me.call("users.getUsers", &json!({ "id": ["me"] })).await?;
@@ -78,7 +77,7 @@ pub async fn set_photo(me: &Rc<Account>, params: &Params) -> Result<Value, ApiEr
         }
     }
     let method = if ask["id"].is_object() { "photos.updateProfilePhoto" } else { "photos.uploadProfilePhoto" };
-    me.call_within(method, &ask, LIMIT).await.map_err(|e| errors::plainly(e, ""))?;
+    me.call_within(method, &ask, MEDIA_LIMIT).await.map_err(|e| errors::plainly(e, ""))?;
     Ok(true.into())
 }
 
@@ -150,7 +149,7 @@ pub async fn birthday(me: &Rc<Account>, params: &Params) -> Result<Value, ApiErr
             ask["birthday"]["year"] = year.into();
         }
     } else if ["day", "month", "year"].iter().any(|name| params.get(name).is_some()) {
-        return Err(ApiError::bad("day and month are both needed"));
+        return Err(ApiError::bad("day and month are both needed."));
     }
     set(me, "account.updateBirthday", ask).await
 }

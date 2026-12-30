@@ -34,30 +34,30 @@ app.onUserStatus(filters.user("@friend"), (update) => console.log(update.user.fu
 
 | Python | JavaScript | When |
 |---|---|---|
-| `on_message` | `onMessage` | a new message, also in channels |
-| `on_edited_message` | `onEditedMessage` | a message was changed. [Reactions are no change](updates.md#differences-from-the-bot-api) |
-| `on_deleted_messages` | `onDeletedMessages` | messages were deleted |
-| `on_album` | `onAlbum` | several photos or files sent together, once for all of them |
-| `on_message_reaction` | `onMessageReaction` | somebody reacted to one of your messages |
-| `on_message_reaction_count` | `onMessageReactionCount` | the reactions to a message changed |
-| `on_message_views` | `onMessageViews` | a post was seen or forwarded more often |
-| `on_messages_read` | `onMessagesRead` | the other side has read your messages (`outgoing`), or you have read theirs on another device |
-| `on_pinned_messages` | `onPinnedMessages` | messages were pinned or unpinned |
-| `on_poll` | `onPoll` | new votes in a poll |
-| `on_poll_answer` | `onPollAnswer` | who has voted for what in a poll of the bot that is not anonymous |
-| `on_story` | `onStory` | a new, changed or deleted story |
-| `on_chat_action` | `onChatAction` | somebody is typing, recording, sending a file |
-| `on_chat_join_request` | `onChatJoinRequest` | somebody wants to join a chat you manage |
-| `on_chat_updated` | `onChatUpdated` | you joined or left a chat, or your rights or the chat itself changed. `status` says what you are there now |
-| `on_draft_message` | `onDraftMessage` | a draft was changed on another device |
-| `on_user_status` | `onUserStatus` | somebody came online or went offline |
-| `on_user_updated` | `onUserUpdated` | somebody changed name, username, phone number or emoji status |
-| `on_user_blocked` | `onUserBlocked` | you blocked or unblocked somebody |
-| `on_call` | `onCall` | a phone call rings, is accepted or ends |
-| `on_video_chat` | `onVideoChat` | a video chat in a group started, changed or ended |
-| `on_new_login` | `onNewLogin` | somebody logged in to your account |
-| `on_raw_update` | `onRawUpdate` | everything exactly as Telegram sends it |
-| `on_update("name")` | `onUpdate("name")` | any kind by its [name](updates.md), several as a list |
+| `on_message` | `onMessage` | A new message, also in channels. |
+| `on_edited_message` | `onEditedMessage` | A message was changed. [Reactions are no change](updates.md#differences-from-the-bot-api). |
+| `on_deleted_messages` | `onDeletedMessages` | Messages were deleted. |
+| `on_album` | `onAlbum` | Several photos or files sent together, once for all of them. |
+| `on_message_reaction` | `onMessageReaction` | Somebody reacted to one of your messages. |
+| `on_message_reaction_count` | `onMessageReactionCount` | The reactions to a message changed. |
+| `on_message_views` | `onMessageViews` | A post was seen or forwarded more often. |
+| `on_messages_read` | `onMessagesRead` | The other side has read your messages (`outgoing`), or you have read theirs on another device. |
+| `on_pinned_messages` | `onPinnedMessages` | Messages were pinned or unpinned. |
+| `on_poll` | `onPoll` | New votes in a poll. |
+| `on_poll_answer` | `onPollAnswer` | Who has voted for what in a poll of the bot that is not anonymous. |
+| `on_story` | `onStory` | A new, changed or deleted story. |
+| `on_chat_action` | `onChatAction` | Somebody is typing, recording, sending a file. |
+| `on_chat_join_request` | `onChatJoinRequest` | Somebody wants to join a chat you manage. |
+| `on_chat_updated` | `onChatUpdated` | You joined or left a chat, or your rights or the chat itself changed. `status` says what you are there now. |
+| `on_draft_message` | `onDraftMessage` | A draft was changed on another device. |
+| `on_user_status` | `onUserStatus` | Somebody came online or went offline. |
+| `on_user_updated` | `onUserUpdated` | Somebody changed name, username, phone number or emoji status. |
+| `on_user_blocked` | `onUserBlocked` | You blocked or unblocked somebody. |
+| `on_call` | `onCall` | A phone call rings, is accepted or ends. |
+| `on_video_chat` | `onVideoChat` | A video chat in a group started, changed or ended. |
+| `on_new_login` | `onNewLogin` | Somebody logged in to your account. |
+| `on_raw_update` | `onRawUpdate` | Everything exactly as Telegram sends it. |
+| `on_update("name")` | `onUpdate("name")` | Any kind by its [name](updates.md), several as a list. |
 
 What is in them is listed under [Types](types/updates.md), all fields of a message [here](types/messages.md#message). They also have methods that fit: `update.approve()` for a join request, `call.decline()`, `album.forward("me")`, `story.react("👍")`, `login.terminate()`.
 
@@ -67,8 +67,8 @@ All [filters](python.md#filters) work with every kind, as long as the update has
 
 | Python | JavaScript | Fits |
 |---|---|---|
-| `field("document.mime_type", "application/pdf")` | the same | a field has one of these values |
-| `field("reply_markup")` | the same | a field is there at all |
+| `field("document.mime_type", "application/pdf")` | the same | A field has one of these values. |
+| `field("reply_markup")` | the same | A field is there at all. |
 
 `filters.user()` and `filters.chat()` can change while the program runs:
 

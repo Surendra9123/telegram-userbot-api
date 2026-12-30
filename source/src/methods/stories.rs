@@ -11,6 +11,7 @@ use super::set;
 use super::table::{self, done, messages, noted, picked, Row};
 use crate::accounts::peers::chat_id_of;
 use crate::accounts::{Account, ApiError};
+use crate::constants::methods::{AREAS_IN_A_STORY, DAY_SECONDS, PAGE, UPLOAD_LIMIT};
 use crate::shapes::{self, story};
 use crate::utils;
 use serde_json::{json, Value};
@@ -26,11 +27,6 @@ pub const ROWS: &[Row] = &[
     Row("setstorystealthmode", "stories.activateStealthMode", "?past:flag ?future:flag", stealth),
 ];
 
-const MOST: i64 = 100;
-const MOST_AREAS: usize = 50;
-const DAY: i64 = 86400;
-const LIMIT: f64 = 120.0;
-
 async fn whose(me: &Rc<Account>, params: &Params) -> Result<i64, ApiError> {
     if params.get("chat_id").is_none() { Ok(me.id) } else { target(me, params, "chat_id").await }
 }
@@ -41,7 +37,7 @@ fn story_id(params: &Params) -> Result<i64, ApiError> {
 
 fn ids(params: &Params) -> Result<Vec<i64>, ApiError> {
     let all = if params.get("story_ids").is_some() { params.ids("story_ids")? } else { vec![story_id(params)?] };
-    if all.is_empty() || all.len() > MOST as usize { Err(ApiError::bad(format!("1 to {MOST} stories are needed"))) } else { Ok(all) }
+    if all.is_empty() || all.len() > PAGE as usize { Err(ApiError::bad(format!("1 to {PAGE} stories are needed."))) } else { Ok(all) }
 }
 
 fn shown(me: &Account, chat: i64, all: &Value) -> Vec<Value> {
@@ -76,9 +72,9 @@ pub async fn list(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> 
         }
         Some("pinned") => "stories.getPinnedStories",
         Some("archived") => "stories.getStoriesArchive",
-        _ => return Err(ApiError::bad("filter must be active, pinned or archived")),
+        _ => return Err(ApiError::bad("filter must be active, pinned or archived.")),
     };
-    let ask = json!({ "peer": chat, "offset_id": params.int("offset_id").unwrap_or(0), "limit": params.limit(MOST) });
+    let ask = json!({ "peer": chat, "offset_id": params.int("offset_id").unwrap_or(0), "limit": params.limit(PAGE) });
     let found = me.call(method, &ask).await.map_err(|e| plainly(e, ""))?;
     Ok(json!({ "chat": me.peers.borrow().chat(chat), "total_count": found["count"], "stories": shown(me, chat, &found["stories"]) }))
 }
@@ -110,9 +106,9 @@ fn caption(me: &Account, params: &Params) -> Result<Value, ApiError> {
 
 fn places(params: &Params) -> Result<Option<Value>, ApiError> {
     let Some(given) = params.whole("areas")? else { return Ok(None) };
-    let given = given.as_array().ok_or_else(|| ApiError::bad("areas must be a list"))?;
-    if given.len() > MOST_AREAS {
-        return Err(ApiError::bad(format!("a story can have at most {MOST_AREAS} areas")));
+    let given = given.as_array().ok_or_else(|| ApiError::bad("areas must be a list."))?;
+    if given.len() > AREAS_IN_A_STORY {
+        return Err(ApiError::bad(format!("a story can have at most {AREAS_IN_A_STORY} areas.")));
     }
     let one = |area: &Value| {
         let (at, about) = (&area["position"], &area["type"]);
@@ -157,7 +153,7 @@ fn places(params: &Params) -> Result<Option<Value>, ApiError> {
                 out["msg_id"] = about["message_id"].clone();
                 "inputMediaAreaChannelPost"
             }
-            _ => return Err(ApiError::bad("type of a story area must be location, suggested_reaction, link, weather, unique_gift or message")),
+            _ => return Err(ApiError::bad("type of a story area must be location, suggested_reaction, link, weather, unique_gift or message.")),
         };
         out["_"] = kind.into();
         Ok(out)
@@ -185,7 +181,7 @@ pub async fn post(me: &Rc<Account>, params: &Params, user: i64) -> Result<Value,
 }
 
 async fn told(me: &Rc<Account>, params: &Params, chat: i64) -> Result<Value, ApiError> {
-    let mut ask = json!({ "peer": chat, "random_id": utils::random_id(), "period": params.int("active_period").unwrap_or(DAY), "privacy_rules": rules(me, params).await? });
+    let mut ask = json!({ "peer": chat, "random_id": utils::random_id(), "period": params.int("active_period").unwrap_or(DAY_SECONDS), "privacy_rules": rules(me, params).await? });
     for (name, there) in [("post_to_chat_page", "pinned"), ("protect_content", "noforwards")] {
         ask[there] = params.flag(name).into();
     }
@@ -203,7 +199,7 @@ pub async fn repost(me: &Rc<Account>, params: &Params, user: i64) -> Result<Valu
     let id = params.int("from_story_id").ok_or_else(|| ApiError::bad("from_story_id is empty"))?;
     let found = me.call("stories.getStoriesByID", &json!({ "peer": from, "id": [id] })).await.map_err(|e| plainly(e, ""))?;
     let story = found["stories"].as_array().and_then(|s| s.first()).filter(|s| s["_"] == "storyItem").ok_or_else(|| ApiError::bad("story not found"))?;
-    let media = forward::same_media(&story["media"]).ok_or_else(|| ApiError::bad("this story cannot be reposted"))?;
+    let media = forward::same_media(&story["media"]).ok_or_else(|| ApiError::bad("this story cannot be reposted."))?;
     let mut ask = told(me, params, user).await?;
     ask["media"] = media;
     ask["fwd_from_id"] = from.into();
@@ -212,7 +208,7 @@ pub async fn repost(me: &Rc<Account>, params: &Params, user: i64) -> Result<Valu
     let words = if changed { caption(me, params)? } else { json!({ "caption": story["caption"], "entities": story["entities"] }) };
     ask["fwd_modified"] = changed.into();
     ["caption", "entities"].iter().filter(|n| !words[**n].is_null()).for_each(|n| ask[*n] = words[*n].clone());
-    let answer = me.call_within("stories.sendStory", &ask, LIMIT).await.map_err(|e| plainly(e, ""))?;
+    let answer = me.call_within("stories.sendStory", &ask, UPLOAD_LIMIT).await.map_err(|e| plainly(e, ""))?;
     made(me, user, &answer, None).await
 }
 
@@ -233,12 +229,12 @@ async fn made(me: &Rc<Account>, chat: i64, answer: &Value, id: Option<i64>) -> R
     match (story, id) {
         (Some(story), _) => Ok(shown(me, chat, &json!([story["story"]])).swap_remove(0)),
         (None, Some(id)) => by_id(me, chat, &[id]).await?.pop().ok_or_else(|| ApiError::bad("story not found")),
-        _ => Err(ApiError::new(500, "Internal Server Error: the story was sent, but Telegram did not describe it")),
+        _ => Err(ApiError::new(500, "Internal Server Error: the story was sent, but Telegram did not describe it.")),
     }
 }
 
 pub async fn send(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
-    let kind = kind_in(params).ok_or_else(|| ApiError::bad("photo or video is needed"))?;
+    let kind = kind_in(params).ok_or_else(|| ApiError::bad("photo or video is needed."))?;
     let chat = whose(me, params).await?;
     let mut ask = told(me, params, chat).await?;
     let mut words = caption(me, params)?;
@@ -247,9 +243,9 @@ pub async fn send(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> 
     let send = |media: Value| async move {
         let mut ask = ask.clone();
         ask["media"] = media;
-        me.call_within("stories.sendStory", &ask, LIMIT).await
+        me.call_within("stories.sendStory", &ask, UPLOAD_LIMIT).await
     };
-    let answer = media::attempt(me, kind, kind, params, &chat.into(), send).await.map_err(|e| plainly(e, ""))?;
+    let answer = media::attempt(me, kind, kind, params, &chat.into(), false, send).await.map_err(|e| plainly(e, ""))?;
     made(me, chat, &answer, None).await
 }
 
@@ -274,13 +270,13 @@ pub async fn change(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError
         if !media.is_null() {
             ask["media"] = media;
         }
-        me.call_within("stories.editStory", &ask, LIMIT).await
+        me.call_within("stories.editStory", &ask, UPLOAD_LIMIT).await
     };
     let answer = match kind_in(params) {
-        Some(kind) => media::attempt(me, kind, kind, params, &chat.into(), send).await,
+        Some(kind) => media::attempt(me, kind, kind, params, &chat.into(), false, send).await,
         None => send(Value::Null).await,
     };
-    let answer = answer.map_err(|e| if e.text.ends_with("STORY_NOT_MODIFIED") { ApiError::bad("the story is not changed") } else { plainly(e, "") })?;
+    let answer = answer.map_err(|e| if e.text.ends_with("STORY_NOT_MODIFIED") { ApiError::bad("the story is not changed.") } else { plainly(e, "") })?;
     made(me, chat, &answer, Some(id)).await
 }
 
@@ -311,7 +307,7 @@ pub async fn react(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError>
 }
 
 pub async fn viewers(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
-    let mut ask = json!({ "peer": whose(me, params).await?, "id": story_id(params)?, "offset": params.text("offset").unwrap_or_default(), "limit": params.limit(MOST) });
+    let mut ask = json!({ "peer": whose(me, params).await?, "id": story_id(params)?, "offset": params.text("offset").unwrap_or_default(), "limit": params.limit(PAGE) });
     for (name, there) in [("contacts_only", "just_contacts"), ("reactions_first", "reactions_first"), ("forwards_first", "forwards_first")] {
         ask[there] = params.flag(name).into();
     }

@@ -11,19 +11,11 @@ from typing import Any, Dict, List as Listing, Optional, Tuple
 
 from . import errors, types
 from .bound import ContinuePropagation, StopPropagation
-from .handlers import ALL, Handler, run
+from .constants import HANDLER_KINDS, LINK_UPDATE, RAW_UPDATE, UPDATE_SHAPES, WITH_MESSAGE
+from .filters import steps_of
+from .handlers import Handler, run
 
 log = logging.getLogger(__name__)
-LINK, RAW = "connection", "raw_update"
-SHAPES = {
-    "message": "Message", "channel_post": "Message", "edited_message": "Message", "edited_channel_post": "Message", "business_message": "Message", "edited_business_message": "Message", "guest_message": "Message",
-    "callback_query": "CallbackQuery", "inline_query": "InlineQuery", "chosen_inline_result": "ChosenInlineResult", "pre_checkout_query": "PreCheckoutQuery", "shipping_query": "ShippingQuery",
-    "chat_member": "ChatMemberUpdated", "my_chat_member": "ChatMemberUpdated", "chat_join_request": "ChatJoinRequest", "poll": "Poll", "poll_answer": "Poll", "user_status": "User", "story": "Story",
-    "message_reaction": "MessageReactionUpdated", "message_reaction_count": "MessageReactionCountUpdated", "chat_boost": "ChatBoostUpdated", "removed_chat_boost": "ChatBoostUpdated",
-    "purchased_paid_media": "PurchasedPaidMedia", "business_connection": "BusinessConnection", "managed_bot": "ManagedBotUpdated", "widget_query": "WidgetQuery", "shared_widget_query": "SharedWidgetQuery",
-    "stopped_message_generation": "MessageGenerationStopped",
-}
-WITH_MESSAGE = ("callback_query",)
 
 
 def deleted(raw: Dict[str, Any], client: Any) -> Any:
@@ -47,10 +39,30 @@ class Named:
         return f"{type(self.handler).__name__} {getattr(self.handler.callback, '__qualname__', self.handler.callback)}"
 
 
+def planned(handler: Any) -> Tuple[Any, Any, Any]:
+    if type(handler).check is not Handler.check:
+        return handler, None, None
+    return handler, handler.filters, () if handler.filters is None else steps_of(handler.filters)
+
+
+def is_fitting(steps: Any, known: Dict[Any, bool], client: Any, update: Any) -> bool:
+    for fast, key, wanted in steps:
+        found = None if key is None else known.get(key)
+        if found is None:
+            found = bool(fast(client, update))
+            if key is not None:
+                known[key] = found
+        if found is not wanted:
+            return False
+    return True
+
+
 class Dispatcher:
     def __init__(self, client: Any) -> None:
         self.client = client
         self.groups: Dict[int, Listing[Any]] = {}
+        self.known_groups: Listing[Tuple[int, Listing[Any]]] = []
+        self.fitting: Dict[str, Listing[Listing[Tuple[Any, Any, Any]]]] = {}
         self.updates_queue: "asyncio.Queue[Optional[Dict[str, Any]]]" = asyncio.Queue()
         self.handler_worker_tasks: Listing["asyncio.Task[None]"] = []
         self.kinds: Tuple[str, ...] = ()
@@ -60,7 +72,7 @@ class Dispatcher:
 
     def wanted(self) -> Tuple[str, ...]:
         kinds = {kind for group in self.groups.values() for handler in group for kind in getattr(handler, "kinds", ())}
-        return (*sorted(kinds), LINK)
+        return (*sorted(kinds), LINK_UPDATE)
 
     async def told(self, work: Any) -> None:
         if work is not None:
@@ -80,11 +92,11 @@ class Dispatcher:
 
     async def listen(self, skip: bool = False) -> None:
         self.kinds = self.wanted()
-        log.debug("[%s] Wants the updates %s", self.client.name, ", ".join(self.kinds))
+        log.debug("[%s] Wants the updates %s.", self.client.name, ", ".join(self.kinds))
         few = self.client.raw_updates
-        which = {"allowed_updates": list(self.kinds)} if few is None or RAW not in self.kinds else {"handlers": [
-            {"id": 1, "kinds": [kind for kind in self.kinds if kind != RAW]},
-            {"id": 2, "kinds": [RAW], "filter": ["or", ["in", "update._", *few], ["in", "update.message._", *few]]},
+        which = {"allowed_updates": list(self.kinds)} if few is None or RAW_UPDATE not in self.kinds else {"handlers": [
+            {"id": 1, "kinds": [kind for kind in self.kinds if kind != RAW_UPDATE]},
+            {"id": 2, "kinds": [RAW_UPDATE], "filter": ["or", ["in", "update._", *few], ["in", "update.message._", *few]]},
         ]}
         await self.client.engine.ask("receiveUpdates", {**which, "skip_waiting": skip}, self.client.account)
 
@@ -136,14 +148,14 @@ class Dispatcher:
             log.warning("The new handlers cannot get updates yet: %s", problem)
 
     def take(self, update: Dict[str, Any]) -> None:
-        if LINK in update:
-            self.linked(bool(update[LINK].get("is_connected")))
+        if LINK_UPDATE in update:
+            self.linked(bool(update[LINK_UPDATE].get("is_connected")))
         elif self.is_open and update.get("my_chat_member", {}).get("chat", {}).get("type") != "private":
             self.updates_queue.put_nowait(update)
 
     def linked(self, is_up: bool) -> None:
         before, self.was_up = self.was_up, is_up
-        log.info("[%s] %s", self.client.name, "Connected to Telegram" if is_up else "No connection to Telegram")
+        log.info("[%s] %s", self.client.name, "Connected to Telegram." if is_up else "There is no connection to Telegram.")
         work = self.client.connect_handler if is_up else self.client.disconnect_handler
         if work is not None and before is not is_up:
             self.client.background(run(self.client, work, self.client))
@@ -165,7 +177,7 @@ class Dispatcher:
 
     async def parsed(self, kind: str, raw: Dict[str, Any]) -> Tuple[Any, ...]:
         client = self.client
-        if kind == RAW:
+        if kind == RAW_UPDATE:
             from .raw import read
 
             users, chats = ({one["id"]: read(one) for one in raw.get(name, [])} for name in ("users", "chats"))
@@ -173,28 +185,43 @@ class Dispatcher:
         if kind in ("deleted_messages", "deleted_business_messages"):
             return (deleted(raw, client),)
         if client.fetch_replies:
-            message = raw.get("message") if kind in WITH_MESSAGE else raw if SHAPES.get(kind) == "Message" else None
+            message = raw.get("message") if kind in WITH_MESSAGE else raw if UPDATE_SHAPES.get(kind) == "Message" else None
             if message:
                 await client._complete(message)
         raw = poll_answer(raw) if kind == "poll_answer" else user_status(raw) if kind == "user_status" else raw
-        return (getattr(types, SHAPES[kind])._of(raw, client),)
+        return (getattr(types, UPDATE_SHAPES[kind])._of(raw, client),)
+
+    def handlers_for(self, kind: str) -> Listing[Listing[Tuple[Any, Any, Any]]]:
+        if self.known_groups != list(self.groups.items()):
+            self.known_groups, self.fitting = [(number, list(group)) for number, group in self.groups.items()], {}
+        if kind not in self.fitting:
+            self.fitting[kind] = [[planned(one) for one in group if kind in getattr(one, "kinds", ())] for _, group in self.known_groups]
+        return self.fitting[kind]
 
     async def handle(self, kind: str, raw: Dict[str, Any]) -> None:
         given: Tuple[Any, ...] = ()
-        for group in self.groups.values():
-            for handler in group:
-                if kind not in getattr(handler, "kinds", ()):
-                    continue
+        known: Dict[Any, bool] = {}
+        is_told = log.isEnabledFor(logging.DEBUG)
+        for group in self.handlers_for(kind):
+            for handler, filters, steps in group:
                 given = given or await self.parsed(kind, raw)
                 try:
-                    if not await handler.check(self.client, given[0]):
-                        log.debug("[%s] The filters of %s do not fit", self.client.name, Named(handler))
+                    if steps is not None and handler.filters is filters:
+                        fits = is_fitting(steps, known, self.client, given[0])
+                    else:
+                        known = {}
+                        fits = await handler.check(self.client, given[0])
+                    if not fits:
+                        if is_told:
+                            log.debug("[%s] The filters of %s do not fit.", self.client.name, Named(handler))
                         continue
                 except Exception as problem:
                     log.exception(problem)
                     continue
                 try:
-                    log.debug("[%s] %s is called for %s", self.client.name, Named(handler), kind)
+                    if is_told:
+                        log.debug("[%s] %s is called for %s.", self.client.name, Named(handler), kind)
+                    known = {}
                     await run(self.client, handler.callback, self.client, *given)
                 except StopPropagation:
                     raise
@@ -247,7 +274,7 @@ def decorator(name: str) -> Any:
 def decorators() -> Dict[str, Any]:
     names = {"PurchasedPaidMedia": "purchased_paid_media", "ManagedBotUpdated": "managed_bot"}
     out = {}
-    for name, kinds in ALL.items():
+    for name, kinds in HANDLER_KINDS.items():
         if kinds:
             word = names.get(name) or "".join("_" + letter.lower() if letter.isupper() else letter for letter in name)[1:]
             out["on_" + word] = decorator(name)

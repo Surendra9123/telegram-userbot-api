@@ -5,6 +5,7 @@
 
 use super::dial::pair;
 use super::proxy::Proxy;
+use crate::constants::relay::{ANSWER_LIMIT, BIGGEST_FRAME, BYE, CLOSE, CONTROL, CREDIT, CREDIT_LIMIT, DATA, GRANT, HEAD, HELLO, LAST_CALL, NOTHING, OPEN, PIECE, PIECES, PING, POLL, PONG, PURPOSE, SESSION, STREAM, TRIES, WELCOME, WELCOME_LIMIT, WINDOW};
 use crate::engine::Failure;
 use crate::utils::web::{Address, Line, Trust};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -21,34 +22,6 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::TcpStream;
 use tokio::sync::Notify;
-
-const SESSION: &str = "/api/v1/session";
-const PURPOSE: &str = "tdesktop-web-proxy-bridge-v";
-const ANSWER_LIMIT: f64 = 10.0;
-const POLL: f64 = 25.0;
-const WELCOME_LIMIT: f64 = 30.0;
-const CREDIT_LIMIT: f64 = 30.0;
-const LAST_CALL: f64 = 3.0;
-const TRIES: usize = 2;
-const CONTROL: u32 = 0;
-const STREAM: u32 = 1;
-const HEAD: usize = 8;
-const BIGGEST_FRAME: usize = 1 << 20;
-const PIECE: usize = 1 << 16;
-const PIECES: usize = 4;
-const CREDIT: usize = 4 << 20;
-const GRANT: usize = 256 << 10;
-const NOTHING: u16 = 204;
-
-const OPEN: u8 = 0x01;
-const DATA: u8 = 0x02;
-const CLOSE: u8 = 0x03;
-const WINDOW: u8 = 0x04;
-const PING: u8 = 0x05;
-const PONG: u8 = 0x06;
-const HELLO: u8 = 0x10;
-const WELCOME: u8 = 0x11;
-const BYE: u8 = 0x1f;
 
 fn down(why: impl std::fmt::Display) -> Failure {
     Failure::down(format!("the web proxy cannot be used: {why}"))
@@ -216,7 +189,7 @@ pub async fn open(proxy: &Proxy, trust: &Rc<Trust>) -> Result<TcpStream, Failure
     let ask = json!({ "bridge": URL_SAFE_NO_PAD.encode(proof) }).to_string();
     let reply = up.call("POST", &session, ask.into_bytes(), ANSWER_LIMIT).await?;
     if reply.status != 200 {
-        return Err(down(format!("it answered with status {}, its secret may be wrong", reply.status)));
+        return Err(down(format!("it answered with status {}; its secret may be wrong", reply.status)));
     }
     let about: Value = serde_json::from_slice(&reply.body).map_err(down)?;
     let id = about["id"].as_str().filter(|id| id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))).ok_or_else(|| down("it named no session"))?;

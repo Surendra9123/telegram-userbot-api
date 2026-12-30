@@ -11,22 +11,10 @@ from html.parser import HTMLParser
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 from urllib.parse import parse_qs, urlparse
 
+from .constants import DATE_FORMAT, END_QUOTE, FIRST_TAG, HTML_TAGS, LAST_TAG, MARKDOWN_MARKS, MARKS, OPEN_QUOTE, PERSON_LINK, PLAIN_TAGS, TAGS
+
 Entity = Dict[str, Any]
 Piece = Tuple[int, str]
-
-TAGS = {"**": "b", "__": "i", "--": "u", "~~": "s", "`": "code", "```": "pre", "||": "spoiler"}
-MARK = re.compile(r"(```|`|~~|--|__|\*\*|\|\|)|(!?)\[(.+?)]\((.+?)\)")
-OPEN_QUOTE, END_QUOTE = "**>", "||"
-FIRST_TAG = re.compile(r"^\s*(<[\w<>=\s\"]*>)\s*")
-LAST_TAG = re.compile(r"\s*(</[\w</>]*>)\s*$")
-PERSON = re.compile(r"tg://user\?id=(\d+)")
-DATE_FORMAT = re.compile(r"r|w?[dD]?[tT]?")
-PLAIN = {
-    "b": "bold", "strong": "bold", "i": "italic", "em": "italic", "u": "underline", "ins": "underline", "s": "strikethrough", "del": "strikethrough", "strike": "strikethrough",
-    "code": "code", "spoiler": "spoiler", "tg-spoiler": "spoiler",
-}
-MARKDOWN = {"BOLD": "**", "ITALIC": "__", "UNDERLINE": "--", "STRIKETHROUGH": "~~", "CODE": "`", "SPOILER": "||"}
-HTML = {"BOLD": "b", "ITALIC": "i", "UNDERLINE": "u", "STRIKETHROUGH": "s", "CODE": "code", "SPOILER": "spoiler"}
 
 
 def swap(text: str, old: str, new: str, at: int) -> str:
@@ -93,7 +81,7 @@ def markup(text: str, strict: bool = False) -> str:
     text = with_quotes(text, strict)
     is_open: Set[str] = set()
     is_code = False
-    for found in MARK.finditer(text):
+    for found in MARKS.finditer(text):
         mark, is_special, shown, link = found.groups()
         at = found.start()
         if mark in ("`", "```"):
@@ -129,15 +117,15 @@ class Reader(HTMLParser):
         self.entities: List[Entity] = []
 
     def about(self, tag: str, given: Dict[str, Any]) -> Optional[Entity]:
-        if tag in PLAIN:
-            return {"type": PLAIN[tag]}
+        if tag in PLAIN_TAGS:
+            return {"type": PLAIN_TAGS[tag]}
         if tag == "blockquote":
             return {"type": "expandable_blockquote" if "expandable" in given else "blockquote"}
         if tag == "pre":
             return {"type": "pre", "language": given.get("language", "")}
         if tag == "a":
             url = given.get("href", "")
-            person = PERSON.match(url)
+            person = PERSON_LINK.match(url)
             if person:
                 return {"type": "text_mention", "user": {"id": int(person[1])}}
             return {"type": "email"} if url.startswith("mailto:") else {"type": "text_link", "url": url, "is_exact": True}
@@ -210,8 +198,8 @@ def to_markdown(text: str, entities: Optional[List[Any]]) -> str:
         kind, start = entity.type.name, entity.offset
         end = start + entity.length
         link = link_of(entity, kind)
-        if kind in MARKDOWN:
-            pieces += [(start, MARKDOWN[kind]), (end, MARKDOWN[kind])]
+        if kind in MARKDOWN_MARKS:
+            pieces += [(start, MARKDOWN_MARKS[kind]), (end, MARKDOWN_MARKS[kind])]
         elif kind == "PRE":
             pieces += [(start, f"```{entity.language or ''}\n"), (end, "\n```")]
         elif link is not None:
@@ -228,8 +216,8 @@ def to_markdown(text: str, entities: Optional[List[Any]]) -> str:
 
 def html_tags(entity: Any) -> Optional[Tuple[str, str]]:
     kind = entity.type.name
-    if kind in HTML:
-        return f"<{HTML[kind]}>", f"</{HTML[kind]}>"
+    if kind in HTML_TAGS:
+        return f"<{HTML_TAGS[kind]}>", f"</{HTML_TAGS[kind]}>"
     if kind == "PRE":
         return f'<pre language="{entity.language}">' if entity.language else "<pre>", "</pre>"
     if kind == "BLOCKQUOTE":

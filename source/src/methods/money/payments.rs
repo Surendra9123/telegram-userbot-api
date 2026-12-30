@@ -22,10 +22,10 @@ fn total(form: &Value) -> i64 {
 pub async fn pay(me: &Rc<Account>, invoice: Value, agreed: Option<i64>) -> Result<Value, ApiError> {
     let form = form(me, &invoice).await?;
     if let Some(agreed) = agreed.filter(|n| *n != total(&form)) {
-        return Err(ApiError::bad(format!("the price is {} now, not {agreed}", total(&form))));
+        return Err(ApiError::bad(format!("the price is {} now, not {agreed}.", total(&form))));
     }
     let answer = me.call("payments.sendStarsForm", &json!({ "form_id": form["form_id"], "invoice": invoice })).await.map_err(|e| match e.text.ends_with("BALANCE_TOO_LOW") {
-        true => ApiError::bad("not enough Telegram Stars on the balance").like(&e),
+        true => ApiError::bad("not enough Telegram Stars on the balance.").like(&e),
         false => plainly(e, ""),
     })?;
     if answer["_"] == "payments.paymentVerificationNeeded" { Ok(json!({ "verification_url": answer["url"] })) } else { Ok(sent(me, &answer)) }

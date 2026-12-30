@@ -22,15 +22,12 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from .constants import LAST_UPDATES, LAST_WORDS, OUTCOME_UNKNOWN_TEXT, USUAL_NAMES
 from .methods import FILES, LISTS
 from .objects import Object
 from .program import ApiError, FloodWait, OutcomeUnknown, program_path, quiet_start
 
 PATHS = FILES | {"media"}
-USUAL_NAMES = {"photo": "photo.jpg", "video": "video.mp4", "audio": "audio.mp3", "voice": "voice.ogg", "animation": "animation.mp4", "video_note": "video.mp4", "sticker": "sticker.webp", "thumbnail": "photo.jpg", "cover": "photo.jpg"}
-LAST_WORDS = 20
-UNKNOWN = ", it is unknown whether this request was carried out"
-LAST_UPDATES = 500
 log = logging.getLogger("telegram_userbot_api")
 
 
@@ -39,7 +36,7 @@ def kinds_in(update: Dict[str, Any]) -> str:
 
 
 def watched(method: str, names: List[str], began: float, future: "Future[Any]") -> None:
-    log.debug("%s(%s): %s after %.0f ms", method, ", ".join(names), future.exception() or "done", (time.monotonic() - began) * 1000)
+    log.debug("%s(%s) took %.0f ms: %s", method, ", ".join(names), (time.monotonic() - began) * 1000, future.exception() or "done")
 
 
 def error_of(answer: Dict[str, Any]) -> ApiError:
@@ -99,7 +96,7 @@ class Engine:
     def _start(self) -> subprocess.Popen:
         pipe = subprocess.PIPE
         process = subprocess.Popen(self.command, stdin=pipe, stdout=pipe, stderr=pipe, env=self.environment, **quiet_start())
-        log.debug("The engine %s runs with process id %s, its own log is %s", self.command[0], process.pid, os.path.join(self.command[2], "userbot_api.log"))
+        log.debug("The engine %s runs with process id %s; see %s for its own log.", self.command[0], process.pid, os.path.join(self.command[2], "userbot_api.log"))
         errors = threading.Thread(target=self._read_errors, args=(process,), daemon=True)
         errors.start()
         threading.Thread(target=self._read, args=(process, errors), daemon=True).start()
@@ -118,32 +115,32 @@ class Engine:
             if "update" in line:
                 same = raw.partition(b'"update":')[2]
                 if same in before:
-                    log.debug("Update %s came a second time and is left out", line["update"].get("update_id"))
+                    log.debug("Update %s came a second time and is left out.", line["update"].get("update_id"))
                     continue
                 self.last_updates.append(same)
                 if log.isEnabledFor(logging.DEBUG):
-                    log.debug("Update %s for account %s: %s, for handlers %s", line["update"].get("update_id"), line.get("account"), kinds_in(line["update"]), line.get("for"))
+                    log.debug("Update %s for account %s: %s, for handlers %s.", line["update"].get("update_id"), line.get("account"), kinds_in(line["update"]), line.get("for"))
                 try:
                     self.on_update(line["update"], line.get("for", []))
                 except Exception:
-                    log.exception("An update cannot be handed over")
+                    log.exception("An update cannot be handed over.")
             elif line.get("id") in self.answers:
                 self._answered(*self.answers.pop(line["id"]), line)
             else:
                 self.on_problem(error_of(line))
         process.wait()
         errors.join(2)
-        log.debug("The engine has ended with code %s", process.returncode)
-        why = self.last_words[-1] if self.last_words else "the program has ended"
+        log.debug("The engine has ended with code %s.", process.returncode)
+        why = self.last_words[-1] if self.last_words else "The program has ended."
         with self.lock:
             lost, self.answers = list(self.answers.values()), {}
             with suppress(OSError, ValueError):
                 process.stdin.close()
         for _, future, _ in lost:
-            future.set_exception(OutcomeUnknown(why + UNKNOWN) if self.worked else ApiError(why))
+            future.set_exception(OutcomeUnknown(why.rstrip(".") + OUTCOME_UNKNOWN_TEXT) if self.worked else ApiError(why))
         if self.ending or not self.worked:
             return
-        log.error("%s, starting it again", why)
+        log.error("%s. Starting it again.", why.rstrip("."))
         time.sleep(self.rest)
         self.rest = min(self.rest * 2, 30)
         with self.lock:
@@ -161,7 +158,7 @@ class Engine:
             return
         problem = error_of(answer)
         if problem.retry_after and problem.retry_after <= self.patience:
-            log.info("%s: Telegram asks to wait %s seconds", request["method"], problem.retry_after)
+            log.info("%s: Telegram asks to wait %s seconds.", request["method"], problem.retry_after)
             again = threading.Timer(problem.retry_after, self._send, (request, future, shape))
             again.daemon = True
             return again.start()
@@ -176,7 +173,7 @@ class Engine:
                 self.process.stdin.flush()
         except (OSError, ValueError):
             if self.answers.pop(number, None):
-                future.set_exception(ApiError(self.last_words[-1] if self.last_words else "the program has ended"))
+                future.set_exception(ApiError(self.last_words[-1] if self.last_words else "The program has ended."))
 
     def ask(self, method: str, params: Dict[str, Any], shape: Callable[[Any], Any] = lambda result: result, account: Optional[int] = None) -> "Future[Any]":
         future: "Future[Any]" = Future()

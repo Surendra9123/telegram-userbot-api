@@ -4,9 +4,10 @@
 // SPDX-License-Identifier: MIT
 
 use super::alone;
-use super::kinds::{CONNECTION, Memory};
+use super::kinds::Memory;
 use super::rules::{Handler, Handlers};
 use super::webhook::Hook;
+use crate::constants::updates::{BOT, CATCH_UP_TRIES, CHANNELS_AT_ONCE, COMMON, COMPLAIN_EVERY, CONNECTION, GAP_WAIT, MARKS_KEPT, PATIENCE, SILENCE, TEXTS_IN_MEMORY, USUAL_FOR_BOTS, USUAL_LENGTH, USUAL_UPDATES};
 use crate::shapes::recent::Recent;
 use crate::storage::{Change, Waiting};
 use crate::utils;
@@ -14,45 +15,6 @@ use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use tokio::sync::Notify;
-
-pub const COMMON: i64 = 0;
-pub const BOT: i64 = -1;
-pub const QUERY: i64 = -2;
-
-const GAP_WAIT: f64 = 0.3;
-const SILENCE: f64 = 900.0;
-const CHANNELS_AT_ONCE: usize = 10;
-const PATIENCE: f64 = 3.0;
-const TRIES: u32 = 4;
-const TEXTS_IN_MEMORY: usize = if cfg!(feature = "fake") { 16 << 10 } else { 64 << 10 };
-const USUAL_LENGTH: usize = 1024;
-const COMPLAIN_EVERY: f64 = 3600.0;
-const MARKS: usize = 5000;
-const USUAL: [&str; 4] = ["message", "edited_message", "channel_post", "edited_channel_post"];
-const USUAL_FOR_BOTS: [&str; 22] = [
-    "callback_query",
-    "inline_query",
-    "chosen_inline_result",
-    "pre_checkout_query",
-    "shipping_query",
-    "purchased_paid_media",
-    "my_chat_member",
-    "chat_join_request",
-    "poll",
-    "poll_answer",
-    "business_connection",
-    "business_message",
-    "edited_business_message",
-    "deleted_business_messages",
-    "guest_message",
-    "widget_query",
-    "shared_widget_query",
-    "stopped_message_generation",
-    "managed_bot",
-    "subscription",
-    "chat_boost",
-    "removed_chat_boost",
-];
 
 pub struct Step {
     pub pts: i64,
@@ -373,7 +335,7 @@ impl Inbox {
             line.wanted = true;
             line.try_at = utils::now() + wait.max((0.25 * 2f64.powi(line.fails.min(10) as i32)).min(most));
             let fails = line.fails;
-            if line.pts == 0 || line.behind == 0 && !(refused && (wait > PATIENCE || fails >= TRIES)) {
+            if line.pts == 0 || line.behind == 0 && !(refused && (wait > PATIENCE || fails >= CATCH_UP_TRIES)) {
                 return (Vec::new(), fails);
             }
             let ready = line.let_go();
@@ -415,7 +377,7 @@ impl Inbox {
     }
 
     pub fn wants(&self, kind: &str) -> bool {
-        if self.allowed.is_empty() { USUAL.contains(&kind) || self.is_bot && USUAL_FOR_BOTS.contains(&kind) } else { self.allowed.iter().any(|k| k == kind) }
+        if self.allowed.is_empty() { USUAL_UPDATES.contains(&kind) || self.is_bot && USUAL_FOR_BOTS.contains(&kind) } else { self.allowed.iter().any(|k| k == kind) }
     }
 
     pub fn allow(&mut self, kinds: Vec<String>) {
@@ -632,7 +594,7 @@ impl Inbox {
     pub fn mark(&mut self, mark: Mark) {
         if self.marks.insert(mark.clone()) {
             self.marks_order.push_back(mark);
-            if self.marks_order.len() > MARKS {
+            if self.marks_order.len() > MARKS_KEPT {
                 self.marks_order.pop_front().map(|old| self.marks.remove(&old));
             }
         }

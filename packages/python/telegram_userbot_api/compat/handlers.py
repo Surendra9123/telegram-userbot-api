@@ -9,44 +9,16 @@ import asyncio
 import inspect
 from typing import Any, Callable, Dict, Tuple
 
-ALL: Dict[str, Tuple[str, ...]] = {
-    "Message": ("message", "channel_post"),
-    "EditedMessage": ("edited_message", "edited_channel_post"),
-    "DeletedMessages": ("deleted_messages",),
-    "CallbackQuery": ("callback_query",),
-    "InlineQuery": ("inline_query",),
-    "ChosenInlineResult": ("chosen_inline_result",),
-    "PreCheckoutQuery": ("pre_checkout_query",),
-    "ShippingQuery": ("shipping_query",),
-    "ChatMemberUpdated": ("chat_member", "my_chat_member"),
-    "ChatJoinRequest": ("chat_join_request",),
-    "Poll": ("poll", "poll_answer"),
-    "UserStatus": ("user_status",),
-    "Story": ("story",),
-    "MessageReaction": ("message_reaction",),
-    "MessageReactionCount": ("message_reaction_count",),
-    "ChatBoost": ("chat_boost", "removed_chat_boost"),
-    "PurchasedPaidMedia": ("purchased_paid_media",),
-    "BusinessConnection": ("business_connection",),
-    "BusinessMessage": ("business_message",),
-    "EditedBusinessMessage": ("edited_business_message",),
-    "DeletedBusinessMessages": ("deleted_business_messages",),
-    "GuestMessage": ("guest_message",),
-    "ManagedBotUpdated": ("managed_bot",),
-    "WidgetQuery": ("widget_query",),
-    "SharedWidgetQuery": ("shared_widget_query",),
-    "StoppedMessageGeneration": ("stopped_message_generation",),
-    "RawUpdate": ("raw_update",),
-    "Error": (),
-    "Connect": (),
-    "Disconnect": (),
-    "Start": (),
-    "Stop": (),
-}
+from .constants import HANDLER_KINDS
+
+
+def is_async(work: Any) -> bool:
+    return inspect.iscoroutinefunction(work) or inspect.iscoroutinefunction(getattr(work, "__call__", None))
 
 
 async def run(client: Any, work: Callable[..., Any], *given: Any) -> Any:
-    if inspect.iscoroutinefunction(work) or inspect.iscoroutinefunction(getattr(work, "__call__", None)):
+    known = getattr(work, "_is_async", None)
+    if is_async(work) if known is None else known:
         return await work(*given)
     found = await asyncio.get_running_loop().run_in_executor(client.executor, work, *given)
     return await found if inspect.isawaitable(found) else found
@@ -67,7 +39,7 @@ class Handler:
         return bool(await run(client, self.filters, client, update)) if callable(self.filters) else True
 
 
-for _name, _kinds in ALL.items():
+for _name, _kinds in HANDLER_KINDS.items():
     globals()[_name + "Handler"] = type(_name + "Handler", (Handler,), {"kinds": _kinds, "__module__": __name__, "__doc__": f"Handles {_name}."})
 
 

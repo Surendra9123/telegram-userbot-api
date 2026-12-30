@@ -5,15 +5,13 @@
 
 use super::send::formatted;
 use crate::accounts::{Account, ApiError};
+use crate::constants::methods::{TRANSCRIPT_PAUSE, TRANSCRIPT_TRIES};
 use crate::engine::pause;
 use crate::methods::errors::plainly;
 use crate::methods::params::{target, Params};
 use crate::text::{self, from_telegram};
 use serde_json::{json, Value};
 use std::rc::Rc;
-
-const PAUSE: f64 = 1.0;
-const TRIES: usize = 30;
 
 pub async fn translate(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let mut ask = json!({ "to_lang": params.text("to_language_code").ok_or_else(|| ApiError::bad("to_language_code is empty"))? });
@@ -39,7 +37,7 @@ pub async fn translate(me: &Rc<Account>, params: &Params) -> Result<Value, ApiEr
         out
     };
     let mut all: Vec<Value> = answer["result"].as_array().into_iter().flatten().map(one).collect();
-    if many { Ok(all.into()) } else { all.pop().ok_or_else(|| ApiError::bad("there is no text to translate")) }
+    if many { Ok(all.into()) } else { all.pop().ok_or_else(|| ApiError::bad("there is no text to translate.")) }
 }
 
 pub async fn transcribe(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
@@ -47,14 +45,14 @@ pub async fn transcribe(me: &Rc<Account>, params: &Params) -> Result<Value, ApiE
     let mut tries = 0;
     loop {
         let answer = me.call("messages.transcribeAudio", &ask).await.map_err(|e| match e.text.rsplit(": ").next() {
-            Some("PREMIUM_ACCOUNT_REQUIRED") => ApiError::bad("only accounts with Telegram Premium can use this method"),
-            Some("TRANSCRIPTION_FAILED") => ApiError::bad("Telegram cannot understand the recording"),
+            Some("PREMIUM_ACCOUNT_REQUIRED") => ApiError::bad("only accounts with Telegram Premium can use this method."),
+            Some("TRANSCRIPTION_FAILED") => ApiError::bad("Telegram cannot understand the recording."),
             _ => plainly(e, ""),
         })?;
         tries += 1;
-        if answer["pending"] != true || tries >= TRIES {
+        if answer["pending"] != true || tries >= TRANSCRIPT_TRIES {
             return Ok(json!({ "text": answer["text"], "is_final": answer["pending"] != true }));
         }
-        pause(PAUSE).await;
+        pause(TRANSCRIPT_PAUSE).await;
     }
 }

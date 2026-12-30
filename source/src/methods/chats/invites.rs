@@ -5,13 +5,12 @@
 
 use crate::accounts::peers::Peers;
 use crate::accounts::{Account, ApiError};
+use crate::constants::methods::PAGE;
 use crate::methods::errors::plainly;
 use crate::methods::params::{person, target, Params};
 use crate::methods::set;
 use serde_json::{json, Map, Value};
 use std::rc::Rc;
-
-const MOST: i64 = 100;
 
 pub fn shown(link: &Value, peers: &Peers) -> Value {
     let mut out = Map::new();
@@ -100,7 +99,7 @@ pub async fn revoke(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError
 pub async fn list(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let chat = target(me, params, "chat_id").await?;
     let admin = if params.get("user_id").is_some() { person(me, params, "user_id").await? } else { me.id };
-    let mut ask = json!({ "peer": chat, "admin_id": admin, "revoked": params.flag("revoked"), "limit": params.limit(MOST) });
+    let mut ask = json!({ "peer": chat, "admin_id": admin, "revoked": params.flag("revoked"), "limit": params.limit(PAGE) });
     if let (Some(date), Some(link)) = (params.int("offset_date"), params.text("offset_link")) {
         ask["offset_date"] = date.into();
         ask["offset_link"] = link.into();
@@ -116,7 +115,7 @@ pub async fn people(me: &Rc<Account>, params: &Params, waiting: bool) -> Result<
     if !waiting {
         link_of(params)?;
     }
-    let mut ask = json!({ "peer": chat, "requested": waiting, "offset_date": 0, "offset_user": { "_": "inputUserEmpty" }, "limit": params.limit(MOST) });
+    let mut ask = json!({ "peer": chat, "requested": waiting, "offset_date": 0, "offset_user": { "_": "inputUserEmpty" }, "limit": params.limit(PAGE) });
     if let Some(link) = params.text("invite_link") {
         ask["link"] = link.into();
     }
@@ -163,7 +162,7 @@ pub async fn decide(me: &Rc<Account>, params: &Params, approve: bool) -> Result<
 
 pub async fn look(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let link = link_of(params)?;
-    let hash = hash_in(&link).ok_or_else(|| ApiError::bad("the invite link is wrong or has expired"))?;
+    let hash = hash_in(&link).ok_or_else(|| ApiError::bad("the invite link is wrong or has expired."))?;
     let answer = me.call("messages.checkChatInvite", &json!({ "hash": hash })).await.map_err(|e| plainly(e, ""))?;
     if answer["chat"].is_object() {
         me.learn(&json!([answer["chat"]]));
@@ -179,7 +178,7 @@ pub async fn look(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> 
 }
 
 pub async fn join(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
-    let given = params.text("invite_link").or(params.whole_text("chat_id")).ok_or_else(|| ApiError::bad("chat_id or invite_link is needed"))?;
+    let given = params.text("invite_link").or(params.whole_text("chat_id")).ok_or_else(|| ApiError::bad("chat_id or invite_link is needed."))?;
     let hash = hash_in(&given);
     let answer = match hash {
         Some(hash) => me.call("messages.importChatInvite", &json!({ "hash": hash })).await,
@@ -207,6 +206,6 @@ pub async fn join(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> 
         (Ok(answer), Some(_)) => answer["updates"]["chats"].as_array().and_then(|c| c.first()).and_then(crate::accounts::peers::id_in),
         (Ok(_), None) => me.peers.borrow().id_of(&given.into()).ok(),
     };
-    let id = id.ok_or_else(|| ApiError::new(500, "Internal Server Error: Telegram did not name the chat"))?;
+    let id = id.ok_or_else(|| ApiError::new(500, "Internal Server Error: Telegram did not name the chat."))?;
     Ok(json!({ "status": "joined", "chat": me.peers.borrow().chat(id) }))
 }

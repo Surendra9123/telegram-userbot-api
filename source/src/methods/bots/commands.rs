@@ -40,7 +40,7 @@ pub async fn commands(me: &Rc<Account>, params: &Params, what: &str) -> Result<V
             let word = |c: &Value, name: &str| c[name].as_str().map(|t| t.trim().trim_start_matches('/').to_string()).filter(|t| !t.is_empty());
             let one = |c: &Value| Some(json!({ "_": "botCommand", "command": word(c, "command")?.to_lowercase(), "description": word(c, "description")? }));
             let all = given.as_array().and_then(|all| all.iter().map(one).collect::<Option<Vec<_>>>());
-            ask["commands"] = all.ok_or_else(|| ApiError::bad("commands must be a list of objects with command and description"))?.into();
+            ask["commands"] = all.ok_or_else(|| ApiError::bad("commands must be a list of objects with command and description."))?.into();
             "bots.setBotCommands"
         }
     };

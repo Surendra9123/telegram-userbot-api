@@ -35,12 +35,12 @@ export function solo(folder, { program = process.env.PROGRAM ?? usual, account }
   child.on("close", () => {
     ended = true;
     wake();
-    for (const answer of answers.values()) answer({ ok: false, description: "the program has ended" });
+    for (const answer of answers.values()) answer({ ok: false, description: "The program has ended." });
   });
 
   async function call(method, params = {}) {
     for (;;) {
-      if (ended) throw new Error("the program has ended");
+      if (ended) throw new Error("The program has ended.");
       const id = ++number;
       const answer = await new Promise((done) => {
         answers.set(id, done);

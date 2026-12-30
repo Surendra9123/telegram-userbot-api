@@ -51,57 +51,57 @@ const fn word(name: &'static str, usual: &'static str, public: &'static str, abo
 }
 
 const PER_ACCOUNT: [Rule; LIMITS] = [
-    number("MAX_UPDATES", "100000", "10000", (1, 10_000_000), "updates that wait to be collected; if it is full, new ones are dropped"),
-    number("MAX_UPDATES_MB", "128", "16", (1, 100_000), "their size"),
-    number("UPDATES_HOURS", "24", "24", (1, 8760), "how long they wait"),
-    number("REQUESTS_PER_SECOND", "0", "30", (0, MANY), "requests to this API"),
-    number("REQUESTS_AT_ONCE", "0", "50", (0, MANY), "requests, uploads and downloads that run at the same time"),
-    number("MESSAGES_PER_MINUTE", "0", "60", (0, MANY), "messages sent, also through raw methods and webhook answers"),
-    number("MAX_UPLOAD_MB", "4000", "50", (1, 4000), "biggest file to send"),
-    number("MAX_DOWNLOAD_MB", "4000", "50", (1, 4000), "biggest file to download"),
-    number("WEBHOOK_CONNECTIONS", "1000", "10", (1, 1000), "most connections to one webhook"),
-    number("KNOWN_PEOPLE", "30000", "10000", (100, 10_000_000), "people an account remembers; those not seen for the longest time are forgotten first"),
-    number("KNOWN_PEOPLE_DAYS", "90", "90", (0, 36500), "days a person or chat is remembered after it was last seen"),
+    number("MAX_UPDATES", "100000", "10000", (1, 10_000_000), "Updates that wait to be collected. When there is no room, new ones are dropped."),
+    number("MAX_UPDATES_MB", "128", "16", (1, 100_000), "Their size."),
+    number("UPDATES_HOURS", "24", "24", (1, 8760), "How long they wait."),
+    number("REQUESTS_PER_SECOND", "0", "30", (0, MANY), "Requests to this API."),
+    number("REQUESTS_AT_ONCE", "0", "50", (0, MANY), "Requests, uploads and downloads that run at the same time."),
+    number("MESSAGES_PER_MINUTE", "0", "60", (0, MANY), "Messages sent, also through raw methods and webhook answers."),
+    number("MAX_UPLOAD_MB", "4000", "50", (1, 4000), "Biggest file to send."),
+    number("MAX_DOWNLOAD_MB", "4000", "50", (1, 4000), "Biggest file to download."),
+    number("WEBHOOK_CONNECTIONS", "1000", "10", (1, 1000), "Most connections to one webhook."),
+    number("KNOWN_PEOPLE", "30000", "10000", (100, 10_000_000), "People an account remembers. Those not seen for the longest time are forgotten first."),
+    number("KNOWN_PEOPLE_DAYS", "90", "90", (0, 36500), "Days a person or chat is remembered after it was last seen."),
 ];
 
 const PROGRAM: [Rule; 11] = [
-    word("API_ID", "", "", "from my.telegram.org"),
-    word("API_HASH", "", "", "from my.telegram.org"),
-    word("LISTEN", "127.0.0.1", "127.0.0.1", "address to listen on; any other than 127.0.0.1 or ::1 needs PUBLIC=yes"),
-    number("PORT", "8090", "8090", (1, 65535), "port to listen on"),
-    number("CONNECTIONS", "2", "1", (1, 10), "connections to Telegram per account"),
-    word("PROXY", "", "", "proxies to Telegram, separated by spaces; of several the quickest that works is used, another one when it fails: socks5://user:password@host:port, socks4://, http://, https://, mtproxy://secret@host:port, web://secret@host, tg:// and t.me links, direct"),
-    word("TRANSPORT", "abridged", "abridged", "how packets are packed on the way to Telegram: abridged, intermediate, padded, full, obfuscated_abridged, obfuscated_intermediate or obfuscated_padded"),
-    word("PUBLIC", "no", "no", "yes: strangers use this server; sets the careful values given in brackets below"),
-    word("LOCAL_FILES", "yes", "no", "accounts may send files of this server with file:///path"),
-    word("LOCAL_ADDRESSES", "yes", "no", "webhooks and links may point to this server and its private network"),
-    word("ADMIN_KEY", "", "", "opens the admin methods under /admin<key>/, 20 or more letters and digits; empty: closed"),
+    word("API_ID", "", "", "From my.telegram.org."),
+    word("API_HASH", "", "", "From my.telegram.org."),
+    word("LISTEN", "127.0.0.1", "127.0.0.1", "Address to listen on. Any other than 127.0.0.1 or ::1 needs PUBLIC=yes."),
+    number("PORT", "8090", "8090", (1, 65535), "Port to listen on."),
+    number("CONNECTIONS", "2", "1", (1, 10), "Connections to Telegram per account."),
+    word("PROXY", "", "", "Proxies to Telegram, separated by spaces. Of several, the quickest that works is used, and another one when it fails. Possible are socks5://user:password@host:port, socks4://, http://, https://, mtproxy://secret@host:port, web://secret@host, tg:// and t.me links, and direct."),
+    word("TRANSPORT", "abridged", "abridged", "How packets are packed on the way to Telegram: abridged, intermediate, padded, full, obfuscated_abridged, obfuscated_intermediate or obfuscated_padded."),
+    word("PUBLIC", "no", "no", "With yes, strangers may use this server. It then takes the careful values given in brackets below."),
+    word("LOCAL_FILES", "yes", "no", "Accounts may send files of this server with file:///path."),
+    word("LOCAL_ADDRESSES", "yes", "no", "Webhooks and links may point to this server and its private network."),
+    word("ADMIN_KEY", "", "", "Opens the admin methods under /admin<key>/. It needs 20 or more letters and digits. Without it they are closed."),
 ];
 
 const LOGINS: [Rule; 6] = [
-    word("NEW_ACCOUNTS", "yes", "yes", "no: only accounts that are already here may log in"),
-    word("LOGIN_KEY", "", "", "if set, /login wants it as key=..."),
-    word("SESSION_STRINGS", "yes", "no", "accounts may take their login with them as a session string, with exportSessionString"),
-    number("MAX_ACCOUNTS", "0", "1000", (0, MANY), "accounts on this server"),
-    number("LOGINS_PER_HOUR", "0", "100", (0, MANY), "logins that may be started"),
-    number("LOGINS_AT_ONCE", "20", "100", (1, 10_000), "unfinished logins"),
+    word("NEW_ACCOUNTS", "yes", "yes", "With no, only accounts that are already here may log in."),
+    word("LOGIN_KEY", "", "", "If it is set, /login wants it as key=..."),
+    word("SESSION_STRINGS", "yes", "no", "Accounts may take their login with them as a session string, with exportSessionString."),
+    number("MAX_ACCOUNTS", "0", "1000", (0, MANY), "Accounts on this server."),
+    number("LOGINS_PER_HOUR", "0", "100", (0, MANY), "Logins that may be started."),
+    number("LOGINS_AT_ONCE", "20", "100", (1, 10_000), "Unfinished logins."),
 ];
 
 const SERVER: [Rule; 7] = [
-    number("HTTP_CONNECTIONS", "0", "2000", (0, MANY), "open connections to this API"),
-    number("ADDRESS_CONNECTIONS", "0", "100", (0, MANY), "open connections from one IP address (one /64 network for IPv6); this server itself is not counted"),
-    number("MIN_FREE_DISK_MB", "0", "1000", (0, MANY), "if less is free, new updates and big uploads are not stored"),
-    word("LOG_LEVEL", "info", "notice", "debug, info, notice, warning or error; debug writes a line for every request and update"),
-    number("LOG_MAX_MB", "10", "10", (1, 100_000), "size of userbot_api.log before a new one is begun"),
-    number("LOG_BACKUPS", "5", "5", (0, 100), "older logs that are kept"),
-    word("LOG_SCREEN", "yes", "yes", "show the log in the terminal too"),
+    number("HTTP_CONNECTIONS", "0", "2000", (0, MANY), "Open connections to this API."),
+    number("ADDRESS_CONNECTIONS", "0", "100", (0, MANY), "Open connections from one IP address (one /64 network for IPv6). This server itself is not counted."),
+    number("MIN_FREE_DISK_MB", "0", "1000", (0, MANY), "If less is free, new updates and big uploads are not stored."),
+    word("LOG_LEVEL", "info", "notice", "One of debug, info, notice, warning and error. With debug there is a line for every request and update."),
+    number("LOG_MAX_MB", "10", "10", (1, 100_000), "Size of userbot_api.log before a new one is begun."),
+    number("LOG_BACKUPS", "5", "5", (0, 100), "Older logs that are kept."),
+    word("LOG_SCREEN", "yes", "yes", "Show the log in the terminal too."),
 ];
 
 const PARTS: [(&str, &[Rule]); 4] = [
     ("Program", &PROGRAM),
-    ("Logins, 0 = no limit", &LOGINS),
-    ("Every account, 0 = no limit. The admin method setLimits sets other values for one account", &PER_ACCOUNT),
-    ("Server and log, 0 = no limit", &SERVER),
+    ("Logins (0 = no limit)", &LOGINS),
+    ("Every account (0 = no limit). The admin method setLimits sets other values for one account.", &PER_ACCOUNT),
+    ("Server and log (0 = no limit)", &SERVER),
 ];
 
 #[derive(Clone, PartialEq)]
@@ -150,21 +150,21 @@ impl Given<'_> {
 
     fn number(&mut self, name: &str) -> Result<u64, String> {
         let (text, (least, most)) = self.text(name);
-        text.parse().ok().filter(|n| (least..=most).contains(n)).ok_or_else(|| format!("{}: {name} must be a number from {least} to {most}", self.path))
+        text.parse().ok().filter(|n| (least..=most).contains(n)).ok_or_else(|| format!("{}: {name} must be a number from {least} to {most}.", self.path))
     }
 
     fn yes(&mut self, name: &str) -> Result<bool, String> {
         match self.text(name).0.to_ascii_lowercase().as_str() {
             "yes" | "true" | "on" | "1" => Ok(true),
             "no" | "false" | "off" | "0" => Ok(false),
-            _ => Err(format!("{}: {name} must be yes or no", self.path)),
+            _ => Err(format!("{}: {name} must be yes or no.", self.path)),
         }
     }
 
     fn key(&mut self, name: &str, least: usize) -> Result<String, String> {
         let text = self.text(name).0;
         let good = text.is_empty() || text.len() >= least && text.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b));
-        if good { Ok(text) } else { Err(format!("{}: {name} needs at least {least} letters and digits, - and _ are allowed", self.path)) }
+        if good { Ok(text) } else { Err(format!("{}: {name} needs at least {least} letters and digits; - and _ are allowed.", self.path)) }
     }
 }
 
@@ -180,11 +180,11 @@ fn level_of(text: &str) -> Option<u8> {
 pub fn load(path: &str, piped: bool) -> Result<Config, String> {
     let text = match std::fs::read_to_string(path) {
         Err(e) if piped && e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        text => text.map_err(|e| format!("{path} cannot be read: {e}"))?,
+        text => text.map_err(|e| format!("{path} cannot be read: {e}."))?,
     };
     let mut found = HashMap::new();
     for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
-        let (name, value) = line.split_once('=').ok_or_else(|| format!("{path}: a line without \"=\": {}", line.chars().take(20).collect::<String>()))?;
+        let (name, value) = line.split_once('=').ok_or_else(|| format!("{path}: this line has no \"=\": {}", line.chars().take(20).collect::<String>()))?;
         found.insert(name.trim().to_string(), value.trim().trim_matches(['"', '\'']).to_string());
     }
     let outside = |name: &str| std::env::var(name).ok().map(|v| v.trim().to_string()).filter(|v| piped && !v.is_empty());
@@ -206,11 +206,11 @@ pub fn load(path: &str, piped: bool) -> Result<Config, String> {
     given.public = public;
     let (api_id, api_hash) = (given.text("API_ID").0, given.text("API_HASH").0);
     let later = piped && api_id.is_empty() && api_hash.is_empty();
-    let api_id = if later { 0 } else { api_id.parse().map_err(|_| format!("{path}: API_ID must be the number from my.telegram.org"))? };
-    let api_hash = Some(api_hash).filter(|v| later || v.len() == 32).ok_or_else(|| format!("{path}: API_HASH must be the 32 letters from my.telegram.org"))?;
-    let listen: IpAddr = given.text("LISTEN").0.parse().map_err(|_| format!("{path}: LISTEN must be an IP address"))?;
+    let api_id = if later { 0 } else { api_id.parse().map_err(|_| format!("{path}: API_ID must be the number from my.telegram.org."))? };
+    let api_hash = Some(api_hash).filter(|v| later || v.len() == 32).ok_or_else(|| format!("{path}: API_HASH must be the 32 letters from my.telegram.org."))?;
+    let listen: IpAddr = given.text("LISTEN").0.parse().map_err(|_| format!("{path}: LISTEN must be an IP address."))?;
     if !listen.is_loopback() && !public {
-        return Err(format!("{path}: LISTEN={listen} lets others reach this server, that needs PUBLIC=yes"));
+        return Err(format!("{path}: LISTEN={listen} lets others reach this server; that needs PUBLIC=yes."));
     }
     let level = given.text(LOG_LEVEL).0;
     let mut limits = [0; LIMITS];
@@ -238,7 +238,7 @@ pub fn load(path: &str, piped: bool) -> Result<Config, String> {
         http_connections: given.number("HTTP_CONNECTIONS")?,
         address_connections: given.number("ADDRESS_CONNECTIONS")?,
         min_free_disk: given.number("MIN_FREE_DISK_MB")? << 20,
-        log_level: level_of(&level).ok_or_else(|| format!("{path}: LOG_LEVEL must be {LEVEL_NAMES}"))?,
+        log_level: level_of(&level).ok_or_else(|| format!("{path}: LOG_LEVEL must be {LEVEL_NAMES}."))?,
         odd_level,
         log_bytes: given.number("LOG_MAX_MB")? << 20,
         log_backups: given.number("LOG_BACKUPS")? as u32,
@@ -247,7 +247,7 @@ pub fn load(path: &str, piped: bool) -> Result<Config, String> {
         given: all,
     };
     match given.found.keys().min() {
-        Some(odd) => Err(format!("{path}: unknown setting {odd}")),
+        Some(odd) => Err(format!("{path}: unknown setting {odd}.")),
         None => Ok(config),
     }
 }
@@ -286,7 +286,7 @@ pub fn limit_range(place: usize) -> (u64, u64) {
 }
 
 pub fn template() -> String {
-    let mut out = String::from("# Settings of the userbot API. The file belongs at data/.env, inside the userbot_api folder.\n# The first `bash start` creates it. By hand: mkdir -p data && cp .env.example data/.env\n#\n# A line with # in front is not used, the value in it is the usual one.\n# Changes are taken over within seconds, only LISTEN, PORT, API_ID and API_HASH need a restart.\n");
+    let mut out = String::from("# Settings of the Userbot API. The file belongs at data/.env, inside the userbot_api folder.\n# The first `bash start` creates it. By hand: mkdir -p data && cp .env.example data/.env\n#\n# A line with # in front is not used; the value in it is the usual one.\n# Changes are taken over within seconds. Only LISTEN, PORT, API_ID and API_HASH need a restart.\n");
     for (title, rules) in PARTS {
         out.push_str(&format!("\n# {title}\n"));
         for rule in rules {

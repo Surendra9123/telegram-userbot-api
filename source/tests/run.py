@@ -3,7 +3,7 @@
 # Licensed under the MIT License, see the file LICENSE
 # SPDX-License-Identifier: MIT
 
-import asyncio, collections, contextlib, itertools, json, os, re, shutil, signal, sqlite3, struct, subprocess, sys, time
+import asyncio, collections, contextlib, itertools, json, os, re, shutil, signal, sqlite3, struct, subprocess, sys, tempfile, time
 import base64
 import httpx
 import proxies, shapes
@@ -188,11 +188,11 @@ async def login_code():
     a, b = anna(dc=4), ben()
     world, program = await world_and_program("login_code", a, b)
     has(await program.ask("/login", False), {"ok": False, "error_code": 400})
-    has(await program.ask("/login", False, data={"phone_number": "123"}), {"error_code": 400, "description": "Bad Request: the phone number is wrong, give it with the country code"})
+    has(await program.ask("/login", False, data={"phone_number": "123"}), {"error_code": 400, "description": "Bad Request: the phone number is wrong; give it with the country code."})
     state = await program.ask("/login", json={"phone_number": "+1 (555) 000-1001"})
     has(state, {"state": "code", "sent_by": "app", "length": 5, "resend_by": "sms", "resend_after": 60})
     login = state["login"]
-    has(await program.ask("/login", False, data={"login": login, "code": "99999"}), {"error_code": 400, "description": "Bad Request: the code is wrong"})
+    has(await program.ask("/login", False, data={"login": login, "code": "99999"}), {"error_code": 400, "description": "Bad Request: the code is wrong."})
     has(await program.ask("/login", data={"login": login, "resend": "true"}), {"state": "code", "sent_by": "sms"})
     has(await program.ask("/login", False, data={"login": login, "password": "x"}), {"error_code": 400})
     state = await program.ask("/login", data={"login": login, "code": "5-4-3 21"})
@@ -203,7 +203,7 @@ async def login_code():
     me = User(program, state["token"], a)
     has(await me("getMe"), {"id": 1001, "first_name": "Anna", "is_bot": False, "can_join_groups": True, "supports_inline_queries": False})
     other = await program.ask("/login", data={"phone_number": "15559999999"})
-    has(await program.ask("/login", False, data={"login": other["login"], "code": "12345"}), {"error_code": 400, "description": "Bad Request: this phone number has no Telegram account"})
+    has(await program.ask("/login", False, data={"login": other["login"], "code": "12345"}), {"error_code": 400, "description": "Bad Request: this phone number has no Telegram account."})
     has(await program.ask("/login", False, data={"login": "nothing", "code": "1"}), {"error_code": 400})
     text = open(program.folder + "/userbot_api.log").read() + open(program.folder + "/console.txt").read()
     assert state["token"].split(":")[1] not in text and "15550001001" not in text, "secrets in the log"
@@ -219,7 +219,7 @@ async def login_password():
     state = await program.ask("/login", data={"phone_number": a.phone})
     state = await program.ask("/login", data={"login": state["login"], "code": "12345"})
     has(state, {"state": "password", "hint": "the usual"})
-    has(await program.ask("/login", False, data={"login": state["login"], "password": "wrong"}), {"error_code": 400, "description": "Bad Request: the password is wrong"})
+    has(await program.ask("/login", False, data={"login": state["login"], "password": "wrong"}), {"error_code": 400, "description": "Bad Request: the password is wrong."})
     world.refuse["auth.checkPassword"] = [400, "SRP_ID_INVALID", 1]
     state = await program.ask("/login", data={"login": state["login"], "password": "päss 1 "})
     has(state, {"state": "ready"})
@@ -392,9 +392,12 @@ async def own_places():
 async def kurigram_side_by_side():
     world, counter, folder, a, b, c, (bot,), room, news = robots("kurigram_side_by_side")
     trio = world.add(Group(301, "Trio", [a, b, bot]))
+    world.add(Person(1004, "15550001004", name="Dora", username="dora_d"))
+    address = "https://pictures.example.com/"
+    world.pages = {address + "one.jpg": os.urandom(30_000), address + "two.jpg": os.urandom(40_000)}
     await world.start()
     key, text = logged_in(world, bot)
-    found, ids = {}, "{}"
+    found, ids, loaded = {}, "{}", {}
     for lib in ("pyrogram", "telegram_userbot_api.compat"):
         talk = Talk(folder, "kurigram_check.py", lib, text, ids, API_ID="", API_HASH="")
         talk.command[0] = sys.executable if lib == "pyrogram" else PYTHON
@@ -410,6 +413,14 @@ async def kurigram_side_by_side():
             world.refuse["updates.getState" if how else "messages.sendMessage"] = [420, trouble, times]
             world.say(a, bot, "/send" + how)
             await talk.until("sent", number)
+        world.say(a, bot, "/shared one two")
+        await talk.until("shared")
+        world.say(a, bot, f"/member {TEAM}:1002 {TEAM}:1004 {TRIO}:1002 {TRIO}:1004 {TEAM}:{bot.id}")
+        await talk.until("member")
+        before = {name: world.calls[name] for name in ("link", "upload.saveFilePart")}
+        world.say(a, bot, "/links " + address)
+        await talk.until("links")
+        loaded[lib] = [world.calls[name] - count for name, count in before.items()]
         if lib == "pyrogram":
             world.say(a, bot, "/files")
             ids = json.dumps(await talk.until("files", seconds=30))
@@ -429,6 +440,13 @@ async def kurigram_side_by_side():
     old, new = found["pyrogram"], dict(found["telegram_userbot_api.compat"])
     with open(folder + "/found.json", "w") as out:
         json.dump(found, out, indent=1)
+    (*theirs, is_same), (*ours, is_same_here) = (notes.pop("names")[0] for notes in (old, new))
+    same([is_same, is_same_here], [True, True], "ChatPrivileges is another name")
+    same({part: sorted({*words} - {*dict(ours)[part]}) for part, words in theirs}, {"types": [], "enums": [], "handlers": [], "errors": []}, "classes that Kurigram has and this package has not")
+    same([one[0] for one in new["shared"][0]], [0, 2, 4, 6, 7, 8, 104, 106, 107, 108], "handlers with the same conditions")
+    same([one[1:3] for one in new["member"][0]], [["ChatMemberStatus.MEMBER"], ["UserNotParticipant", True], ["ChatMemberStatus.MEMBER"], ["UserNotParticipant", True], ["ChatMemberStatus.ADMINISTRATOR"]])
+    same(loaded, dict.fromkeys(found, [4, 0]), "Telegram fetches pictures from links, nothing is uploaded")
+    same([one[0] for one in new["links"][0]], [30_000, 30_000, 40_000, 40_000])
     for name in sorted({*old, *new}):
         same(new.get(name), old.get(name), name)
     same(new["sent"], [["told", 1], [["FloodWait", 11], 0], ["told", 1], [["SlowmodeWait", 1], 0], [["FloodWait", 2], 0], ["State", 2], [["FloodWait", 1], 0]])
@@ -1031,7 +1049,7 @@ async def transports():
     answer = await me("setProxy", transport="full")
     same(answer, True)
     has(await me("getProxy"), {"transport": "full", "is_own": True})
-    await me.refused("setProxy", 400, "Bad Request: transport must be one of: abridged, intermediate, padded, full, obfuscated_abridged, obfuscated_intermediate, obfuscated_padded", transport="pigeon")
+    await me.refused("setProxy", 400, "Bad Request: transport must be one of: abridged, intermediate, padded, full, obfuscated_abridged, obfuscated_intermediate, obfuscated_padded.", transport="pigeon")
     await program.stop()
     before = world.calls["transport full"]
     await program.start()
@@ -1234,22 +1252,22 @@ async def own_proxy():
     await exercise(world, me, b, 10_000)
     same(await me("getProxy"), {"proxies": [{"scheme": "direct"}], "transport": "abridged", "is_own": False, "is_connected": True, "current": "direct"})
     for given, what in (
-        ("socks5://127.0.0.1:0", "the proxy needs a port from 1 to 65535"),
-        ("http://127.0.0.1", "the proxy needs a port from 1 to 65535"),
-        ("mtproxy://a*c@127.0.0.1:1", "the secret of the proxy must be hex or base64"),
-        ("mtproxy://abcd@127.0.0.1:1", "the secret of the proxy has a wrong length"),
-        (f"web://{KEY.hex()}@127.0.0.1", "a web proxy needs a host name with a dot in it and a secret that does not begin with ee"),
-        ({"hostname": "a.b"}, "the proxy needs a scheme"),
+        ("socks5://127.0.0.1:0", "the proxy needs a port from 1 to 65535."),
+        ("http://127.0.0.1", "the proxy needs a port from 1 to 65535."),
+        ("mtproxy://a*c@127.0.0.1:1", "the secret of the proxy must be hex or base64."),
+        ("mtproxy://abcd@127.0.0.1:1", "the secret of the proxy has a wrong length."),
+        (f"web://{KEY.hex()}@127.0.0.1", "a web proxy needs a host name with a dot in it and a secret that does not begin with ee."),
+        ({"hostname": "a.b"}, "the proxy needs a scheme."),
     ):
         await me.refused("setProxy", 400, f"Bad Request: {what}", proxy=given)
-    await me.refused("setProxy", 400, "Bad Request: give proxy, transport or both")
+    await me.refused("setProxy", 400, "Bad Request: give proxy, transport or both.")
     good, bad = f"socks5://{FROM}127.0.0.1:4004", "socks5://me:wrong@127.0.0.1:4004"
     checked = await me("checkProxy", proxy=[good, bad, "socks5://127.0.0.1:4004", "http://127.0.0.1:4004", "direct"])
     same([c["is_working"] for c in checked], [True, False, False, False, True])
-    same([c["error"] for c in checked[1:3]], ["the proxy cannot be used: it refused the username and password", "the proxy cannot be used: it wants a username and password"])
+    same([c["error"] for c in checked[1:3]], ["the proxy cannot be used: it refused the username and password.", "the proxy cannot be used: it wants a username and password."])
     same((await program.ask("/admin" + "k" * 20 + "/checkProxy", data={"proxy": second[1]}))[0]["is_working"], True)
     await program.change(PUBLIC="yes", LOG_LEVEL="info", ADMIN_KEY="k" * 20)
-    same([(c["is_working"], c["error"]) for c in await me("checkProxy", proxy=good)], [(False, "the proxy cannot be used: addresses inside this server or its network are not allowed")])
+    same([(c["is_working"], c["error"]) for c in await me("checkProxy", proxy=good)], [(False, "the proxy cannot be used: addresses inside this server or its network are not allowed.")])
     same((await me("getProxy"))["proxies"], [], "the server's own way is not shown to strangers")
     await me.refused("checkProxy", 400, "Bad Request: proxy is empty")
     log = program.log()
@@ -1421,7 +1439,7 @@ async def login_again():
     a, world, program, texts, write = await refused_account("login_again", dict(LOGIN_KEY="open-sesame"), password="päss 1 ")
     has(await program.ask("/login", False, data={"phone_number": "+15550001001"}), {"error_code": 403})
     code, out = await by_command(program, "", "123", "+1 555 000 1001", "99999", "", "54321", "wrong", "päss 1 ")
-    for text in ("the phone number is wrong", "the code is wrong", "the password is wrong", "Logged in: Anna"):
+    for text in ("the phone number is wrong", "the code is wrong.", "the password is wrong.", "Logged in: Anna"):
         assert text in out, f"{text!r} is missing in {out}"
     same(code, 0, "exit code")
     me = User(program, out.split("Token: ")[1].strip(), a)
@@ -1435,7 +1453,7 @@ async def login_again():
     await asyncio.sleep(1)
     answer = await me("getMe", False)
     has(answer, {"ok": False, "error_code": 401})
-    assert "406 AUTH_KEY_DUPLICATED, log in again" in answer["description"], answer
+    assert "406 AUTH_KEY_DUPLICATED. Log in again" in answer["description"], answer
     write(60, "while refused")
     tries = world.calls["updates.getState"]
     await asyncio.sleep(6)
@@ -1453,7 +1471,7 @@ async def login_again():
     compare(got, texts)
     has(await me("getMe"), {"id": 1001})
     log = open(program.folder + "/userbot_api.log").read()
-    same((log.count("Telegram refuses this login"), log.count("[1001] logged in")), (1, 2), "log")
+    same((log.count("Telegram refuses this login"), log.count("[1001] Logged in")), (1, 2), "log")
     return world, program
 
 
@@ -1535,8 +1553,8 @@ async def full_queue():
         await asyncio.sleep(0.2)
     same([u["message"]["text"] for u in await me("getUpdates")], ["9004"], "the next one is gone too")
     told = [line.split(" : ")[1] for line in program.log().splitlines() if "in time and are gone" in line]
-    same(told, ["[1001] 3 updates were not collected in time and are gone, 2 are waiting, this is told once an hour"], "told once")
-    assert "new ones are dropped until there is room" in program.log(), "the log does not say that updates are dropped"
+    same(told, ["[1001] 3 updates were not collected in time and are gone; 2 are waiting. This is told once an hour."], "told once")
+    assert "New ones are dropped until there is room" in program.log(), "the log does not say that updates are dropped"
     return world, program
 
 
@@ -1566,7 +1584,7 @@ async def refused_for_a_while():
         assert took < limit, f"too slow: {took:.1f}s"
         compare(got, texts)
         has(await me("getMe"), {"id": 1001})
-    same(open(program.folder + "/userbot_api.log").read().count("the login works again"), 2, "log")
+    same(open(program.folder + "/userbot_api.log").read().count("The login works again"), 2, "log")
     return world, program
 
 
@@ -1589,11 +1607,11 @@ async def raw():
     answer = await program.http.get(f"{API}/user{me.token}/raw/users.getUsers", params={"id": '["me", "@ben_b"]'})
     same([u["id"] for u in answer.json()["result"]], [1001, 1002])
     same(await me("raw/account.updateStatus", offline=False), False)
-    await me.refused("raw/messages.nothing", 400, "Bad Request: method messages.nothing is not in Telegram's list (layer 237)")
-    await me.refused("raw/messages.sendMessage", 400, "Bad Request: parameter message is missing in messages.sendMessage", peer=1002)
-    await me.refused("raw/messages.sendMessage", 400, "Bad Request: messages.sendMessage has no parameter text", peer="@ben_b", text="x")
-    await me.refused("raw/account.resetAuthorization", 400, "Bad Request: parameter hash is missing in account.resetAuthorization")
-    await me.refused("raw/messages.sendMessage", 400, "Bad Request: parameter silent in messages.sendMessage must be true or false", peer="@ben_b", message="x", silent="perhaps")
+    await me.refused("raw/messages.nothing", 400, "Bad Request: method messages.nothing is not in Telegram's list (layer 237).")
+    await me.refused("raw/messages.sendMessage", 400, "Bad Request: parameter message is missing in messages.sendMessage.", peer=1002)
+    await me.refused("raw/messages.sendMessage", 400, "Bad Request: messages.sendMessage has no parameter text.", peer="@ben_b", text="x")
+    await me.refused("raw/account.resetAuthorization", 400, "Bad Request: parameter hash is missing in account.resetAuthorization.")
+    await me.refused("raw/messages.sendMessage", 400, "Bad Request: parameter silent in messages.sendMessage must be true or false.", peer="@ben_b", message="x", silent="perhaps")
     await me.refused("raw/messages.sendMessage", 400, "Bad Request: MESSAGE_EMPTY", peer="@ben_b", message=" ")
     got = await me("raw/messages.sendMessage", peer="@team_room", message="raw one", entities=[{"_": "messageEntityBold", "offset": 0, "length": 3}])
     same(got["_"], "updates")
@@ -1759,13 +1777,13 @@ class Site:
     def __init__(self, answer, port, secure=None):
         self.answer, self.port, self.secure, self.got, self.lines, self.open, self.most = answer, port, secure, [], 0, 0, 0
 
-    async def start(self):
+    async def start(self, host="127.0.0.1"):
         import ssl
         context = None
         if self.secure:
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             context.load_cert_chain(*self.secure)
-        self.server = await asyncio.start_server(self.line, "127.0.0.1", self.port, ssl=context)
+        self.server = await asyncio.start_server(self.line, host, self.port, ssl=context)
         return self
 
     async def stop(self):
@@ -1831,6 +1849,67 @@ async def pair(name, **more):
 
 
 @test
+async def one_upload():
+    world, program, me, b = await pair("one_upload")
+    parts = lambda: world.calls["upload.saveFilePart"] + world.calls["upload.saveBigFilePart"]
+    folder = tempfile.TemporaryDirectory()
+    path, film, small, other = (os.path.join(folder.name, name) for name in ("same.bin", "film.mp4", "small.jpg", "other name.bin"))
+    first, second, whole_film = os.urandom(1_300_000), os.urandom(1_300_000), os.urandom(11 << 20)
+
+    async def put(path, data):
+        with open(path, "wb") as file:
+            file.write(data)
+        await asyncio.sleep(0.2)
+
+    async def sent(wanted, *work):
+        before = parts()
+        out = await asyncio.gather(*work)
+        same(parts() - before, wanted)
+        return out
+
+    send = lambda path=path, name="", good=True, **more: me("sendDocument", good, chat_id=1002, document="file://" + path, **({"file_name": name} if name else {}), **more)
+    await asyncio.gather(put(path, first), put(film, whole_film), put(small, b"\xff\xd8" + os.urandom(9000)))
+    many = await sent(3, *(send(name=f"{i}.bin", caption=str(i)) for i in range(25)))
+    same([(m["caption"], m["document"]["file_name"], m["document"]["file_size"]) for m in many], [(str(i), f"{i}.bin", len(first)) for i in range(25)])
+    same([await whole(me, m["document"]["file_id"]) == first for m in many[::6]], [True] * 5)
+    has((await sent(0, send()))[0]["document"], {"file_name": "same.bin"})
+    os.symlink(path, other)
+    has((await sent(0, send(other)))[0]["document"], {"file_name": "other name.bin", "file_size": len(first)})
+    album = [{"type": "document", "media": "file://" + path, "thumbnail": "file://" + small} for _ in range(4)]
+    same(len((await sent(1, me("sendMediaGroup", chat_id=1002, media=album)))[0]), 4)
+    await sent(22, *(me("sendVideo", chat_id=1002, video="file://" + film, thumbnail="file://" + small, duration=i) for i in range(1, 6)))
+    await sent(0, me("sendPhoto", chat_id=1002, photo="file://" + small), me("sendDocument", chat_id=1002, document="file://" + small))
+
+    about = os.stat(path)
+    await put(path, second)
+    os.utime(path, ns=(about.st_atime_ns, about.st_mtime_ns))
+    await asyncio.sleep(0.2)
+    (m,) = await sent(3, send())
+    same(await whole(me, m["document"]["file_id"]) == second, True, "a changed file with the same size and date is uploaded again")
+
+    world.parts.clear()
+    (m,) = await sent(3, send())
+    same(await whole(me, m["document"]["file_id"]) == second, True, "Telegram has forgotten the upload")
+    await sent(0, send())
+    for trouble, wanted, is_good in (("MEDIA_INVALID", 3, True), ("CHAT_SEND_DOCS_FORBIDDEN", 0, False)):
+        world.refuse["messages.sendMedia"] = [400, trouble, 1]
+        same((await sent(wanted, send(good=False)))[0]["ok"], is_good)
+    world.refuse["messages.sendMedia"] = [400, "MEDIA_INVALID", 2]
+    same((await sent(3, send(good=False)))[0]["ok"], False, "a file that Telegram does not want")
+    world.parts.clear()
+    many = await asyncio.gather(*(send() for _ in range(6)))
+    same([await whole(me, m["document"]["file_id"]) == second for m in many], [True] * 6, "many at once after Telegram has forgotten the upload")
+
+    him, before = await program.login(b), parts()
+    await him("sendDocument", chat_id=1001, document="file://" + path)
+    same(parts() - before, 3, "every account uploads for itself")
+    before = parts()
+    await asyncio.gather(*(upload(me, "sendDocument", {"document": ("same.bin", first)}, chat_id=1002) for _ in range(2)))
+    same(parts() - before, 6, "files that come with the request")
+    return world, program
+
+
+@test
 async def media_send():
     world, program, me, b = await pair("media_send")
     room = world.add(Room(501, "Team", username="team_room"))
@@ -1882,7 +1961,7 @@ async def media_send():
         has(m["document"], {"mime_type": "text/plain", "file_size": 10})
     same(await whole(me, m["document"]["file_id"]), b"local text")
     own = program.folder + "/accounts/1001.db"
-    has(await me("sendDocument", False, chat_id=1002, document="file://" + own), {"error_code": 400, "description": "Bad Request: the file on this server cannot be read (it belongs to this program's own data)"})
+    has(await me("sendDocument", False, chat_id=1002, document="file://" + own), {"error_code": 400, "description": "Bad Request: the file on this server cannot be read (it belongs to this program's own data)."})
     has(await me("sendDocument", False, chat_id=1002, document="file:///no/such"), {"error_code": 400})
     has(await me("sendDocument", False, chat_id=1002, document="file:///tmp"), {"error_code": 400})
     await me.refused("sendPhoto", 400, "Bad Request: there is no photo in the request", chat_id=1002)
@@ -1890,7 +1969,7 @@ async def media_send():
     await me.refused("sendPhoto", 400, "Bad Request: can't use file of type video as photo", chat_id=1002, photo=video)
     await me.refused("sendPhoto", 400, "Bad Request: wrong file identifier/HTTP URL specified", chat_id=1002, photo="AgACAgIAAxkBAAI")
     await me.refused("sendPhoto", 400, "Bad Request: wrong file identifier/HTTP URL specified", chat_id=1002, photo=video[:-8])
-    await me.refused("sendPhoto", 400, "Bad Request: there is no file named x in the request", chat_id=1002, photo="attach://x")
+    await me.refused("sendPhoto", 400, "Bad Request: there is no file named x in the request.", chat_id=1002, photo="attach://x")
     await me.refused("sendPhoto", 400, "Bad Request: chat not found", chat_id=99, photo=video)
     await me.refused("sendPhoto", 400, "Bad Request: chat_id is empty", photo=video)
     await me.refused("getFile", 400, "Bad Request: file_id not specified")
@@ -2206,8 +2285,41 @@ async def links():
         has(answer, {"ok": False, "error_code": 400})
         assert why is None or answer["description"] == "Bad Request: " + why, answer
         print(f"      {url}: {answer['description']}")
-    await plain.stop()
-    await secure.stop()
+    same(world.calls["link"], 1, "of all these addresses Telegram only gets http://nowhere.invalid/x")
+
+    address, here = "https://pictures.example.com/", "http://149.154.167.51:8082/"
+    near = await Site(lambda path, *more: near.got.append(path) or pages(path, *more), 8082).start("149.154.167.51")
+    cat, dog = os.urandom(50_000), os.urandom(60_000)
+    world.pages = {address + "cat.jpg": cat, address + "dog.jpg": dog, here + "pics/empty": b""}
+    asked = lambda: [world.calls["link"], world.calls["upload.saveFilePart"] + world.calls["upload.saveBigFilePart"] > uploads, len(near.got) - seen]
+
+    async def picture(work, *wanted):
+        nonlocal uploads, seen
+        world.calls["link"], uploads, seen = 0, world.calls["upload.saveFilePart"] + world.calls["upload.saveBigFilePart"], len(near.got)
+        out = await work
+        same(asked(), list(wanted))
+        return out
+
+    uploads = seen = 0
+    m = await picture(me("sendPhoto", chat_id=1002, photo=address + "cat.jpg", caption="by link", has_spoiler=True), 1, False, 0)
+    same([await whole(me, m["photo"][-1]["file_id"]) == cat, m["caption"], m["has_media_spoiler"]], [True, "by link", True])
+    has(world.sent[-1][1]["media"], {"_": "inputMediaPhotoExternal", "url": address + "cat.jpg", "spoiler": True})
+    m = await picture(me("editMessageMedia", chat_id=1002, message_id=m["message_id"], media={"type": "photo", "media": address + "dog.jpg"}), 1, False, 0)
+    same(await whole(me, m["photo"][-1]["file_id"]) == dog, True)
+    m = await picture(me("sendMediaGroup", chat_id=1002, media=[{"type": "photo", "media": address + name} for name in ("cat.jpg", "dog.jpg")]), 2, False, 0)
+    same([await whole(me, one["photo"][-1]["file_id"]) for one in m] == [cat, dog], True)
+    for name in ("pics/cat.jpg", "pics/empty"):
+        m = await picture(me("sendPhoto", chat_id=1002, photo=here + name), 1, True, 1)
+        same(await whole(me, m["photo"][-1]["file_id"]) == data, True, "what Telegram cannot fetch is loaded here")
+    m = await picture(me("sendMediaGroup", chat_id=1002, media=[{"type": "photo", "media": one} for one in (address + "cat.jpg", here + "pics/x")]), 2, True, 1)
+    same([await whole(me, one["photo"][-1]["file_id"]) for one in m] == [cat, data], True)
+    answer = await picture(me("sendPhoto", False, chat_id=1002, photo=here + "none"), 1, False, 1)
+    has(answer, {"ok": False, "description": "Bad Request: failed to get HTTP URL content (404 Not Found)"})
+    world.refuse["messages.sendMedia"] = [400, "CHAT_SEND_PHOTOS_FORBIDDEN", 1]
+    has(await picture(me("sendPhoto", False, chat_id=1002, photo=address + "cat.jpg"), 0, False, 0), {"ok": False})
+    await picture(me("sendDocument", chat_id=1002, document=here + "doc"), 0, True, 1)
+    for site in (plain, secure, near):
+        await site.stop()
     return world, program
 
 
@@ -2534,7 +2646,7 @@ async def editing():
     await me.refused("editMessageText", 400, "Bad Request: message can't be edited", chat_id=TEAM, message_id=1, text="x")
     await me.refused("editMessageText", 400, "Bad Request: message identifier is not specified", chat_id=TEAM, text="x")
     await me.refused("editMessageText", 400, "Bad Request: message text is empty", chat_id=TEAM, message_id=number)
-    await me.refused("editMessageText", 400, "Bad Request: inline messages belong to bots", inline_message_id="abc", text="x")
+    await me.refused("editMessageText", 400, "Bad Request: inline messages belong to bots.", inline_message_id="abc", text="x")
     m = await me("editMessageText", chat_id=TEAM, message_id=number, text="see http://a.b/c.", link_preview_options={"prefer_large_media": True, "show_above_text": True})
     has(m, {"text": "see http://a.b/c.", "link_preview_options": {"url": "http://a.b/c", "prefer_large_media": True, "show_above_text": True}})
     private = await me("sendMessage", chat_id=1002, text="hi ben")
@@ -2596,7 +2708,7 @@ async def editing():
     world.refuse["channels.deleteMessages"] = [403, "MESSAGE_DELETE_FORBIDDEN", 1]
     await me.refused("deleteMessage", 400, "Bad Request: message can't be deleted", chat_id=TEAM, message_id=1)
     has(await me("deleteMessages", False, chat_id=TEAM, message_ids=list(range(1, 102))), {"error_code": 400})
-    has(await me("editMessageReplyMarkup", False, chat_id=TEAM, message_id=1), {"error_code": 400, "description": "Bad Request: only bots can use this method, not user accounts"})
+    has(await me("editMessageReplyMarkup", False, chat_id=TEAM, message_id=1), {"error_code": 400, "description": "Bad Request: only bots can use this method, not user accounts."})
     has(await me("noSuchMethod", False), {"error_code": 404})
     await asyncio.sleep(0.5)
     same(await me("getUpdates", timeout=0), [], "own changes are not reported")
@@ -2673,7 +2785,7 @@ async def other_messages():
     voted = await me("votePoll", chat_id=TEAM, message_id=m["message_id"], option_ids=[1])
     has(voted, {"id": poll["id"], "total_voter_count": 1, "chosen_option_ids": [1]})
     same([o["voter_count"] for o in voted["options"]], [0, 1, 0])
-    has(await me("votePoll", False, chat_id=TEAM, message_id=m["message_id"], option_ids=[7]), {"error_code": 400, "description": "Bad Request: the poll has no option 7"})
+    has(await me("votePoll", False, chat_id=TEAM, message_id=m["message_id"], option_ids=[7]), {"error_code": 400, "description": "Bad Request: the poll has no option 7."})
     has(await me("stopPoll", chat_id=TEAM, message_id=m["message_id"]), {"id": poll["id"], "is_closed": True, "total_voter_count": 1})
     await me.refused("stopPoll", 400, "Bad Request: poll has already been closed", chat_id=TEAM, message_id=m["message_id"])
     m = await me("sendPoll", chat_id=1002, question="2+2", options='["3", "4"]', type="quiz", correct_option_id=1, explanation="_math_", explanation_parse_mode="MarkdownV2")
@@ -2880,7 +2992,7 @@ async def invites_and_topics():
     has(await me("revokeChatInviteLink", chat_id=TEAM, invite_link=made["invite_link"]), {"is_revoked": True})
     has(await me("getChatInviteLinks", chat_id=TEAM), {"total_count": 1})
     has(await me("getChatInviteLinks", chat_id=TEAM, revoked=True), {"total_count": 1})
-    await me.refused("revokeChatInviteLink", 400, "Bad Request: the invite link is wrong or has expired", chat_id=TEAM, invite_link="https://t.me/+nope")
+    await me.refused("revokeChatInviteLink", 400, "Bad Request: the invite link is wrong or has expired.", chat_id=TEAM, invite_link="https://t.me/+nope")
     ask = await me("createChatInviteLink", chat_id=TEAM, creates_join_request=True)
     world.people[1002].rooms.clear()
     him = await program.login(world.people[1002])
@@ -2898,7 +3010,7 @@ async def invites_and_topics():
     world.people[1002].rooms.clear()
     has(await him("joinChat", chat_id="@team_room"), {"status": "joined", "chat": {"id": TEAM}})
     has(await him("joinChat", chat_id="@team_room"), {"status": "joined"})
-    await him.refused("joinChat", 400, "Bad Request: the invite link is wrong or has expired", invite_link=made["invite_link"])
+    await him.refused("joinChat", 400, "Bad Request: the invite link is wrong or has expired.", invite_link=made["invite_link"])
     await him("getUpdates", timeout=0)
     world.post(room, cleo, "welcome")
     has((await him.updates(1))[0]["message"], {"text": "welcome", "chat": {"id": TEAM}})
@@ -2997,7 +3109,7 @@ async def own_account():
     same(await me("setMyName", name="Solo"), True)
     same(await me("getMyName"), {"name": "Solo K"})
     for method in ("verifyUser", "sendMessageDraft", "sendWidget", "setGameScore"):
-        await me.refused(method, 400, "Bad Request: only bots can use this method, not user accounts")
+        await me.refused(method, 400, "Bad Request: only bots can use this method, not user accounts.")
     same(await me("setMyUsername", username="@annika_k"), True)
     same(await me("setMyUsername", username="annika_k"), True, "the same again")
     has(await me("getMe"), {"username": "annika_k"})
@@ -3254,12 +3366,12 @@ async def terminal():
     await login.answer("the token of a bot: ", "123")
     assert "the phone number is wrong" in await login.answer("the token of a bot: ", "+1 555 000 1001")
     await login.answer("sent another way): ", "99999")
-    assert "the code is wrong" in await login.answer("(sent by app, empty to have it sent another way): ", "")
+    assert "the code is wrong." in await login.answer("(sent by app, empty to have it sent another way): ", "")
     await login.answer("(sent by sms, empty to have it sent another way): ", "54321")
     await login.answer("Password: ", "wrong")
     shown = await login.answer("Password: ", "päss 1 ")
-    assert "the password is wrong" in shown and "wrong\n" not in shown.replace("the password is wrong\n", ""), shown
-    assert "päss" not in await login.until("Logged in: Anna (1001)\n")
+    assert "the password is wrong." in shown and "wrong.\n" not in shown.replace("the password is wrong.\n", ""), shown
+    assert "päss" not in await login.until("Logged in: Anna (1001).\n")
     same(await login.end(), 0)
     same(os.stat(folder + "/home/.env").st_mode & 0o777, 0o600)
     call = lambda *command, **more: one_call(folder, *command, **more)
@@ -3274,15 +3386,15 @@ async def terminal():
     has((await call("sendDocument", "chat_id=me", "document=file:a list.txt"))[1], {"document": {"file_name": "a list.txt", "file_size": 8}})
     has((await call("raw/users.getUsers", 'id=["me"]'))[1][0], {"_": "user", "id": 1001})
     same(await call("sendMessage", "chat_id=me"), (1, None, "Bad Request: message text is empty"))
-    same(await call("sendMessage", "me"), (1, None, "me is not a parameter, write name=value"))
-    same(await call("sendMessage", "{"), (1, None, "the parameters must be a JSON object"))
+    same(await call("sendMessage", "me"), (1, None, "me is not a parameter. Write name=value."))
+    same(await call("sendMessage", "{"), (1, None, "The parameters must be a JSON object."))
     login = Terminal("login", "home", folder=folder)
     await login.answer("the token of a bot: ", "7001:wrong_wrong_wrong_wrong_wrong_wrong")
     shown = await login.answer("the token of a bot: ", bot.token)
     assert "token" in shown, shown
-    await login.until("Logged in: Robot (7001)\n")
+    await login.until("Logged in: Robot (7001).\n")
     same(await login.end(), 0)
-    same((await call("getMe"))[2], "Bad Request: account not specified, several are logged in")
+    same((await call("getMe"))[2], "Bad Request: account not specified; several are logged in.")
     has((await call("getMe", account=7001))[1], {"id": 7001, "is_bot": True})
     shared = subprocess.Popen([os.path.join(HERE, "userbot_api"), "share", "home"], cwd=folder, env={**os.environ, "TRUST_KEY": telegram.TRUST})
     try:
@@ -3294,7 +3406,7 @@ async def terminal():
         has((await call("sendDocument", "chat_id=me", "document=file:a list.txt", account=1001))[1], {"document": {"file_name": "a list.txt"}})
         login = Terminal("login", "home", folder=folder)
         await login.answer("the token of a bot: ", bot.token)
-        await login.until("Logged in: Robot (7001)\n")
+        await login.until("Logged in: Robot (7001).\n")
         same(await login.end(), 0)
     finally:
         shared.terminate()
@@ -3564,7 +3676,7 @@ async def public_mode():
     await program.start()
     about = {"phone_number": "+" + a.phone}
     for key in ({}, {"key": "wrong"}, {"key": ""}):
-        has(await program.ask("/login", False, data={**about, **key}), {"error_code": 403, "description": "Forbidden: logins on this server need the right key"})
+        has(await program.ask("/login", False, data={**about, **key}), {"error_code": 403, "description": "Forbidden: logins on this server need the right key."})
     same(world.calls["auth.sendCode"], 0, "codes sent")
 
     async def enter(person, good=True):
@@ -3575,7 +3687,7 @@ async def public_mode():
     has((await me("getLimits"))["limits"], {"max_updates": 10000, "messages_per_minute": 60, "max_upload_mb": 50, "requests_per_second": 30})
     await me("sendMessage", chat_id="@ben_b", text="start")
 
-    has(await me("sendDocument", False, chat_id=1002, document="file:///etc/hostname"), {"error_code": 400, "description": "Bad Request: files of this server cannot be used, upload the file instead"})
+    has(await me("sendDocument", False, chat_id=1002, document="file:///etc/hostname"), {"error_code": 400, "description": "Bad Request: files of this server cannot be used; upload the file instead."})
     has(await me("sendMediaGroup", False, chat_id=1002, media=[{"type": "document", "media": "FILE:///etc/hostname"}] * 2), {"error_code": 400})
     reached = []
 
@@ -3613,11 +3725,11 @@ async def public_mode():
     long = await program.http.post(API + "/login", data={"phone_number": "1" * 70000})
     same(long.status_code, 413, "a big body without a login")
     await program.change(**settings, MAX_ACCOUNTS=1)
-    has(await enter(b, False), {"error_code": 403, "description": "Forbidden: this server is full"})
+    has(await enter(b, False), {"error_code": 403, "description": "Forbidden: this server is full."})
     same((world.calls["auth.logOut"], sorted(n for n in os.listdir(program.folder + "/accounts") if n.endswith(".db"))), (1, ["1001.db"]), "a refused login leaves nothing")
     same((await enter(a)).token, me.token, "known accounts may log in again")
     await program.change(**settings, NEW_ACCOUNTS="no")
-    has(await enter(b, False), {"error_code": 403, "description": "Forbidden: this server takes no new accounts"})
+    has(await enter(b, False), {"error_code": 403, "description": "Forbidden: this server takes no new accounts."})
     await program.change(**settings, LOGINS_PER_HOUR=2)
     answers = [await program.ask("/login", False, data={"phone_number": "+" + c.phone, "key": "open-sesame"}) for _ in range(3)]
     same([a["ok"] for a in answers], [True, True, False])
@@ -3677,7 +3789,7 @@ async def admin():
     waiting = asyncio.create_task(me("getUpdates", False, offset=me.offset, timeout=20))
     await asyncio.sleep(0.3)
     await boss("blockAccount", user_id=1001)
-    refusal = {"error_code": 403, "description": "Forbidden: this account was blocked by the administrator of this server"}
+    refusal = {"error_code": 403, "description": "Forbidden: this account was blocked by the administrator of this server."}
     has(await asyncio.wait_for(waiting, 2), refusal)
     has(await me("sendMessage", False, chat_id=1002, text="x"), refusal)
     has(await him("getMe"), {"id": 1002})
@@ -3717,7 +3829,7 @@ async def log_files():
         found = size()
         same(len(found), wanted, f"logs with LOG_BACKUPS={kept}: {found}")
         assert max(found.values()) <= 1 << 20, found
-    numbers = [int(l.split("line ")[1]) for n in ("userbot_api.log.2", "userbot_api.log.1", "userbot_api.log") for l in open(f"{folder}/{n}") if "line " in l]
+    numbers = [int(l.split("line ")[1].rstrip(".\n")) for n in ("userbot_api.log.2", "userbot_api.log.1", "userbot_api.log") for l in open(f"{folder}/{n}") if "line " in l]
     same(numbers, list(range(numbers[0], 25000)), "no line is lost")
     screen = lambda: open(program.folder + "/console.txt").read()
     await program.change(LOG_SCREEN="no")
@@ -3725,12 +3837,12 @@ async def log_files():
     await asyncio.sleep(2.5)
     await me("setWebhook", url="http://127.0.0.1:1/x")
     await asyncio.sleep(0.3)
-    same(("the updates now go to a webhook" in program.log(), screen().count("changed settings are")), (False, 0), "only errors, not on the screen")
+    same(("The updates now go to a webhook" in program.log(), screen().count("changed settings are")), (False, 0), "only errors, not on the screen")
     program.write(LOG_LEVEL="notice")
     await asyncio.sleep(2.5)
     await me("deleteWebhook")
     await asyncio.sleep(0.3)
-    assert "the webhook was removed" in program.log() and "the webhook was removed" in screen()
+    assert "The webhook was removed" in program.log() and "The webhook was removed" in screen()
     return world, program
 
 
@@ -3767,45 +3879,45 @@ async def whole_log():
     await asyncio.sleep(3.5)
     await world.start()
     for _ in range(200):
-        if "connected to Telegram again after" in program.log():
+        if "Connected to Telegram again after" in program.log():
             break
         await asyncio.sleep(0.05)
     await me("sendMessage", chat_id=1002, text=said[0])
     await asyncio.sleep(1.5)
     missing, log, near = [], program.log(), r"127\.0\.0\.1"
     for wanted in (
-        r"INFO : Userbot API \S+ starts on linux with process id \d+, settings: ADMIN_KEY, API_HASH, API_ID=12345, CONNECTIONS=2, LOG_LEVEL=debug, PORT=8090\n",
-        r"INFO : \[Login \w{4}\] begins with a phone number, api_id 12345, way to Telegram: direct\n",
-        r"INFO : \[Login \w{4}\] a new login key was made with data center 2 over IPv4 in \d+ ms\n",
-        r"INFO : \[Login \w{4}\] connection 1 to \S+ \(data center 2\) over IPv4 is up after \d+ ms, answers take \d+ ms\n",
-        r'INFO : \[Login \w{4}\] waits for the code, sent by "app"\n',
-        r"DEBUG : \[Login \w{4}\] Telegram answered auth.signIn in \d+ ms\n",
-        r"NOTICE : \[1001\] logged in as a user account in data center 2\n",
-        r"INFO : \[1001\] connection 2 to \S+ \(data center 2\) over IPv4 is up after \d+ ms, answers take \d+ ms\n",
-        r"INFO : \[1001\] connected to Telegram after \d+\.\d s\n",
-        r"DEBUG : \[1001\] Telegram answered messages.sendMessage in \d+ ms\n",
-        r"DEBUG : \[1001\] sendMessage\(chat_id=1002, text, parse_mode\) took \d+ ms, \d+ bytes\n",
-        rf"DEBUG : \[HTTP\] {near} POST 1001/sendMessage: 200 in \d+ ms\n",
-        r"INFO : \[1001\] sendMessage\(chat_id=@nobody_here, text\) failed after \d+ ms: 400 Bad Request: chat not found",
+        r"INFO : Userbot API \S+ starts on linux with process id \d+\. Settings: ADMIN_KEY, API_HASH, API_ID=12345, CONNECTIONS=2, LOG_LEVEL=debug, PORT=8090\.\n",
+        r"INFO : \[Login \w{4}\] Begins with a phone number, api_id 12345\. Way to Telegram: direct\.\n",
+        r"INFO : \[Login \w{4}\] A new login key was made with data center 2 over IPv4 in \d+ ms\.\n",
+        r"INFO : \[Login \w{4}\] Connection 1 to \S+ \(data center 2\) over IPv4 is up after \d+ ms; answers take \d+ ms\.\n",
+        r'INFO : \[Login \w{4}\] Waits for the code, sent by "app"\.\n',
+        r"DEBUG : \[Login \w{4}\] Telegram answered auth.signIn in \d+ ms\.\n",
+        r"NOTICE : \[1001\] Logged in as a user account in data center 2\.\n",
+        r"INFO : \[1001\] Connection 2 to \S+ \(data center 2\) over IPv4 is up after \d+ ms; answers take \d+ ms\.\n",
+        r"INFO : \[1001\] Connected to Telegram after \d+\.\d s\.\n",
+        r"DEBUG : \[1001\] Telegram answered messages.sendMessage in \d+ ms\.\n",
+        r"DEBUG : \[1001\] sendMessage\(chat_id=1002, text, parse_mode\) took \d+ ms and gave \d+ bytes\.\n",
+        rf"DEBUG : \[HTTP\] {near} POST 1001/sendMessage: 200 in \d+ ms\.\n",
+        r"INFO : \[1001\] sendMessage\(chat_id=@nobody_here, text\) failed after \d+ ms: 400 Bad Request: chat not found \(Telegram said 400 \w+\)\.\n",
         r"INFO : \[1001\] sendMessage\(chat_id=1002\) failed after \d+ ms: 400 Bad Request: ",
-        r"INFO : \[1001\] Telegram wants a pause of 7 s after messages.sendMessage \(420 FLOOD_WAIT_7\)\n",
-        rf"INFO : \[HTTP\] {near} POST 1/getMe: 401 Unauthorized in \d+ ms\n",
-        rf"INFO : \[HTTP\] {near} POST admin/getStats: 401 Unauthorized in \d+ ms\n",
+        r"INFO : \[1001\] Telegram wants a pause of 7 s after messages.sendMessage \(420 FLOOD_WAIT_7\)\.\n",
+        rf"INFO : \[HTTP\] {near} POST 1/getMe: 401 Unauthorized in \d+ ms\.\n",
+        rf"INFO : \[HTTP\] {near} POST admin/getStats: 401 Unauthorized in \d+ ms\.\n",
         rf"INFO : \[HTTP\] {near} POST 1001/getMe: 400 Bad Request: can't parse the JSON body",
-        r"DEBUG : \[1001\] Telegram sent updateNewMessage \d+ of all chats\n",
-        r"DEBUG : \[1001\] message is update \d+, \d+ bytes, 1 are waiting\n",
-        r"DEBUG : \[1001\] uploaded 3145728 bytes in \d+\.\d+ s \(\d+\.\d MB/s\)\n",
-        r"DEBUG : \[1001\] downloaded file \d+: 3145728 bytes in \d+\.\d+ s \(\d+\.\d MB/s\)\n",
-        r"INFO : \[1001\] the webhook on 127.0.0.1:8081 gets the updates, \d+ are waiting\n",
-        r"INFO : \[1001\] the webhook did not take an update, try 1: ",
-        r"DEBUG : \[1001\] the webhook took update \d+ in \d+ ms\n",
-        r"INFO : \[1001\] connection 1 to \S+ \(data center 2\) over IPv4 ended after .+: .+, \d+ requests are waiting\n",
-        r"INFO : \[1001\] connection 1 to data center 2 over IPv4 failed after ",
-        r"INFO : \[1001\] no connection to Telegram at the moment\n",
-        r"WARNING : \[1001\] no connection to Telegram for \d+ s, it is tried until it works\n",
-        r"NOTICE : \[1001\] connected to Telegram again after \d+ s\n",
-        r"INFO : \[1001\] \d+ missed updates of all chats came in \d+ ms\n|DEBUG : \[1001\] 0 missed updates of all chats came in \d+ ms\n",
-        r"INFO : \[Program\] running for \d+ s, 1 accounts \(0 refused, 0 blocked\), \d+ requests, 0 waiting updates, \d+ MB of memory",
+        r"DEBUG : \[1001\] Telegram sent updateNewMessage \d+ of all chats\.\n",
+        r"DEBUG : \[1001\] message is update \d+ with \d+ bytes; 1 are waiting\.\n",
+        r"DEBUG : \[1001\] Uploaded 3145728 bytes in \d+\.\d+ s \(\d+\.\d MB/s\)\.\n",
+        r"DEBUG : \[1001\] Downloaded file \d+: 3145728 bytes in \d+\.\d+ s \(\d+\.\d MB/s\)\.\n",
+        r"INFO : \[1001\] The webhook on 127.0.0.1:8081 gets the updates; \d+ are waiting\.\n",
+        r"INFO : \[1001\] The webhook did not take an update \(try 1\): ",
+        r"DEBUG : \[1001\] The webhook took update \d+ in \d+ ms\.\n",
+        r"INFO : \[1001\] Connection 1 to \S+ \(data center 2\) over IPv4 ended after .+: .+\. \d+ requests are waiting\.\n",
+        r"INFO : \[1001\] Connection 1 to data center 2 over IPv4 failed after ",
+        r"INFO : \[1001\] There is no connection to Telegram at the moment\.\n",
+        r"WARNING : \[1001\] There has been no connection to Telegram for \d+ s\. It is tried until it works\.\n",
+        r"NOTICE : \[1001\] Connected to Telegram again after \d+ s\.\n",
+        r"INFO : \[1001\] \d+ missed updates of all chats came in \d+ ms\.\n|DEBUG : \[1001\] 0 missed updates of all chats came in \d+ ms\.\n",
+        r"INFO : \[Program\] Running for \d+ s: 1 accounts \(0 refused, 0 blocked\), \d+ requests, 0 waiting updates, \d+ MB of memory",
     ):
         if not re.search(wanted, log):
             missing.append(wanted)
@@ -3819,10 +3931,10 @@ async def whole_log():
     new = program.log()[before:]
     same(("DEBUG" in new, "failed after" in new, "LOG_LEVEL=info" in program.log()), (False, True, True))
     await program.stop()
-    assert re.search(r"INFO : \[Program\] stopping because of the signal SIGTERM, 0 requests are still running\n.*NOTICE : Userbot API stopped after \d+ s\n", program.log(), re.S), program.log()[-600:]
+    assert re.search(r"INFO : \[Program\] Stopping because of the signal SIGTERM\. 0 requests are still running\.\n.*NOTICE : Userbot API stopped after \d+ s\.\n", program.log(), re.S), program.log()[-600:]
     text = subprocess.run([os.path.join(HERE, "userbot_api"), "panic"], cwd=program.folder, input=json.dumps("7001:" + "A" * 35), capture_output=True, text=True, check=True).stdout
-    same([line.split(" : ")[1] for line in text.splitlines()][0], "one two 7001:... three")
-    assert re.search(r"ERROR : \[Program\] an error inside the program, please report it: .*something is broken\n", text), text
+    same([line.split(" : ")[1] for line in text.splitlines()][0], "one two 7001:... three.")
+    assert re.search(r"ERROR : \[Program\] There was an error inside the program\. Please report it: .*something is broken\.\n", text), text
     same("too low" in text, False)
     await site.stop()
     return world, None
@@ -3929,7 +4041,7 @@ async def resolving():
     same(await me("resolvePeer", chat_id=TRIO), {"chat": {"id": TRIO, "title": "Trio", "type": "group"}, "input_peer": {"_": "inputPeerChat", "chat_id": 301}})
     has(await me("resolvePeer", chat_id="me"), {"chat": {"id": 1001}, "input_peer": {"_": "inputPeerSelf"}})
     has(await me("resolvePeer", phone_number="+1 (555) 000-1003"), {"chat": {"id": 1003, "first_name": "Cleo"}, "access_hash": str(1003 * 7 + 1001)})
-    await me.refused("resolvePeer", 400, "Bad Request: this phone number has no Telegram account, or it cannot be found by number", phone_number="+99")
+    await me.refused("resolvePeer", 400, "Bad Request: this phone number has no Telegram account, or it cannot be found by number.", phone_number="+99")
     for unknown in (77777, -4242, -BASE - 4242):
         await me.refused("resolvePeer", 400, "Bad Request: chat not found", chat_id=unknown)
     await me.refused("resolvePeer", 400, "Bad Request: chat_id is empty")
@@ -3944,18 +4056,18 @@ async def resolving():
     has(all[2], {"status": "long_ago"})
     same([u["id"] for u in await me("getUsers", user_id="@ben_b")], [1002])
     same(await me("getUsers", user_ids=[55555]), [])
-    await me.refused("getUsers", 400, "Bad Request: 1 to 200 users are needed", user_ids=list(range(1, 202)))
+    await me.refused("getUsers", 400, "Bad Request: 1 to 200 users are needed.", user_ids=list(range(1, 202)))
     room, news = world.rooms[501], world.rooms[502]
     m = await me("sendMessage", chat_id=TEAM, text="find me")
     same(await me("getMessageLink", chat_id=TEAM, message_id=m["message_id"]), f"https://t.me/team_room/{m['message_id']}")
     same(await me("getMessageLink", chat_id=NEWS, message_id=1, in_thread=True), "https://t.me/c/502/1?thread=1")
-    await me.refused("getMessageLink", 400, "Bad Request: only messages in channels and supergroups have a link", chat_id=1002, message_id=1)
+    await me.refused("getMessageLink", 400, "Bad Request: only messages in channels and supergroups have a link.", chat_id=1002, message_id=1)
     n = m["message_id"]
     for link in (f"https://t.me/team_room/{n}", f"t.me/c/501/{n}", f"http://telegram.me/team_room/7/{n}?single", f"tg://resolve?domain=team_room&post={n}", f"tg://privatepost?channel=501&post={n}&single", f"https://t.me/s/team_room/{n}"):
         has(await me("getMessageByLink", link=link), {"text": "find me", "message_id": n, "chat": {"id": TEAM}})
     await me.refused("getMessageByLink", 400, "Bad Request: message not found", link="https://t.me/team_room/999")
     for link in ("https://t.me/team_room", "https://example.com/team_room/1", "hello", "https://t.me/c/x/1", "https://t.me/team_room/-4", "tg://join?invite=1"):
-        await me.refused("getMessageByLink", 400, "Bad Request: this is not a link to a message", link=link)
+        await me.refused("getMessageByLink", 400, "Bad Request: this is not a link to a message.", link=link)
     world.discussed = {502: (room, n)}
     has(await me("getDiscussionMessage", chat_id=NEWS, message_id=1), {"message_id": n, "chat": {"id": TEAM}})
     has(await me("getMessageByLink", link=f"https://t.me/c/502/1?comment={n}"), {"text": "find me", "chat": {"id": TEAM}})
@@ -3974,7 +4086,7 @@ async def resolving():
     same(await me("checkUsername", chat_id=TEAM, username="free_name"), True)
     for name in ("abc", "1abcde", "abcde_", "ab__cde", "a" * 33, "abc-de"):
         has(await me("checkUsername", False, username=name), {"error_code": 400})
-    await me.refused("getSendAsChats", 400, "Bad Request: there is no choice of senders in this chat", chat_id=NEWS)
+    await me.refused("getSendAsChats", 400, "Bad Request: there is no choice of senders in this chat.", chat_id=NEWS)
     return world, program
 
 
@@ -4021,8 +4133,8 @@ async def chat_list():
     same(await me("setSlowMode", chat_id=TEAM, slow_mode_delay=30), True)
     same(await me("setSlowMode", chat_id=TEAM, slow_mode_delay=30), True, "the same again")
     has(await me("getChat", chat_id=TEAM), {"slow_mode_delay": 30})
-    await me.refused("setSlowMode", 400, "Bad Request: slow_mode_delay must be 0, 5, 10, 30, 60, 300, 900 or 3600", chat_id=TEAM, slow_mode_delay=7)
-    await me.refused("setSlowMode", 400, "Bad Request: a channel or supergroup is needed here", chat_id=1002, slow_mode_delay=10)
+    await me.refused("setSlowMode", 400, "Bad Request: slow_mode_delay must be 0, 5, 10, 30, 60, 300, 900 or 3600.", chat_id=TEAM, slow_mode_delay=7)
+    await me.refused("setSlowMode", 400, "Bad Request: a channel or supergroup is needed here.", chat_id=1002, slow_mode_delay=10)
     same(await me("setChatUsername", chat_id=TEAM, username="@crew_room"), True)
     same(await me("setChatUsername", chat_id=TEAM, username="crew_room"), True, "the same again")
     same(world.rooms[501].username, "crew_room")
@@ -4037,7 +4149,7 @@ async def chat_list():
     same([p["needs_premium"] for p in as_], [False, True])
     same(await me("setSendAsChat", chat_id=TEAM, sender_chat_id=NEWS), True)
     same(office.desk.sender, {501: 502})
-    await me.refused("deleteChat", 400, "Bad Request: a private chat is deleted with deleteChatHistory", chat_id=1002)
+    await me.refused("deleteChat", 400, "Bad Request: a private chat is deleted with deleteChatHistory.", chat_id=1002)
     same(await me("deleteChat", chat_id=TRIO), True)
     same(world.groups, {})
     same(await me("deleteChat", chat_id=TEAM), True)
@@ -4081,7 +4193,7 @@ async def stories():
     found = await tried(world, me, "getChatStories", {"chat_id": NEWS, "filter": "pinned", "offset_id": 4, "limit": 1}, {"stories.getPinnedStories": some}, {"offset_id": 4, "limit": 1}, {"total_count": 9})
     has(found["stories"][0], {"is_pinned": True, "views": 8, "forwards": 1, "reaction_count": 2, "my_reaction": {"type": "emoji", "emoji": "\U0001f525"}})
     await tried(world, me, "getChatStories", {"filter": "archived"}, {"stories.getStoriesArchive": some}, {"offset_id": 0, "limit": 100}, {"total_count": 9, "chat": {"id": 1001}})
-    await me.refused("getChatStories", 400, "Bad Request: filter must be active, pinned or archived", filter="x")
+    await me.refused("getChatStories", 400, "Bad Request: filter must be active, pinned or archived.", filter="x")
     same([s["story_id"] for s in await tried(world, me, "getStories", {"chat_id": 1002, "story_ids": 3}, {"stories.getStoriesByID": some}, {"id": [3]}, None)], [3])
     every = there("stories.allStories", count=2, state="abc", has_more=True, peer_stories=[of_ben, {"_": "peerStories", "peer": news, "stories": [one_story(1)]}], stealth_mode={"_": "storiesStealthMode"})
     found = await tried(world, me, "getActiveStories", {}, {"stories.getAllStories": every}, {"next": None, "hidden": None}, {"total_count": 2, "next_offset": "abc"})
@@ -4096,11 +4208,11 @@ async def stories():
     has(asked, {"caption": "Hi Ben", "period": 3600, "peer": {"_": "inputPeerSelf"}, "media": {"_": "inputMediaUploadedPhoto"}, "pinned": None})
     same([(rule["_"], len(rule.get("users", rule.get("chats", [])))) for rule in asked["privacy_rules"]], [("inputPrivacyValueAllowUsers", 1), ("inputPrivacyValueDisallowUsers", 1), ("inputPrivacyValueDisallowChatParticipants", 2), ("inputPrivacyValueAllowBots", 0), ("inputPrivacyValueAllowContacts", 0)])
     same(asked["privacy_rules"][2]["chats"], [501, 301])
-    await me.refused("sendStory", 400, "Bad Request: photo or video is needed")
-    await me.refused("sendStory", 400, "Bad Request: privacy must be one of: everybody, contacts, close_friends, nobody", photo="https://x.example/a.jpg", privacy="x")
+    await me.refused("sendStory", 400, "Bad Request: photo or video is needed.")
+    await me.refused("sendStory", 400, "Bad Request: privacy must be one of: everybody, contacts, close_friends, nobody.", photo="https://x.example/a.jpg", privacy="x")
     await tried(world, me, "editStory", {"story_id": 8, "caption": "new", "privacy": "nobody"}, {"stories.editStory": sent(8, edited=True)}, {"id": 8, "caption": "new", "media": None, "privacy_rules": [{"_": "inputPrivacyValueDisallowAll"}]}, {"story_id": 8, "is_edited": True})
     world.refuse["stories.editStory"] = [400, "STORY_NOT_MODIFIED", 1]
-    await me.refused("editStory", 400, "Bad Request: the story is not changed", story_id=8, caption="new")
+    await me.refused("editStory", 400, "Bad Request: the story is not changed.", story_id=8, caption="new")
     for method, params, name, answer, asked in [
         ("deleteStories", {"story_ids": [8]}, "stories.deleteStories", [8], {"id": [8]}),
         ("deleteStory", {"story_id": 8}, "stories.deleteStories", [8], {"id": [8]}),
@@ -4140,7 +4252,7 @@ async def own_settings():
     same([(s["session_id"], s["is_current"], s["is_official_app"], s["is_unconfirmed"]) for s in found], [("0", True, True, False), (str(2 ** 62), False, False, True)])
     has(found[1], {"device": "Phone", "ip": "1.2.3.4", "last_active_date": 20})
     ok = lambda *_: True
-    await me.refused("terminateSession", 400, "Bad Request: session_id must be one of getMySessions, but not the current session", session_id="0")
+    await me.refused("terminateSession", 400, "Bad Request: session_id must be one of getMySessions, but not the current session.", session_id="0")
     for method, params, name, asked in [
         ("terminateSession", {"session_id": str(2 ** 62)}, "account.resetAuthorization", {"hash": 2 ** 62}),
         ("terminateOtherSessions", {}, "auth.resetAuthorizations", {}),
@@ -4155,7 +4267,7 @@ async def own_settings():
     ]:
         await tried(world, me, method, params, {name: ok}, asked, True)
     await tried(world, me, "addStickerSet", {"name": "cats"}, {"messages.installStickerSet": {"_": "messages.stickerSetInstallResultSuccess"}}, {"stickerset": {"short_name": "cats"}}, True)
-    await me.refused("setMyBirthday", 400, "Bad Request: day and month are both needed", day=3)
+    await me.refused("setMyBirthday", 400, "Bad Request: day and month are both needed.", day=3)
     blocked = there("contacts.blockedSlice", count=7, blocked=[{"_": "peerBlocked", "peer_id": BEN_HERE, "date": 5}, {"_": "peerBlocked", "peer_id": {"_": "peerChannel", "channel_id": 502}, "date": 6}])
     found = await tried(world, me, "getBlockedUsers", {"offset": 2, "limit": 2}, {"contacts.getBlocked": blocked}, {"offset": 2, "limit": 2}, {"total_count": 7})
     same([(b["date"], b.get("user", b.get("chat"))["id"]) for b in found["blocked"]], [(5, 1002), (6, NEWS)])
@@ -4163,7 +4275,7 @@ async def own_settings():
     contacts = [{"phone_number": "+1555", "first_name": "Ben"}, {"phone_number": 1666, "first_name": "No"}, {"phone_number": "1777", "first_name": "Later", "last_name": "L"}]
     found = await tried(world, me, "importContacts", {"contacts": contacts}, {"contacts.importContacts": imported}, None, {"not_found": ["1666"], "try_later": ["1777"]})
     same(([u["id"] for u in found["users"]], [(c["client_id"], c["phone"], c["last_name"]) for c in world.heard[-1]["contacts"]]), ([1002], [(0, "+1555", ""), (1, "1666", ""), (2, "1777", "L")]))
-    await me.refused("importContacts", 400, "Bad Request: every contact needs phone_number and first_name", contacts=[{"first_name": "x"}])
+    await me.refused("importContacts", 400, "Bad Request: every contact needs phone_number and first_name.", contacts=[{"first_name": "x"}])
     top = there("contacts.topPeers", categories=[{"_": "topPeerCategoryPeers", "category": {"_": "topPeerCategoryGroups"}, "count": 1, "peers": [{"_": "topPeer", "peer": {"_": "peerChannel", "channel_id": 501}, "rating": 1.5}]}])
     same([c["id"] for c in await tried(world, me, "getTopChats", {"filter": "groups", "limit": 5}, {"contacts.getTopPeers": top}, {"groups": True, "correspondents": None, "limit": 5}, None)], [TEAM])
     stars = there("payments.starsStatus", balance={"_": "starsAmount", "amount": 50, "nanos": 7})
@@ -4191,7 +4303,7 @@ async def own_settings():
     world.ready = ready
     await me.refused("editChatFolder", 400, "Bad Request: folder not found", folder_id=9, name="x")
     world.refuse["messages.updateDialogFilter"] = [400, "FILTER_INCLUDE_EMPTY", 1]
-    await me.refused("createChatFolder", 400, "Bad Request: a folder needs at least one chat or one include_\u2026 option", name="x")
+    await me.refused("createChatFolder", 400, "Bad Request: a folder needs at least one chat or one include_\u2026 option.", name="x")
     return world, program
 
 
@@ -4217,7 +4329,7 @@ async def running_chats():
     await tried(world, me, "setChatOptions", {"chat_id": TEAM, **options}, {f"channels.{name}": nothing for name in names}, None, True)
     same([(q["_"].split(".")[1], q.get("enabled", q.get("signatures_enabled"))) for q in world.heard], [("toggleForum", True), ("toggleJoinRequest", True), ("toggleJoinToSend", False), ("togglePreHistoryHidden", False), ("toggleParticipantsHidden", True), ("toggleAntiSpam", False), ("toggleSignatures", True)])
     same((world.heard[0]["tabs"], world.heard[-1]["profiles_enabled"]), (True, True))
-    await me.refused("setChatOptions", 400, "Bad Request: no option was given", chat_id=TEAM)
+    await me.refused("setChatOptions", 400, "Bad Request: no option was given.", chat_id=TEAM)
     for given, asked in [({"available_reactions": "all", "allow_custom_emoji": True}, {"_": "chatReactionsAll", "allow_custom": True}), ({"available_reactions": []}, {"_": "chatReactionsNone"}), ({"available_reactions": ["\U0001f525", {"type": "custom_emoji", "custom_emoji_id": "7"}]}, {"_": "chatReactionsSome", "reactions": [FIRE, {"_": "reactionCustomEmoji", "document_id": 7}]})]:
         await tried(world, me, "setChatAvailableReactions", {"chat_id": TEAM, "max_reaction_count": 3, **given}, {"messages.setChatAvailableReactions": nothing}, {"available_reactions": asked, "reactions_limit": 3}, True)
     await tried(world, me, "setChatDiscussionGroup", {"chat_id": NEWS, "linked_chat_id": TEAM}, {"channels.setDiscussionGroup": lambda *_: True}, {"broadcast": {"channel_id": 502}, "group": {"channel_id": 501}}, True)
@@ -4240,12 +4352,12 @@ async def running_chats():
     has(found["events"][5], {"old_member": {"status": "member", "user": {"id": 1003}}, "new_member": {"status": "kicked"}})
     has(found["events"][6], {"type": "toggle_invites", "new_value": True})
     has(found["events"][7], {"old_linked_chat_id": None, "new_linked_chat_id": NEWS})
-    assert "event_types must be of: join, " in (await me("getChatEventLog", False, chat_id=TEAM, event_types=["x"]))["description"]
+    assert "every one of event_types must be one of: join, " in (await me("getChatEventLog", False, chat_id=TEAM, event_types=["x"]))["description"]
     rounds = iter([True, False])
     heard = lambda *_: {"_": "messages.transcribedAudio", "transcription_id": 5, "text": "hello", "pending": next(rounds)}
     same(await tried(world, me, "transcribeAudio", {"chat_id": 1002, "message_id": 4}, {"messages.transcribeAudio": heard}, {"msg_id": 4}, None), {"text": "hello", "is_final": True})
     world.refuse["messages.transcribeAudio"] = [400, "PREMIUM_ACCOUNT_REQUIRED", 1]
-    await me.refused("transcribeAudio", 400, "Bad Request: only accounts with Telegram Premium can use this method", chat_id=1002, message_id=4)
+    await me.refused("transcribeAudio", 400, "Bad Request: only accounts with Telegram Premium can use this method.", chat_id=1002, message_id=4)
     await tried(world, me, "addChecklistTasks", {"chat_id": 1002, "message_id": 4, "tasks": ["one", {"id": 7, "text": "<b>two</b>", "parse_mode": "HTML"}]}, {"messages.appendTodoList": nothing}, {"msg_id": 4}, True)
     same([(t["id"], t["title"]["text"], len(t["title"]["entities"])) for t in world.heard[-1]["list"]], [(1, "one", 0), (7, "two", 1)])
     await tried(world, me, "markChecklistTasks", {"chat_id": 1002, "message_id": 4, "done_task_ids": [1], "open_task_ids": 7}, {"messages.toggleTodoCompleted": nothing}, {"completed": [1], "incompleted": [7]}, True)
@@ -4265,11 +4377,11 @@ async def running_chats():
     call = {"_": "inputGroupCall", "id": 2 ** 55, "access_hash": 9}
     going = {"_": "updateGroupCall", "peer": {"_": "peerChannel", "channel_id": 501}, "call": {"_": "groupCall", "id": 2 ** 55, "access_hash": 9, "participants_count": 0, "unmuted_video_limit": 1, "version": 1}}
     same(await tried(world, me, "startVideoChat", {"chat_id": TEAM, "title": "Talk", "schedule_date": 99}, {"phone.createGroupCall": lambda person, q: world.wrap(person, [going])}, {"title": "Talk", "schedule_date": 99}, None), {"video_chat_id": str(2 ** 55)})
-    await me.refused("endVideoChat", 400, "Bad Request: the chat has no video chat", chat_id=TEAM)
+    await me.refused("endVideoChat", 400, "Bad Request: the chat has no video chat.", chat_id=TEAM)
     office.look["full", 501] = {"call": call}
     for method, params, name, asked in [("setVideoChatTitle", {"title": "New"}, "phone.editGroupCallTitle", {"title": "New"}), ("inviteToVideoChat", {"user_ids": ["@ben_b", 1003]}, "phone.inviteToGroupCall", {}), ("endVideoChat", {}, "phone.discardGroupCall", {})]:
         await tried(world, me, method, {"chat_id": TEAM, **params}, {name: nothing}, {"call": call, **asked}, True)
-    await me.refused("declineCall", 400, "Bad Request: call not found, it has ended or updates of the kind call are not requested", call_id="5")
+    await me.refused("declineCall", 400, "Bad Request: call not found; it has ended, or updates of the kind call are not requested.", call_id="5")
     ids = [world.post(world.rooms[501], world.people[1002], f"part {i}", quiet=True, grouped_id=77)[0] for i in range(3)]
     world.post(world.rooms[501], world.people[1002], "other", quiet=True)
     same([m["text"] for m in await me("getMediaGroup", chat_id=TEAM, message_id=ids[1])], ["part 0", "part 1", "part 2"])
@@ -4322,7 +4434,7 @@ async def bot_buttons():
     has(begun, {"text": "/start", "chat": {"id": 1500}, "outgoing": True})
     has(await me("startBot", chat_id="@shop_bot"), {"text": "/start"})
     same(desk.started, ["ref7"])
-    await me.refused("startBot", 400, "Bad Request: this is not a bot", chat_id=1002)
+    await me.refused("startBot", 400, "Bad Request: this is not a bot.", chat_id=1002)
     inline = lambda text, kind, **more: {"_": "keyboardInlineButton", "text": text, "type": {"_": "inlineButtonType" + kind, **more}}
     rows = [[inline("Yes", "Callback", data=telegram.b64(b"yes:1")), inline("Raw", "Callback", data=telegram.b64(b"\xff\x00"))],
             [inline("Site", "Url", url="https://x.example"), inline("Copy", "Copy", copy_text="code"), inline("Find", "SwitchInline", query="cats", same_peer=True)],
@@ -4347,20 +4459,20 @@ async def bot_buttons():
     has(await click(text="Find"), {"type": "switch_inline_query"})
     has(await click(text="Play"), {"type": "callback", "url": "https://game.example"})
     has(await me("clickButton", False, chat_id=1500, message_id=n, text="Slow"), {"error_code": 504})
-    for what, wrong in [(dict(text="Secret"), "this button wants the password of the account, press it in a Telegram app"), (dict(text="No"), "the message has no such button"), (dict(row=9), "the message has no such button"), ({}, "text, callback_data or row and column of the button is needed")]:
+    for what, wrong in [(dict(text="Secret"), "this button wants the password of the account; press it in a Telegram app."), (dict(text="No"), "the message has no such button."), (dict(row=9), "the message has no such button."), ({}, "text, callback_data or row and column of the button is needed.")]:
         await me.refused("clickButton", 400, "Bad Request: " + wrong, chat_id=1500, message_id=n, **what)
     await me.refused("clickButton", 400, "Bad Request: message not found", chat_id=1500, message_id=999, text="Yes")
-    await me.refused("clickButton", 400, "Bad Request: the message has no such button", chat_id=1500, message_id=begun["message_id"], text="Yes")
+    await me.refused("clickButton", 400, "Bad Request: the message has no such button.", chat_id=1500, message_id=begun["message_id"], text="Yes")
     plain = {"_": "replyKeyboardMarkup", "rows": [{"_": "keyboardButtonRow", "buttons": [{"_": "keyboardButton", "text": "Help", "type": {"_": "buttonTypeDefault"}}, {"_": "keyboardButton", "text": "Phone", "type": {"_": "buttonTypeRequestPhone"}}]}]}
     world.say(bot, me.person, "Menu", reply_markup=plain)
     got = (await me.updates(1))[0]["message"]
     same(got["reply_keyboard"], {"keyboard": [[{"text": "Help"}, {"text": "Phone", "request_contact": True}]]})
     has(await me("clickButton", chat_id=1500, message_id=got["message_id"], text="Help"), {"type": "message", "message": {"text": "Help", "chat": {"id": 1500}}, "button": {"text": "Help"}})
-    await me.refused("clickButton", 400, "Bad Request: this button only works in a Telegram app", chat_id=1500, message_id=got["message_id"], text="Phone")
+    await me.refused("clickButton", 400, "Bad Request: this button only works in a Telegram app.", chat_id=1500, message_id=got["message_id"], text="Phone")
     found = await me("getInlineBotResults", bot="@shop_bot", query="cat")
     same(found, {"query_id": str(2 ** 60 + 1), "next_offset": "2", "results": [{"id": f"r{i}", "type": "article", "title": f"cat {i}", "url": "https://x.example", "message_text": f"text {i}"} for i in range(2)]})
     same("next_offset" in await me("getInlineBotResults", bot=1500, query="cat", offset="2", chat_id=TEAM), False)
-    await me.refused("getInlineBotResults", 400, "Bad Request: this bot has no inline mode", bot=1002)
+    await me.refused("getInlineBotResults", 400, "Bad Request: this bot has no inline mode.", bot=1002)
     m = await me("sendInlineBotResult", chat_id=TEAM, query_id=found["query_id"], result_id="r1", disable_notification=True, hide_via_bot=True)
     has(m, {"text": "text of r1", "chat": {"id": TEAM}, "via_bot": {"id": 1500}})
     has(desk.said[-1], {"silent": True, "hide_via": True})
@@ -4795,12 +4907,12 @@ async def rules():
     same(there(), ["part 0", "part 1", "part 2", "part 3"])
 
     for given, what in [
-        ({}, "handlers must be a list"),
-        ([{"kinds": ["message"]}], "a handler needs an id above 0"),
-        ([{"id": 1}], "handler 1 has no kinds of updates"),
-        ([{"id": 1, "kinds": ["message"], "filter": ["nice"]}], "there is no filter nice"),
-        ([{"id": 1, "kinds": ["message"], "filter": "text"}], "a filter must be a list with its name in front"),
-        ([{"id": 1, "kinds": ["message"], "actions": [{"method": "x"}]}], "an action of handler 1 needs method and params"),
+        ({}, "handlers must be a list."),
+        ([{"kinds": ["message"]}], "a handler needs an id above 0."),
+        ([{"id": 1}], "handler 1 has no kinds of updates."),
+        ([{"id": 1, "kinds": ["message"], "filter": ["nice"]}], "there is no filter nice."),
+        ([{"id": 1, "kinds": ["message"], "filter": "text"}], "a filter must be a list with its name in front."),
+        ([{"id": 1, "kinds": ["message"], "actions": [{"method": "x"}]}], "an action of handler 1 needs method and params."),
     ]:
         has(await solo.ask("receiveUpdates", False, handlers=given), {"error_code": 400, "description": "Bad Request: " + what})
     deep = ["mine"]
@@ -4955,7 +5067,7 @@ async def without_server():
     program = Program("without_server", world)
     os.remove(program.folder + "/.env")
     solo = await Piped("without_server").start()
-    has(await solo.ask("getMe", False), {"ok": False, "error_code": 401, "description": "Unauthorized: the account is not logged in, use the method login"})
+    has(await solo.ask("getMe", False), {"ok": False, "error_code": 401, "description": "Unauthorized: the account is not logged in; use the method login."})
     await solo.login(world, a)
     same((await solo.ask("getMe"))["first_name"], "Anna")
     has(await solo.ask("sendMessage", chat_id="@ben_b", text="<b>hi</b>", parse_mode="HTML"), {"text": "hi", "chat": {"id": 1002}})
@@ -4963,12 +5075,12 @@ async def without_server():
     same((await solo.ask("nothing", False))["error_code"], 404)
 
     for text, what in [
-        ("{", "Bad Request: can't parse the JSON of the request: EOF while parsing an object at line 2 column 0"),
-        ("[]", "Bad Request: a request must be a JSON object"),
+        ("{", "Bad Request: can't parse the JSON of the request: EOF while parsing an object at line 2 column 0."),
+        ("[]", "Bad Request: a request must be a JSON object."),
         ("{}", "Bad Request: method not specified"),
-        ('{"method":"getMe","params":1}', "Bad Request: params must be a JSON object"),
-        ('{"method":"sendMessage","text":"x"}', "Bad Request: a request has no field text, parameters of the method belong into params"),
-        ('{"method":"getMe","account":7}', "Unauthorized: the account is not logged in, use the method login"),
+        ('{"method":"getMe","params":1}', "Bad Request: params must be a JSON object."),
+        ('{"method":"sendMessage","text":"x"}', "Bad Request: a request has no field text; parameters of the method belong in params."),
+        ('{"method":"getMe","account":7}', "Unauthorized: the account is not logged in; use the method login."),
     ]:
         solo.odd.clear()
         solo.write(text)
@@ -5002,7 +5114,7 @@ async def without_server():
     same(sorted(n for n in os.listdir(solo.home) if n.endswith(".part")), [])
 
     await solo.login(world, b)
-    has(await solo.ask("getMe", False), {"error_code": 400, "description": "Bad Request: account not specified, several are logged in"})
+    has(await solo.ask("getMe", False), {"error_code": 400, "description": "Bad Request: account not specified; several are logged in."})
     same([(await solo.ask("getMe", account=p.id))["id"] for p in (a, b)], [a.id, b.id])
     same((await solo.ask("admin/getAccounts"))["total_count"], 2)
     solo.account = a.id
@@ -5016,7 +5128,7 @@ async def without_server():
     second = await Piped("without_server").start()
     server = await asyncio.create_subprocess_exec(os.path.join(HERE, "userbot_api"), cwd=solo.home + "/data", stderr=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL, env=os.environ)
     code, said = await asyncio.wait_for(second.process.wait(), 10), (await second.process.stderr.read()).decode()
-    same((code, said), (1, f"another Userbot API uses {solo.home}/data\n"))
+    same((code, said), (1, f"The folder {solo.home}/data is already used by another Userbot API.\n"))
     same(await server.wait(), 2, "a server without settings")
     program.folder = solo.home + "/data"
     program.write()
@@ -5141,7 +5253,7 @@ async def package(kind, command, check, easy):
         await until("Telegram has sent you a code")
         await until("Code: ")
         write("99999")
-        await until("the code is wrong")
+        await until("the code is wrong.")
         write(world.codes[a.phone][0])
         await until("Logged in as Anna")
 
@@ -5181,7 +5293,7 @@ async def package(kind, command, check, easy):
         await until("Error: broken on purpose")
         child = int(subprocess.run(["pgrep", "-P", str(process.pid), "userbot_api"], capture_output=True, text=True, check=True).stdout.split()[0])
         os.kill(child, signal.SIGKILL)
-        await until("starting it again")
+        await until("Starting it again")
         same([row[:2] for row in await exchange("number 1", 1)], [(1002, "2")])
         same(await exchange("ping", 0), [])
         same([row[:2] for row in await exchange("/end", 1)], [(1002, "bye")])
@@ -5927,7 +6039,7 @@ async def handled(kind, way):
             say("33", person)
         await sent(*[(p.id, f"{p.name} is 33") for p in people])
         say("/later")
-        await sent((1002, "quick!"), (1002, "no answer within 0.3 seconds"), (1002, "again?"))
+        await sent((1002, "quick!"), (1002, "There was no answer within 0.3 seconds."), (1002, "again?"))
         say("/no"), say("yes")
         await sent((1002, "thanks"))
         world.tell(a, {"_": "updateChannelUserTyping", "channel_id": 501, "from_id": BEN_HERE, "action": {"_": "sendMessageTypingAction"}})
@@ -5963,7 +6075,7 @@ async def handled(kind, way):
         await noted("up")
         child = int(subprocess.run(["pgrep", "-P", str(process.pid), "userbot_api"], capture_output=True, text=True, check=True).stdout.split()[0])
         os.kill(child, signal.SIGKILL)
-        await until(lambda: "starting it again" in "".join(said), "no new start")
+        await until(lambda: "Starting it again" in "".join(said), "no new start")
         await noted("up")
         say("/auto again")
         await sent((1002, "/auto again by Ben"))
@@ -6030,7 +6142,7 @@ async def solo_examples():
             process.stdin.write(f"+{a.phone}\n".encode())
             await until("Code: ")
             process.stdin.write(b"99999\n")
-            await until("the code is wrong")
+            await until("the code is wrong.")
             process.stdin.write(world.codes[a.phone][0].encode() + b"\n")
             await until("ends the program\n")
             assert "Logged in as Anna" in said.decode(), said
@@ -6122,7 +6234,7 @@ async def direct_examples():
     login = Terminal("login", "home", folder=program.folder)
     await login.answer("the token of a bot: ", a.phone)
     await login.answer("sent another way): ", "12345")
-    await login.until("Logged in: Anna (1001)\n")
+    await login.until("Logged in: Anna (1001).\n")
     same(await login.end(), 0)
     for name, command in DIRECT.items():
         if runs_here(name, command):
@@ -6191,15 +6303,15 @@ async def reported_methods():
         same(await me("getMyName"), {"name": "Ann"})
 
     async def usernames():
-        await me.refused("setChatUsername", 400, "Bad Request: this username cannot be used", chat_id="@team_room", username="telegram")
-        await me.refused("setChatUsername", 400, "Bad Request: this username is taken", chat_id="@team_room", username="@ben_b")
+        await me.refused("setChatUsername", 400, "Bad Request: this username cannot be used.", chat_id="@team_room", username="telegram")
+        await me.refused("setChatUsername", 400, "Bad Request: this username is taken.", chat_id="@team_room", username="@ben_b")
         await me.refused("setChatUsername", 400, "Bad Request: chat not found", chat_id="@nobody_here", username="crew_room")
 
         def invalid(*_):
             raise telegram.Refusal(400, "USERNAME_INVALID")
 
         world.ready = {"account.toggleUsername": invalid}
-        await me.refused("setMyUsernameActive", 400, "Bad Request: this username cannot be used", username="not_mine")
+        await me.refused("setMyUsernameActive", 400, "Bad Request: this username cannot be used.", username="not_mine")
         world.ready = {}
 
     async def telegram_says_no():
@@ -6210,7 +6322,7 @@ async def reported_methods():
         same(await me("pauseBusinessBot", chat_id="@ben_b"), False)
         same(await me("raw/account.toggleConnectedBotPaused", peer="@ben_b", paused=True), False)
         same(await robot("sendChatAction", chat_id=1002, action="typing"), True, "a no means nothing here")
-        await me.refused("createChatFolder", 400, "Bad Request: Telegram did not save the folder", name="Work", include_groups=True)
+        await me.refused("createChatFolder", 400, "Bad Request: Telegram did not save the folder.", name="Work", include_groups=True)
         world.ready = {}
 
     async def bot_without_parameter():
@@ -6218,7 +6330,7 @@ async def reported_methods():
         same((desk.started, world.sent[-1][1]["message"]), ([], "/start"))
         has(await me("startBot", chat_id=7001, start_parameter="ref7"), {"text": "/start", "chat": {"id": 7001}})
         same(desk.started, ["ref7"])
-        await me.refused("startBot", 400, "Bad Request: this is not a bot", chat_id=1002)
+        await me.refused("startBot", 400, "Bad Request: this is not a bot.", chat_id=1002)
 
     for point in (photo_of_a_bot, public_photo, photo_by_a_bot, session_that_is_not_there, keyboard, names, usernames, telegram_says_no, bot_without_parameter):
         try:
@@ -6692,8 +6804,8 @@ async def other_data_center():
     same((await solo.ask("raw/help.getAppConfig", dc=2, hash=0))["_"], "help.appConfigNotModified")
     same(asked[4:], [5, 5, 2])
     for wrong in (0, -4, 9, 10004, 4.5, "four", [4]):
-        has(await solo.ask("raw/upload.getFile", False, dc=wrong, **stream), {"error_code": 400, "description": f"Bad Request: there is no data center {json.dumps(wrong)}"})
-    has(await solo.ask("getMe", False, dc=4), {"error_code": 400, "description": "Bad Request: only raw methods can go to a data center of your choice"})
+        has(await solo.ask("raw/upload.getFile", False, dc=wrong, **stream), {"error_code": 400, "description": f"Bad Request: there is no data center {json.dumps(wrong)}."})
+    has(await solo.ask("getMe", False, dc=4), {"error_code": 400, "description": "Bad Request: only raw methods can go to a data center of your choice."})
     same(len(asked), 7)
     await solo.end()
     return world, program
@@ -6726,7 +6838,7 @@ async def cancelled_downloads():
     await solo.until(parts, "the download does not begin")
     same(await solo.ask("cancelDownload", id=number), True)
     same(parts(), [], "the unfinished file is gone with the answer")
-    has(await first, {"ok": False, "error_code": 400, "description": "Bad Request: the download was cancelled"})
+    has(await first, {"ok": False, "error_code": 400, "description": "Bad Request: the download was cancelled."})
     await calm("a cancelled download goes on")
     assert asked() < 60, asked()
     same([await solo.ask("cancelDownload", id=one) for one in (number, 99999)], [False, False])

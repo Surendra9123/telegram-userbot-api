@@ -5,39 +5,16 @@
 
 use super::invites;
 use super::members::{member, permissions};
-use crate::accounts::peers::CHANNEL_BASE;
 use crate::accounts::{Account, ApiError};
+use crate::constants::methods::PAGE;
+use crate::constants::names::LOG_EVENTS;
+use crate::constants::telegram::CHANNEL_BASE;
 use crate::methods::errors::plainly;
 use crate::methods::params::{chats_in, target, Params};
 use crate::schema::encode::number;
 use crate::shapes::{self, file};
 use serde_json::{json, Value};
 use std::rc::Rc;
-
-const EVENTS: [(&str, &str); 20] = [
-    ("join", "join"),
-    ("leave", "leave"),
-    ("invite", "invite"),
-    ("ban", "ban"),
-    ("unban", "unban"),
-    ("restrict", "kick"),
-    ("unrestrict", "unkick"),
-    ("promote", "promote"),
-    ("demote", "demote"),
-    ("info", "info"),
-    ("settings", "settings"),
-    ("pin", "pinned"),
-    ("edit", "edit"),
-    ("delete", "delete"),
-    ("video_chat", "group_call"),
-    ("invite_link", "invites"),
-    ("send", "send"),
-    ("topic", "forums"),
-    ("subscription", "sub_extend"),
-    ("tag", "edit_rank"),
-];
-
-const MOST: i64 = 100;
 
 fn event_name(action: &str) -> String {
     let short = action.trim_start_matches("channelAdminLogEventAction");
@@ -91,12 +68,12 @@ fn event(me: &Account, chat: i64, found: &Value) -> Value {
 pub async fn events(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let chat = target(me, params, "chat_id").await?;
     let before = params.get("offset").and_then(number).unwrap_or(0);
-    let mut ask = json!({ "channel": chat, "q": params.text("query").unwrap_or_default(), "max_id": before, "min_id": 0, "limit": params.limit(MOST) });
+    let mut ask = json!({ "channel": chat, "q": params.text("query").unwrap_or_default(), "max_id": before, "min_id": 0, "limit": params.limit(PAGE) });
     if let Some(Value::Array(wanted)) = params.whole("event_types")? {
         let mut filter = json!({ "_": "channelAdminLogEventsFilter" });
         for name in &wanted {
-            let found = EVENTS.iter().find(|e| *name == e.0);
-            let found = found.ok_or_else(|| ApiError::bad(format!("event_types must be of: {}", EVENTS.map(|e| e.0).join(", "))))?;
+            let found = LOG_EVENTS.iter().find(|e| *name == e.0);
+            let found = found.ok_or_else(|| ApiError::bad(format!("every one of event_types must be one of: {}.", LOG_EVENTS.map(|e| e.0).join(", "))))?;
             filter[found.1] = true.into();
         }
         ask["events_filter"] = filter;

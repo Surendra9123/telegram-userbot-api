@@ -4,24 +4,23 @@
 # SPDX-License-Identifier: MIT
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any, List as Listing
 
 from . import objects
+from .constants import SAME_TYPES
 from .objects import Link, List, Object, Str
+from .rows import by_name
 
-ROWS = Path(__file__).with_name("tables") / "types.txt"
 READY = {"Object": Object, "List": List, "Str": Str, "Link": Link}
 
 
 def made(name: str) -> Any:
     from . import bound
 
-    text = "\n" + ROWS.read_text(encoding="utf-8")
-    at = text.find(f"\n{name}(")
-    if at < 0:
+    row = by_name("types", "(").get(name)
+    if row is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    head, _, rest = text[at + 1 : text.index("\n", at + 1)].partition(")")
+    head, _, rest = row.partition(")")
     base = head.partition("(")[2]
     words = rest.split()
     fixed = dict(word[1:].split("=", 1) for word in words if word.startswith("+"))
@@ -38,9 +37,9 @@ def made(name: str) -> Any:
 def __getattr__(name: str) -> Any:
     if name.startswith("_"):
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    found = globals()[name] = READY.get(name) or made(name)
+    found = globals()[name] = READY.get(name) or (__getattr__(SAME_TYPES[name]) if name in SAME_TYPES else made(name))
     return found
 
 
 def __dir__() -> Listing[str]:
-    return sorted(line.split("(", 1)[0] for line in ROWS.read_text(encoding="utf-8").splitlines())
+    return sorted([*SAME_TYPES, *by_name("types", "(")])

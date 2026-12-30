@@ -6,6 +6,7 @@
 use super::edit::place;
 use crate::accounts::peers::chat_id_of;
 use crate::accounts::{Account, ApiError};
+use crate::constants::methods::PAGE;
 use crate::methods::agreed;
 use crate::methods::errors::{plainly, unchanged};
 use crate::methods::params::{person, target, Params};
@@ -13,8 +14,6 @@ use crate::schema::encode::number;
 use crate::shapes;
 use serde_json::{json, Value};
 use std::rc::Rc;
-
-const MOST: i64 = 100;
 
 pub fn wanted_reactions(params: &Params) -> Result<Vec<Value>, ApiError> {
     let given = match params.text("reaction") {
@@ -30,7 +29,7 @@ pub fn reactions_in(given: &Value) -> Result<Vec<Value>, ApiError> {
         Some("emoji") => Ok(json!({ "_": "reactionEmoji", "emoticon": r["emoji"] })),
         Some("custom_emoji") => Ok(json!({ "_": "reactionCustomEmoji", "document_id": number(&r["custom_emoji_id"]) })),
         Some("paid") => Ok(json!({ "_": "reactionPaid" })),
-        _ => Err(ApiError::bad("type of a reaction must be emoji, custom_emoji or paid")),
+        _ => Err(ApiError::bad("type of a reaction must be emoji, custom_emoji or paid.")),
     };
     given.as_array().into_iter().flatten().map(one).collect()
 }
@@ -62,7 +61,7 @@ pub fn who(me: &Account, peer: &Value) -> (&'static str, Value) {
 
 pub async fn reacted(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let chat = target(me, params, "chat_id").await?;
-    let mut ask = json!({ "peer": chat, "id": params.message_id()?, "limit": params.limit(MOST) });
+    let mut ask = json!({ "peer": chat, "id": params.message_id()?, "limit": params.limit(PAGE) });
     if let Some(offset) = params.text("offset") {
         ask["offset"] = offset.into();
     }

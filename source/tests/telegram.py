@@ -166,7 +166,7 @@ class World:
         self.calls = collections.Counter()
         self.sent, self.seen, self.codes, self.asked = [], {}, {}, []
         self.tokens, self.log, self.unknown = {}, [], collections.Counter()
-        self.refuse, self.flood, self.ways, self.anywhere = {}, None, set(), {}
+        self.refuse, self.flood, self.ways, self.anywhere, self.pages = {}, None, set(), {}, {}
         self.ready, self.heard = {}, []
         self.rtt, self.push_delay = 0.002, 0.0
         self.lost_pushes = self.late_pushes = self.lost_answers = self.zipped = 0.0
@@ -313,6 +313,11 @@ class World:
         more = (q.get("spoiler", False), cover, q.get("video_timestamp"))
         if kind in ("inputMediaPhoto", "inputMediaDocument"):
             return Shown(self.known(person, q["id"]), *more)
+        if kind == "inputMediaPhotoExternal":
+            self.calls["link"] += 1
+            if not self.pages.get(q["url"]):
+                raise Refusal(400, "WEBPAGE_MEDIA_EMPTY" if q["url"] in self.pages else "WEBPAGE_CURL_FAILED")
+            return Shown(self.keep("photo", self.pages[q["url"]], person.dc), *more)
         if "file" not in q:
             return self.office.media(person, q)
         data, dc = self.uploaded(person, q["file"]), self.photo_dc or person.dc

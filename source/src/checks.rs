@@ -12,6 +12,7 @@ use crate::shapes::message::convert;
 use crate::shapes::recent::Recent;
 use crate::storage::pack::{pack, unpack};
 use crate::text::{self, html, markdown};
+use crate::updates::rules::Handlers;
 use crate::utils;
 use serde_json::{json, Map, Value};
 use std::io::{Read, Write};
@@ -147,6 +148,25 @@ fn examples_check(given: &Value) {
     println!("the examples of {} raw methods are right", all.len());
 }
 
+fn rules_check(given: &Value) {
+    let number = |name: &str| given[name].as_i64().unwrap_or(1);
+    let memory_now = || utils::system::memory().unwrap_or(0);
+    let before = memory_now();
+    let read = || Handlers::read(&given["handlers"], 0.0, Box::new(|_| {})).unwrap_or_else(|e| panic!("{}", e.text));
+    let began = utils::now();
+    let every: Vec<Handlers> = (0..number("accounts")).map(|_| read()).collect();
+    let (ready, memory) = (utils::now() - began, memory_now());
+    let sort = |update: &Value| every[0].sort(number("me"), update[0].as_str().unwrap_or(""), &update[1]);
+    let updates = given["updates"].as_array().map_or(&[][..], Vec::as_slice);
+    let found = updates.iter().map(|one| { let found = sort(one); json!([found.told, found.act.iter().map(|h| h.id).collect::<Vec<_>>()]) }).collect::<Value>();
+    let began = utils::now();
+    for _ in 0..number("rounds") {
+        updates.iter().for_each(|one| { std::hint::black_box(sort(one)); });
+    }
+    let each = (utils::now() - began) / (number("rounds") as f64 * updates.len().max(1) as f64);
+    println!("{}", json!({ "found": found, "microseconds": each * 1e6, "read_seconds": ready, "megabytes": memory.saturating_sub(before) as f64 / 1048576.0 }));
+}
+
 pub fn small<T>(work: &T) {
     let size = std::mem::size_of_val(work);
     assert!(size <= LARGEST_REQUEST, "a request takes {size} bytes of memory before it begins");
@@ -189,6 +209,7 @@ pub fn run(what: &str) {
             println!("{}", given().as_array().expect("a list").iter().map(one).collect::<Value>());
         }
         "examples" => examples_check(&given()),
+        "rules" => rules_check(&given()),
         "text" => {
             let one = |case: &Value| {
                 let words = case[1].as_str().unwrap_or("");

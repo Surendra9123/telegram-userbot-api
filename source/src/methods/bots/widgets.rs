@@ -5,6 +5,7 @@
 
 use super::inline::read_inline_id;
 use crate::accounts::{Account, ApiError};
+use crate::constants::names::WIDGET_DATA;
 use crate::files::elsewhere;
 use crate::methods::errors::plainly;
 use crate::methods::messages::media;
@@ -13,11 +14,9 @@ use crate::methods::params::{target, Params};
 use serde_json::{json, Value};
 use std::rc::Rc;
 
-const DATA: [&str; 2] = ["public_data", "chat_data"];
-
 pub fn input(params: &Params, name: &str) -> Result<Value, ApiError> {
     let mut out = if params.get("widget_id").is_some() {
-        let id = params.int("widget_id").ok_or_else(|| ApiError::bad("widget_id is wrong"))?;
+        let id = params.int("widget_id").ok_or_else(|| ApiError::bad("widget_id is wrong."))?;
         json!({ "_": format!("{name}Id"), "widget_id": id })
     } else {
         let html = params.whole_text("html").ok_or_else(|| ApiError::bad("html is empty"))?;
@@ -41,7 +40,7 @@ pub fn input(params: &Params, name: &str) -> Result<Value, ApiError> {
 
 pub async fn send(me: &Rc<Account>, params: &Params, shared: bool) -> Result<Value, ApiError> {
     if shared != params.get("widget_id").is_some() {
-        return Err(ApiError::bad(if shared { "widget_id is empty" } else { "a shared widget is sent with sendSharedWidget" }));
+        return Err(ApiError::bad(if shared { "widget_id is empty" } else { "a shared widget is sent with sendSharedWidget." }));
     }
     me.find_chat(chat(me, params)?).await?;
     let mut ask = json!({ "media": input(params, "inputMediaWidget")? });
@@ -58,7 +57,7 @@ pub async fn answer(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError
 }
 
 fn new_data(params: &Params, ask: &mut Value) {
-    for name in DATA {
+    for name in WIDGET_DATA {
         if let Some(text) = params.all.get(name).and_then(Value::as_str) {
             ask[name] = text.into();
         }

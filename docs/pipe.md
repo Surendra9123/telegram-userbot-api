@@ -91,13 +91,13 @@ These are different from the HTTP server:
 
 | Method | What it does |
 |---|---|
-| `login` | the steps of [Log in](login.md#from-your-own-program). You can ignore the token |
-| `receiveUpdates` | from now on every update comes as a line of its own. `allowed_updates` as in `getUpdates`, or `handlers`, see [below](#handlers). With `skip_waiting` everything that came before is left out; the answer comes as soon as that point is known, and everything that is sent after the answer arrives |
-| `runHandler` | carries out the actions of a handler that needed an answer first: `handler`, `update` |
-| `downloadFile` | saves `file_id` as the file `path`. Until it is complete, the file is called `path` with `.part` at the end |
-| `cancelDownload` | ends a download. `id` is the `id` of its `downloadFile` request. Its `.part` file is gone when the answer comes, and `downloadFile` itself answers with an error. `false` if no such download is running |
-| `raw/…` | [any method of Telegram](raw.md), for example `raw/messages.getHistory` |
-| `admin/…` | the [admin methods](public.md#admin-methods), for example `admin/getAccounts`. They need no key here |
+| `login` | The steps of [Log in](login.md#from-your-own-program). You can ignore the token. |
+| `receiveUpdates` | From now on every update comes as a line of its own. `allowed_updates` as in `getUpdates`, or `handlers`, see [below](#handlers). With `skip_waiting` everything that came before is left out; the answer comes as soon as that point is known, and everything that is sent after the answer arrives. |
+| `runHandler` | Carries out the actions of a handler that needed an answer first: `handler`, `update`. |
+| `downloadFile` | Saves `file_id` as the file `path`. Until it is complete, the file is called `path` with `.part` at the end. |
+| `cancelDownload` | Ends a download. `id` is the `id` of its `downloadFile` request. Its `.part` file is gone when the answer comes, and `downloadFile` itself answers with an error. `false` if no such download is running. |
+| `raw/…` | [Any method of Telegram](raw.md), for example `raw/messages.getHistory`. |
+| `admin/…` | The [admin methods](public.md#admin-methods), for example `admin/getAccounts`. They need no key here. |
 
 A file to send is `file:///path/to/file`, a link or a `file_id`.
 
@@ -143,15 +143,15 @@ A number below 0 means: handler 3 probably fits, but your program has to check i
 
 | Filter | Fits |
 |---|---|
-| `["there","photo"]` | the field is there. Fields in fields: `"chat.type"` |
-| `["in","chat.type","group","supergroup"]` | the field has one of these values |
-| `["who","from",[1001,"@name","me"]]` | the person or chat is one of these |
-| `["mine"]` | written by this account |
-| `["command",["ping"],["/","."]]` | the text starts with such a command |
-| `["contains",["word"]]` | the text or caption contains one of these, in small or capital letters |
-| `["regex","^\\d+$","i"]` | a pattern by the rules of Python, with `j` among the flags by those of JavaScript. Other flags: `i`, `m`, `s`, `u`. What the program cannot check itself, it asks |
-| `["and",…]`, `["or",…]`, `["not",…]` | other filters together |
-| `["ask"]` | your program has to decide |
+| `["there","photo"]` | The field is there. Fields in fields: `"chat.type"`. |
+| `["in","chat.type","group","supergroup"]` | The field has one of these values. |
+| `["who","from",[1001,"@name","me"]]` | The person or chat is one of these. |
+| `["mine"]` | Written by this account. |
+| `["command",["ping"],["/","."]]` | The text starts with such a command. |
+| `["contains",["word"]]` | The text or caption contains one of these, in small or capital letters. |
+| `["regex","^\\d+$","i"]` | A pattern by the rules of Python, with `j` among the flags by those of JavaScript. Other flags: `i`, `m`, `s`, `u`. What the program cannot check itself, it asks. |
+| `["and",…]`, `["or",…]`, `["not",…]` | Other filters together. |
+| `["ask"]` | Your program has to decide. |
 
 A new `receiveUpdates` replaces all handlers. If an action fails, a line without `id` and with `"ok":false` says so. `patience` is how many seconds an action may wait when Telegram asks for a break.
 
@@ -160,7 +160,7 @@ A new `receiveUpdates` replaces all handlers. If an action fails, a line without
 * Close the input to end the program. It answers what is still running, saves everything and ends.
 * If your program ends or crashes, this one ends too.
 * If this one ever ends by itself, start it again. Waiting updates are still there.
-* Only one program can use a folder at a time, also together with the HTTP server. A second one stops with "another Userbot API uses …", because Telegram can cancel a login that is used twice.
+* Only one program can use a folder at a time, also together with the HTTP server. A second one stops with "The folder … is already used by another Userbot API.", because Telegram can cancel a login that is used twice.
 * The log is in the folder as `userbot_api.log`. Only JSON is written to the output.
 
 ## Several programs at once

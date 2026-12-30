@@ -5,6 +5,8 @@
 
 use super::widgets;
 use crate::accounts::{Account, ApiError};
+use crate::constants::formats::INLINE_FILES;
+use crate::constants::methods::{INLINE_CACHE_TIME, INLINE_RESULTS};
 use crate::files::elsewhere;
 use crate::methods::errors::plainly;
 use crate::methods::messages::send::{formatted, preview};
@@ -16,20 +18,6 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::{json, Value};
 use std::rc::Rc;
-
-const FILES: [(&str, &str, &str); 8] = [
-    ("photo", "photo", "image/jpeg"),
-    ("gif", "gif", "image/gif"),
-    ("mpeg4_gif", "gif", "video/mp4"),
-    ("video", "video", "video/mp4"),
-    ("audio", "audio", "audio/mpeg"),
-    ("voice", "voice", "audio/ogg"),
-    ("document", "file", "application/pdf"),
-    ("sticker", "sticker", "image/webp"),
-];
-
-const MOST_RESULTS: usize = 50;
-const CACHE: i64 = 300;
 
 pub fn inline_id(about: &Value) -> Option<String> {
     let int = |name: &str| about[name].as_i64();
@@ -58,7 +46,7 @@ pub fn read_inline_id(text: &str) -> Result<(i32, Value), ApiError> {
 
 pub async fn edit_inline(me: &Rc<Account>, params: &Params, mut ask: Value) -> Result<Value, ApiError> {
     if !me.is_bot {
-        return Err(ApiError::bad("inline messages belong to bots"));
+        return Err(ApiError::bad("inline messages belong to bots."));
     }
     let (dc, id) = read_inline_id(&params.needed("inline_message_id")?)?;
     ask["id"] = id;
@@ -164,7 +152,7 @@ async fn content(me: &Rc<Account>, given: &Value, kind: &str, whole: &Params) ->
         return Ok(out);
     }
     if kind == "article" {
-        return Err(ApiError::bad("input_message_content of an article is empty"));
+        return Err(ApiError::bad("input_message_content of an article is empty."));
     }
     let mut out = json!({ "_": "inputBotInlineMessageMediaAuto" });
     words(me, whole, "caption", "caption_entities", &mut out)?;
@@ -175,15 +163,15 @@ async fn content(me: &Rc<Account>, given: &Value, kind: &str, whole: &Params) ->
 }
 
 pub async fn result(me: &Rc<Account>, given: Value) -> Result<Value, ApiError> {
-    let Value::Object(all) = given else { return Err(ApiError::bad("every result must be an object")) };
+    let Value::Object(all) = given else { return Err(ApiError::bad("every result must be an object.")) };
     let given = Params { all, ..Params::default() };
-    let kind = given.text("type").ok_or_else(|| ApiError::bad("type of a result is empty"))?;
+    let kind = given.text("type").ok_or_else(|| ApiError::bad("type of a result is empty."))?;
     let inside = given.whole("input_message_content")?.unwrap_or(Value::Null);
     let mut send = content(me, &inside, &kind, &given).await?;
     markup::put(me, &given, &mut send)?;
     let mut out = json!({ "_": "inputBotInlineResult", "id": given.needed("id")?, "type": kind, "send_message": send });
     let size = |a: &str, b: &str| Some((given.int(a).unwrap_or(0), given.int(b).unwrap_or(0)));
-    if let Some((_, there, mime)) = FILES.iter().find(|f| f.0 == kind) {
+    if let Some((_, there, mime)) = INLINE_FILES.iter().find(|f| f.0 == kind) {
         out["type"] = (*there).into();
         if let Some(id) = given.text(&format!("{kind}_file_id")) {
             let file = media::file_id(me, &id)?;
@@ -229,9 +217,9 @@ pub async fn result(me: &Rc<Account>, given: Value) -> Result<Value, ApiError> {
 }
 
 pub async fn answer_inline(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
-    let Some(Value::Array(given)) = params.whole("results")? else { return Err(ApiError::bad("results must be a list")) };
-    if given.len() > MOST_RESULTS {
-        return Err(ApiError { raw: "400 RESULTS_TOO_MUCH".into(), ..ApiError::bad(format!("at most {MOST_RESULTS} results are possible")) });
+    let Some(Value::Array(given)) = params.whole("results")? else { return Err(ApiError::bad("results must be a list.")) };
+    if given.len() > INLINE_RESULTS {
+        return Err(ApiError { raw: "400 RESULTS_TOO_MUCH".into(), ..ApiError::bad(format!("at most {INLINE_RESULTS} results are possible.")) });
     }
     let pictures = given.iter().filter(|r| ["photo", "gif", "mpeg4_gif", "video", "sticker"].iter().any(|k| r["type"] == *k)).count();
     let gallery = params.get("is_gallery").and_then(truth).unwrap_or(pictures > 0 && pictures == given.len());
@@ -239,7 +227,7 @@ pub async fn answer_inline(me: &Rc<Account>, params: &Params) -> Result<Value, A
     for one in given {
         results.push(result(me, one).await?);
     }
-    let mut ask = json!({ "query_id": query_id(params, "inline_query_id")?, "results": results, "cache_time": params.int("cache_time").unwrap_or(CACHE) });
+    let mut ask = json!({ "query_id": query_id(params, "inline_query_id")?, "results": results, "cache_time": params.int("cache_time").unwrap_or(INLINE_CACHE_TIME) });
     for (name, on) in [("private", params.flag("is_personal")), ("gallery", gallery)] {
         if on {
             ask[name] = true.into();

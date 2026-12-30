@@ -10,12 +10,7 @@ use serde_json::{json, Value};
 use std::rc::Rc;
 
 pub async fn stars(me: &Rc<Account>) -> Result<Value, ApiError> {
-    let answer = me.call("payments.getStarsStatus", &json!({ "peer": "me" })).await?;
-    let mut out = json!({ "amount": answer["balance"]["amount"] });
-    if let Some(small) = answer["balance"]["nanos"].as_i64().filter(|n| *n != 0) {
-        out["nanostar_amount"] = small.into();
-    }
-    Ok(out)
+    Ok(balance(&me.call("payments.getStarsStatus", &json!({ "peer": "me" })).await?))
 }
 
 pub fn subscriptions(me: &Rc<Account>, answer: &Value) -> Value {

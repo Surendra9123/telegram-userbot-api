@@ -49,7 +49,7 @@ pub async fn vote(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> 
     let wanted = params.ids("option_ids")?;
     let found = fetch(me, chat, &[id]).await?.into_iter().next().ok_or_else(|| ApiError::bad("message with poll not found"))?;
     let options = found["media"]["poll"]["answers"].as_array().ok_or_else(|| ApiError::bad("message with poll not found"))?;
-    let pick = |n: &i64| usize::try_from(*n).ok().and_then(|n| options.get(n)).map(|o| o["option"].clone()).ok_or_else(|| ApiError::bad(format!("the poll has no option {n}")));
+    let pick = |n: &i64| usize::try_from(*n).ok().and_then(|n| options.get(n)).map(|o| o["option"].clone()).ok_or_else(|| ApiError::bad(format!("the poll has no option {n}.")));
     let picked: Vec<Value> = wanted.iter().map(pick).collect::<Result<_, _>>()?;
     let answer = me.call("messages.sendVote", &json!({ "peer": chat, "msg_id": id, "options": picked })).await.map_err(|e| plainly(e, "vote in"))?;
     poll_in(me, chat, id, &answer).await
@@ -64,7 +64,7 @@ pub async fn mark_tasks(me: &Rc<Account>, params: &Params) -> Result<Value, ApiE
     let ids = |name: &str| if params.get(name).is_some() { params.ids(name) } else { Ok(Vec::new()) };
     let (done, open) = (ids("done_task_ids")?, ids("open_task_ids")?);
     if done.is_empty() && open.is_empty() {
-        return Err(ApiError::bad("done_task_ids or open_task_ids is needed"));
+        return Err(ApiError::bad("done_task_ids or open_task_ids is needed."));
     }
     set(me, "messages.toggleTodoCompleted", json!({ "peer": target(me, params, "chat_id").await?, "msg_id": params.message_id()?, "completed": done, "incompleted": open })).await
 }

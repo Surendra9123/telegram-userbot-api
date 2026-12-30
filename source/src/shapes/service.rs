@@ -7,33 +7,13 @@ use super::recent::Recent;
 use super::reply::replied;
 use super::poll::{task, words};
 use super::{crypto, file, gift, query, Out};
-use crate::accounts::peers::{chat_id_of, Peers, CHANNEL_BASE};
+use crate::accounts::peers::{chat_id_of, Peers};
+use crate::constants::names::{PASSPORT_KINDS, PLAIN_SERVICES};
+use crate::constants::telegram::CHANNEL_BASE;
 use crate::files::id::Place;
 use crate::methods::chats::topics;
 use crate::methods::table::{listed, picked, put_yes};
 use serde_json::{json, Value};
-
-const PLAIN: [(&str, &str); 4] = [
-    ("messageActionScreenshotTaken", "screenshot_taken"),
-    ("messageActionContactSignUp", "contact_registered"),
-    ("messageActionHistoryClear", "history_cleared"),
-    ("messageActionNoPaidMessagesTokenUsed", "paid_messages_waived"),
-];
-const PASSPORT: [(&str, &str); 13] = [
-    ("PersonalDetails", "personal_details"),
-    ("Passport", "passport"),
-    ("DriverLicense", "driver_license"),
-    ("IdentityCard", "identity_card"),
-    ("InternalPassport", "internal_passport"),
-    ("Address", "address"),
-    ("UtilityBill", "utility_bill"),
-    ("BankStatement", "bank_statement"),
-    ("RentalAgreement", "rental_agreement"),
-    ("PassportRegistration", "passport_registration"),
-    ("TemporaryRegistration", "temporary_registration"),
-    ("Phone", "phone_number"),
-    ("Email", "email"),
-];
 
 pub fn giveaway(media: &Value, peers: &Peers) -> Value {
     let mut out = picked(media, &[
@@ -93,7 +73,7 @@ fn passport(action: &Value) -> Value {
     let one = |v: &Value| {
         let name = v["type"]["_"].as_str().and_then(|n| n.strip_prefix("secureValueType")).unwrap_or("");
         let mut out = picked(v, &[("data", "data.data"), ("phone_number", "plain_data.phone"), ("email", "plain_data.email"), ("hash", "hash")]);
-        out["type"] = PASSPORT.iter().find(|p| p.0 == name).map_or(name, |p| p.1).into();
+        out["type"] = PASSPORT_KINDS.iter().find(|p| p.0 == name).map_or(name, |p| p.1).into();
         for name in ["front_side", "reverse_side", "selfie"] {
             if v[name].is_object() {
                 out[name] = file(&v[name]);
@@ -320,7 +300,7 @@ pub fn add_action(out: &mut Out, message: &Value, chat: i64, sender: Option<i64>
         }
         "messageActionPinMessage" => out.put("pinned_message", replied(message["reply_to"]["reply_to_msg_id"].as_i64().unwrap_or(0), chat, peers, recent)),
         other => {
-            if let Some((_, plain)) = PLAIN.iter().find(|p| p.0 == other) {
+            if let Some((_, plain)) = PLAIN_SERVICES.iter().find(|p| p.0 == other) {
                 out.put(plain, json!({}));
             }
         }

@@ -12,7 +12,9 @@ pub mod signin;
 
 use crate::accounts::limits::{Meter, Rate};
 use crate::config::{Config, Limit};
-use crate::engine::{beside, Failure, TEST};
+use crate::constants::accounts::{CALL_LIMIT, DATES_AGAIN, DATES_AT_ONCE, DATES_EVERY, DIALOGS_PAUSE, DIALOG_PAGES, NAMES_AT_ONCE, REFUSED_PAUSE, REMIND_EVERY, SETTLE_LOOK, SLOW_ANSWER};
+use crate::constants::telegram::TEST_SERVERS;
+use crate::engine::{beside, Failure};
 use crate::engine::crypto::Key;
 use crate::engine::network::proxy::name;
 use crate::engine::network::{book, way, Network};
@@ -34,17 +36,6 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use tokio::sync::mpsc;
-
-pub const LIMIT: f64 = 30.0;
-const SLOW: f64 = 5.0;
-const NAMES_AT_ONCE: usize = 10;
-const DIALOGS_PAUSE: f64 = 60.0;
-const DIALOG_PAGES: usize = 5;
-const SETTLE_LOOK: f64 = 0.005;
-const REFUSED_PAUSE: (f64, f64) = (2.0, 30.0);
-const REMIND_EVERY: f64 = 600.0;
-const DATES_EVERY: f64 = if cfg!(feature = "fake") { 1.0 } else { 3600.0 };
-const DATES_AGAIN: f64 = 5.0;
 
 pub struct App {
     pub settings: RefCell<Rc<Config>>,
@@ -142,10 +133,10 @@ impl ApiError {
             Failure::Refused(403, text) => ApiError::new(403, format!("Forbidden: {text}")),
             Failure::Refused(code, text) if *code >= 500 => ApiError::new(500, format!("Internal Server Error: Telegram answered {text}")),
             Failure::Refused(_, text) => ApiError::bad(text),
-            Failure::KeyLost(_) => ApiError::new(401, format!("Unauthorized: {e}")),
-            Failure::Timeout => ApiError::new(504, format!("Gateway Timeout: {e}")),
-            Failure::Unsure => ApiError::new(500, format!("Internal Server Error: {e}")),
-            _ => ApiError::new(503, format!("Service Unavailable: {e}")),
+            Failure::KeyLost(_) => ApiError::new(401, utils::sentence(format!("Unauthorized: {e}"))),
+            Failure::Timeout => ApiError::new(504, utils::sentence(format!("Gateway Timeout: {e}"))),
+            Failure::Unsure => ApiError::new(500, utils::sentence(format!("Internal Server Error: {e}"))),
+            _ => ApiError::new(503, utils::sentence(format!("Service Unavailable: {e}"))),
         }
     }
 }
@@ -203,7 +194,7 @@ impl App {
         let is_bot = saved.me["bot"] == true;
         let (tx, rx) = mpsc::unbounded_channel();
         let own_net = saved.limits["network"].clone();
-        book::learn(saved.dc > TEST, &saved.addresses);
+        book::learn(saved.dc > TEST_SERVERS, &saved.addresses);
         let net = self.network(&own_net);
         let (known, waiting) = (saved.peers.len(), saved.updates.len());
         let plan = self.plan(saved.id.to_string(), net.clone(), self.hello(saved.api_id), saved.dc, key.clone(), 0, "updates.getState", self.cfg().connections);
@@ -243,12 +234,12 @@ impl App {
         }
         let kind = if is_bot { "bot" } else { "user account" };
         let way = account.net().shown();
-        crate::info!("[{}] {kind} in data center {}, {known} people and chats are known, {waiting} updates are waiting, way to Telegram: {way}", account.id, saved.dc);
+        crate::info!("[{}] This is a {kind} in data center {}. {known} people and chats are known, {waiting} updates are waiting. Way to Telegram: {way}", account.id, saved.dc);
         updates::webhook::begin(&account);
         let work = tokio::task::spawn_local(updates::run(account.clone(), rx));
         tokio::task::spawn_local(async move {
             if work.await.is_err() {
-                crate::error!("The updates part failed, the program ends so that it is started again");
+                crate::error!("The updates part has failed. The program ends so that it is started again.");
                 crate::utils::log::finish();
                 std::process::exit(1);
             }
@@ -286,7 +277,7 @@ impl Account {
         }
         let net = self.net();
         let way = name(net.entry(way::road(key, &net)));
-        self.stop_trying(Gone { why: format!("Telegram does not know this login over {way}, the way is being checked"), of_way: true });
+        self.stop_trying(Gone { why: format!("Telegram does not know this login over {way}; the way is being checked"), of_way: true });
         let (me, turn) = (self.clone(), self.turn.get());
         tokio::task::spawn_local(async move {
             let found = me.look_at_way(&net).await;
@@ -299,14 +290,14 @@ impl Account {
                     me.refused(why);
                 }
                 Ok(Some(road)) => {
-                    crate::warning!("[{}] the login is used over {} now, Telegram does not know it over {way}", me.id, name(net.entry(road)));
+                    crate::warning!("[{}] The login is used over {} now because Telegram does not know it over {way}.", me.id, name(net.entry(road)));
                     way::lead(key, &net, road);
                     me.connect();
                 }
                 Err(e) => {
                     let text = format!("this login cannot be used over {way}: {e}");
                     if me.is_time_to_remind() {
-                        crate::warning!("[{}] {text}. The login itself may be good, it is tried every {:.0} s. Another way can be chosen with setProxy, deleteProxy or PROXY", me.id, REFUSED_PAUSE.1);
+                        crate::warning!("[{}] The way to Telegram does not work: {text}. The login itself may be good; it is tried every {:.0} s. Another way can be chosen with setProxy, deleteProxy or PROXY.", me.id, REFUSED_PAUSE.1);
                     }
                     me.stop_trying(Gone { why: text, of_way: true });
                     me.try_later();
@@ -342,7 +333,7 @@ impl Account {
         tokio::task::spawn_local(async move {
             crate::engine::pause(rest).await;
             if me.turn.get() == turn && !me.closed.get() {
-                crate::debug!("[{}] the login is tried again", me.id);
+                crate::debug!("[{}] The login is tried again.", me.id);
                 me.resting.set(false);
                 me.start_pool(1);
             }
@@ -355,7 +346,7 @@ impl Account {
         }
         if self.is_time_to_remind() {
             crate::warning!(
-                "[{}] Telegram refuses this login ({why}). No requests and updates until it works again, it is tried every {:.0}s. To log in again: bash {}",
+                "[{}] Telegram refuses this login ({why}). There are no requests and updates until it works again. It is tried every {:.0} s. Run \"bash {}\" to log in again.",
                 self.id,
                 REFUSED_PAUSE.1,
                 login_command()
@@ -375,7 +366,7 @@ impl Account {
     }
 
     fn start_pool(&self, links: usize) {
-        crate::debug!("[{}] {links} connections to data center {} begin", self.id, self.dc.get());
+        crate::debug!("[{}] {links} connections to data center {} begin.", self.id, self.dc.get());
         let plan = self.app.plan(self.id.to_string(), self.net(), self.hello(), self.dc.get(), self.key.borrow().clone(), 0, "updates.getState", links);
         *self.pool.borrow_mut() = Rc::new(Pool::start(Plan { careful: true, ..plan }, self.events.clone()));
     }
@@ -391,7 +382,7 @@ impl Account {
 
     pub fn reconnect(&self) {
         if !self.closed.get() {
-            crate::info!("[{}] all connections are made anew", self.id);
+            crate::info!("[{}] All connections are made anew.", self.id);
             if self.gone.borrow().is_some() {
                 self.refused_last.set(f64::NEG_INFINITY);
                 self.reminded.set(f64::NEG_INFINITY);
@@ -405,7 +396,7 @@ impl Account {
 
     pub fn refusal(&self) -> Option<(f64, String)> {
         let Gone { why, of_way } = self.gone.borrow().clone()?;
-        let text = if of_way { why } else { format!("Telegram refuses the login of this account: {why}, log in again with /login, the token stays the same") };
+        let text = if of_way { why } else { format!("Telegram refuses the login of this account: {why}. Log in again with /login; the token stays the same.") };
         Some((utils::now() - self.refused_at.get(), text))
     }
 
@@ -431,8 +422,8 @@ impl Account {
         let body = self.app.schema.method("auth.logOut").map_or(Vec::new(), |d| d.id.to_le_bytes().to_vec());
         tokio::task::spawn_local(async move {
             if !same {
-                if let Err(e) = old.ask(body, Way::Once, LIMIT).await {
-                    crate::info!("[{id}] the login before could not be ended at Telegram: {e}");
+                if let Err(e) = old.ask(body, Way::Once, CALL_LIMIT).await {
+                    crate::info!("[{id}] The login before could not be ended at Telegram: {e}");
                 }
             }
             old.close();
@@ -468,7 +459,7 @@ impl Account {
             return;
         }
         if let Some((time, _)) = self.refusal() {
-            crate::notice!("[{}] the login works again after {time:.0}s", self.id);
+            crate::notice!("[{}] The login works again after {time:.0} s.", self.id);
             self.pool().close();
             self.connect();
         }
@@ -495,7 +486,7 @@ impl Account {
 
     fn note_dates(&self) -> bool {
         let news = self.peers.borrow_mut().dates(self.meter.get(Limit::KnownPeopleDays));
-        self.keep(news) < peers::DATES_AT_ONCE
+        self.keep(news) < DATES_AT_ONCE
     }
 
     pub fn look_at_dates(&self) {
@@ -509,7 +500,7 @@ impl Account {
         let news = self.peers.borrow_mut().forget_old();
         let count = self.keep(news);
         if count > 0 {
-            crate::info!("[{}] {count} people and chats without news for a long time were forgotten", self.id);
+            crate::info!("[{}] {count} people and chats without news for a long time were forgotten.", self.id);
         }
     }
 
@@ -528,7 +519,7 @@ impl Account {
     }
 
     pub async fn call(&self, method: &str, params: &Value) -> Result<Value, ApiError> {
-        self.call_within(method, params, LIMIT).await
+        self.call_within(method, params, CALL_LIMIT).await
     }
 
     pub async fn call_within(&self, method: &str, params: &Value, limit: f64) -> Result<Value, ApiError> {
@@ -541,8 +532,8 @@ impl Account {
     fn note_call(&self, method: &str, began: f64, failed: Option<&ApiError>) {
         let took = utils::now() - began;
         match failed {
-            None => crate::log_at!(if took > SLOW { log::INFO } else { log::DEBUG }, "[{}] Telegram answered {method} in {:.0} ms", self.id, took * 1000.0),
-            Some(e) if e.wait > 0 && !e.raw.is_empty() => crate::info!("[{}] Telegram wants a pause of {} s after {method} ({})", self.id, e.wait, e.raw),
+            None => crate::log_at!(if took > SLOW_ANSWER { log::INFO } else { log::DEBUG }, "[{}] Telegram answered {method} in {:.0} ms.", self.id, took * 1000.0),
+            Some(e) if e.wait > 0 && !e.raw.is_empty() => crate::info!("[{}] Telegram wants a pause of {} s after {method} ({}).", self.id, e.wait, e.raw),
             Some(e) => crate::debug!("[{}] {method} failed after {:.0} ms: {}", self.id, took * 1000.0, if e.raw.is_empty() { &e.text } else { &e.raw }),
         }
     }
@@ -564,7 +555,7 @@ impl Account {
             (whole, _) => self.pool().ask(whole.map_or(body, |w| w.1), way, limit).await.inspect_err(|e| self.look_at(key, e))?,
         };
         let kind = result_of(&self.app.schema, &def, params);
-        let answer = self.app.schema.read(&kind, &data).map_err(|e| ApiError::new(500, format!("Internal Server Error: {e}")))?;
+        let answer = self.app.schema.read(&kind, &data).map_err(|e| ApiError::new(500, format!("Internal Server Error: {e}.")))?;
         self.learn_from(&answer);
         if ticket.is_some() && link.is_none() {
             let news = if answer["updates"].is_object() { &answer["updates"] } else { &answer };
@@ -619,8 +610,8 @@ impl Account {
             Ok(x) => x,
             Err(e) => return Err(ApiError::bad(format!("{e:?}"))),
         };
-        let data = self.pool().ask(body, Way::Read, LIMIT).await?;
-        let answer = self.app.schema.read(&def.gives, &data).map_err(|e| ApiError::new(500, format!("Internal Server Error: {e}")))?;
+        let data = self.pool().ask(body, Way::Read, CALL_LIMIT).await?;
+        let answer = self.app.schema.read(&def.gives, &data).map_err(|e| ApiError::new(500, format!("Internal Server Error: {e}.")))?;
         self.learn_from(&answer);
         Ok(answer)
     }

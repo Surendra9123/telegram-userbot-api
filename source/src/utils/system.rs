@@ -3,13 +3,13 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
-use std::fs::{DirBuilder, File, OpenOptions};
+use std::fs::{DirBuilder, File, Metadata, OpenOptions};
 use std::io::Result;
 use std::path::Path;
 use tokio::net::TcpStream;
 
 #[cfg(unix)]
-use std::os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt};
 
 #[cfg(target_os = "linux")]
 pub use linux::*;
@@ -177,6 +177,11 @@ mod unix {
         OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path)
     }
 
+    pub fn stamp(about: &Metadata) -> [i128; 3] {
+        let at = |seconds: i64, more: i64| seconds as i128 * 1_000_000_000 + more as i128;
+        [about.ino() as i128 ^ (about.dev() as i128) << 64, at(about.mtime(), about.mtime_nsec()), at(about.ctime(), about.ctime_nsec())]
+    }
+
     pub fn read_at(file: &File, out: &mut [u8], from: u64) -> Result<()> {
         file.read_exact_at(out, from)
     }
@@ -202,7 +207,7 @@ mod unix {
 mod windows {
     use super::*;
     use std::os::windows::ffi::OsStrExt;
-    use std::os::windows::fs::FileExt;
+    use std::os::windows::fs::{FileExt, MetadataExt};
     use std::sync::OnceLock;
     use std::time::Instant;
     use tokio::signal::windows::{ctrl_c, ctrl_close};
@@ -256,6 +261,12 @@ mod windows {
 
     pub fn open_to_read(path: &Path) -> Result<File> {
         File::open(path)
+    }
+
+    pub fn stamp(about: &Metadata) -> [i128; 3] {
+        const TO_1970: i128 = 116_444_736_000_000_000;
+        let at = |ticks: u64| (ticks as i128 - TO_1970) * 100;
+        [0, at(about.creation_time()), at(about.last_write_time())]
     }
 
     pub fn read_at(file: &File, mut out: &mut [u8], mut from: u64) -> Result<()> {

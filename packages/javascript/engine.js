@@ -11,12 +11,10 @@ import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { debuglog } from "node:util";
+import { FIRST_REST, LAST_UPDATES, LAST_WORDS, LONGEST_REST, USUAL_NAMES } from "./constants.js";
 import { files, lists } from "./tables.js";
 
 const FILES = new Set([...files, "media"]);
-const USUAL_NAMES = { photo: "photo.jpg", video: "video.mp4", audio: "audio.mp3", voice: "voice.ogg", animation: "animation.mp4", video_note: "video.mp4", sticker: "sticker.webp", thumbnail: "photo.jpg", cover: "photo.jpg" };
-const LAST_WORDS = 20_000;
-const LAST_UPDATES = 500;
 export const log = debuglog("telegram-userbot-api");
 
 export class ApiError extends Error {
@@ -46,7 +44,7 @@ export function programPath() {
     const about = createRequire(import.meta.url).resolve(`telegram-userbot-api-${place}/package.json`);
     return join(dirname(about), "bin", process.platform === "win32" ? "userbot_api.exe" : "userbot_api");
   } catch {
-    throw new ApiError(`there is no program for ${place}. Install the package again without --omit=optional. It works on Linux (not Alpine), macOS and Windows`);
+    throw new ApiError(`There is no program for ${place}. Install the package again without --omit=optional. It works on Linux (not Alpine), macOS and Windows.`);
   }
 }
 
@@ -91,7 +89,7 @@ export class Engine {
     this.number = 0;
     this.ending = false;
     this.worked = false;
-    this.rest = 1000;
+    this.rest = FIRST_REST;
     this.lastWords = "";
     this.lastUpdates = new Set();
     this.program = programPath();
@@ -102,17 +100,17 @@ export class Engine {
     const child = spawn(this.program, ["pipe", this.folder], { env: { ...process.env, ...this.environment }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     const before = new Set(this.lastUpdates);
     this.child = child;
-    log("the engine %s runs with process id %s, its own log is %s", this.program, child.pid, join(this.folder, "userbot_api.log"));
+    log("The engine %s runs with process id %s; see %s for its own log.", this.program, child.pid, join(this.folder, "userbot_api.log"));
     child.stdin.on("error", () => {});
     child.on("error", (problem) => (this.lastWords = problem.message));
     createInterface({ input: child.stderr }).on("line", (line) => {
       this.lastWords = line.trim() || this.lastWords;
-      log("the engine says: %s", line);
+      log("The engine says: %s", line);
     });
     createInterface({ input: child.stdout }).on("line", (line) => this.read(JSON.parse(line), line, before));
     this.closed = new Promise((done) => {
       child.on("close", (code, signal) => {
-        log("the engine has ended with %s", signal ?? code);
+        log("The engine has ended with %s.", signal ?? code);
         done();
         this.gone();
       });
@@ -121,14 +119,14 @@ export class Engine {
 
   read(line, raw, before) {
     this.worked = true;
-    this.rest = 1000;
+    this.rest = FIRST_REST;
     const asked = this.answers.get(line.id);
     if (line.update) {
       const same = raw.slice(raw.indexOf('"update":'));
       if (before.has(same)) return;
       this.lastUpdates.add(same);
       if (this.lastUpdates.size > LAST_UPDATES) this.lastUpdates.delete(this.lastUpdates.values().next().value);
-      if (log.enabled) log("update %s for account %s: %s, for handlers %s", line.update.update_id, line.account, Object.keys(line.update).filter((name) => name !== "update_id"), line.for);
+      if (log.enabled) log("Update %s for account %s: %s, for handlers %s.", line.update.update_id, line.account, Object.keys(line.update).filter((name) => name !== "update_id"), line.for);
       this.onUpdate(line.update, line.for ?? []);
     } else if (!asked) this.onProblem(problemOf(line));
     else {
@@ -143,21 +141,21 @@ export class Engine {
   gone() {
     const lost = [...this.answers.values()];
     this.answers.clear();
-    const why = this.lastWords || "the program has ended";
-    for (const asked of lost) asked.fail(this.worked ? new OutcomeUnknown(`${why}, it is unknown whether this request was carried out`) : new ApiError(why));
+    const why = (this.lastWords || "The program has ended.").replace(/\.+$/, "");
+    for (const asked of lost) asked.fail(this.worked ? new OutcomeUnknown(`${why}; it is unknown whether this request was carried out.`) : new ApiError(`${why}.`));
     if (this.ending || !this.worked) return;
-    console.error(`Telegram Userbot API: ${why}, starting it again`);
+    console.error(`Telegram Userbot API: ${why}. Starting it again.`);
     setTimeout(() => {
       if (this.ending) return;
       this.start();
       this.onRestart();
     }, this.rest);
-    this.rest = Math.min(this.rest * 2, 30_000);
+    this.rest = Math.min(this.rest * 2, LONGEST_REST);
   }
 
   send(asked) {
     if (this.ending || this.child.exitCode !== null || this.child.signalCode !== null) {
-      asked.fail(new ApiError(this.lastWords || "the program has ended"));
+      asked.fail(new ApiError(this.lastWords || "The program has ended."));
       return;
     }
     const id = ++this.number;
@@ -175,7 +173,7 @@ export class Engine {
       said = problem.message;
       throw problem;
     } finally {
-      if (log.enabled) log("%s(%s): %s after %d ms", method, Object.keys(ready).join(", "), said, Math.round(performance.now() - began));
+      if (log.enabled) log("%s(%s) took %d ms: %s", method, Object.keys(ready).join(", "), Math.round(performance.now() - began), said);
       if (copied) clean();
     }
   }

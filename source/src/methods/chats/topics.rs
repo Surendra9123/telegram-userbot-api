@@ -4,6 +4,8 @@
 // SPDX-License-Identifier: MIT
 
 use crate::accounts::{Account, ApiError};
+use crate::constants::methods::PAGE;
+use crate::constants::telegram::GENERAL_TOPIC;
 use crate::methods::errors::plainly;
 use crate::methods::messages::manage;
 use crate::methods::params::{target, Params};
@@ -11,9 +13,6 @@ use crate::methods::repeat;
 use crate::utils;
 use serde_json::{json, Map, Value};
 use std::rc::Rc;
-
-const GENERAL: i64 = 1;
-const MOST: i64 = 100;
 
 pub fn icon(from: &Value) -> Value {
     let mut out = Map::new();
@@ -51,7 +50,7 @@ pub async fn create(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError
     }
     let answer = me.call("messages.createForumTopic", &ask).await.map_err(|e| plainly(e, ""))?;
     let made = answer["updates"].as_array().into_iter().flatten().map(|u| &u["message"]).find(|m| m["action"]["_"] == "messageActionTopicCreate");
-    let made = made.ok_or_else(|| ApiError::new(500, "Internal Server Error: the topic was created, but Telegram did not describe it"))?;
+    let made = made.ok_or_else(|| ApiError::new(500, "Internal Server Error: the topic was created, but Telegram did not describe it."))?;
     let mut out = icon(&made["action"]);
     out["message_thread_id"] = made["id"].clone();
     Ok(out)
@@ -88,7 +87,7 @@ pub async fn general(me: &Rc<Account>, params: &Params, what: &str) -> Result<Va
         "hide" => json!({ "hidden": true }),
         _ => json!({ "hidden": false }),
     };
-    change(me, params, GENERAL, more).await
+    change(me, params, GENERAL_TOPIC, more).await
 }
 
 pub async fn close(me: &Rc<Account>, params: &Params, closed: bool) -> Result<Value, ApiError> {
@@ -101,14 +100,14 @@ pub async fn delete(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError
 }
 
 pub async fn unpin(me: &Rc<Account>, params: &Params, general: bool) -> Result<Value, ApiError> {
-    let thread = if general { GENERAL } else { thread(params)? };
+    let thread = if general { GENERAL_TOPIC } else { thread(params)? };
     manage::unpin_all(me, params, Some(thread)).await
 }
 
 pub async fn list(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let chat = target(me, params, "chat_id").await?;
     let number = |name: &str| params.int(name).unwrap_or(0);
-    let mut ask = json!({ "peer": chat, "offset_date": number("offset_date"), "offset_id": number("offset_id"), "offset_topic": number("offset_topic"), "limit": params.limit(MOST) });
+    let mut ask = json!({ "peer": chat, "offset_date": number("offset_date"), "offset_id": number("offset_id"), "offset_topic": number("offset_topic"), "limit": params.limit(PAGE) });
     if let Some(query) = params.text("query") {
         ask["q"] = query.into();
     }

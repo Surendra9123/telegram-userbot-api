@@ -4,14 +4,13 @@
 // SPDX-License-Identifier: MIT
 
 use crate::accounts::{Account, ApiError};
+use crate::constants::methods::EMOJI_AT_ONCE;
 use crate::methods::params::Params;
 use crate::methods::set;
 use crate::schema::encode::number;
 use crate::shapes::file::sticker_in;
 use serde_json::{json, Map, Value};
 use std::rc::Rc;
-
-const MOST_EMOJI: usize = 200;
 
 pub async fn mine(me: &Rc<Account>) -> Result<Value, ApiError> {
     let answer = me.call("messages.getAllStickers", &json!({ "hash": 0 })).await?;
@@ -56,8 +55,8 @@ pub async fn topic_icons(me: &Rc<Account>) -> Result<Value, ApiError> {
 
 pub async fn custom_emoji(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let ids: Vec<i64> = params.whole("custom_emoji_ids")?.as_ref().and_then(Value::as_array).into_iter().flatten().filter_map(number).collect();
-    if ids.is_empty() || ids.len() > MOST_EMOJI {
-        return Err(ApiError::bad(format!("custom_emoji_ids must have 1 to {MOST_EMOJI} identifiers")));
+    if ids.is_empty() || ids.len() > EMOJI_AT_ONCE {
+        return Err(ApiError::bad(format!("custom_emoji_ids must have 1 to {EMOJI_AT_ONCE} identifiers.")));
     }
     let answer = me.call("messages.getCustomEmojiDocuments", &json!({ "document_id": ids })).await?;
     Ok(answer.as_array().into_iter().flatten().filter_map(|d| sticker_in(d, None, me.id)).collect())

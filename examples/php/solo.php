@@ -20,7 +20,7 @@ class Solo
     private function read(): array
     {
         $line = fgets($this->pipes[1]);
-        return $line === false ? throw new RuntimeException('the program has ended') : json_decode($line, true);
+        return $line === false ? throw new RuntimeException('The program has ended.') : json_decode($line, true);
     }
 
     public function call(string $method, array $params = []): mixed

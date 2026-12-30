@@ -6,17 +6,13 @@
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
+import { CODE_WAYS, ENDINGS, KEYS_FROM, WITH_FILES } from "./constants.js";
 import { ApiError, Engine, OutcomeUnknown, log } from "./engine.js";
 import { Desk, TimeoutError, plugins } from "./events.js";
 import * as filters from "./filters.js";
 import { ContinuePropagation, StopPropagation, addMethods, wrap, withStyle } from "./objects.js";
 import { updates } from "./tables.js";
 import { Terminal } from "./terminal.js";
-
-const ENDINGS = { photo: "jpg", video: "mp4", animation: "mp4", video_note: "mp4", audio: "mp3", voice: "ogg", sticker: "webp" };
-const WITH_FILES = ["document", "photo", "video", "animation", "audio", "voice", "video_note", "sticker"];
-const WHERE = "https://my.telegram.org";
-const WAYS = { app: "in your Telegram app", sms: "by SMS", call: "by a phone call", emailcode: "by email" };
 
 const cleanName = (name) => (name ?? "").split(/[\\/]/).pop().replace(/[\x00-\x1f<>:"|?*]/g, "_").replace(/^\.+/, "").trim().slice(0, 200);
 
@@ -30,7 +26,7 @@ function fileIn(what) {
     }
   }
   if (what.file_id) return [what.file_id, cleanName(what.file_name) || "file"];
-  throw new ApiError("there is no file in this message");
+  throw new ApiError("There is no file in this message.");
 }
 
 function freePlace(path) {
@@ -233,7 +229,7 @@ export class Client {
     const there = existsSync(settings) ? readFileSync(settings, "utf8") : "";
     const missing = Object.keys(given).filter((name) => !this.sessionString && !given[name] && !new RegExp(`^\\s*${name}\\s*=\\s*\\S`, "m").test(there));
     if (missing.length) {
-      console.log(`Get your own api_id and api_hash at ${WHERE} under "API development tools"`);
+      console.log(`Get your own api_id and api_hash at ${KEYS_FROM} under "API development tools".`);
       const typed = { API_ID: () => terminal.ask("api_id: ", /^\d+$/), API_HASH: () => terminal.ask("api_hash: ", /^[0-9a-f]{32}$/i) };
       let lines = there && !there.endsWith("\n") ? "\n" : "";
       for (const name of missing) lines += `${name}=${await typed[name]()}\n`;
@@ -261,8 +257,8 @@ export class Client {
     const { login, user } = await this.#logIn(engine, terminal);
     this.me = wrap(user, "User", this);
     this.#account = this.me.id;
-    log("logged in as account %s", this.#account);
-    if (login) console.log("Logged in as", this.me.fullName);
+    log("Logged in as account %s.", this.#account);
+    if (login) console.log(`Logged in as ${this.me.fullName}.`);
     else if (this.proxy || this.transport) await engine.ask("setProxy", this.#way(), this.#account);
   }
 
@@ -271,7 +267,7 @@ export class Client {
   }
 
   async #logIn(engine, terminal) {
-    const showWay = (state) => state.state === "code" && console.log(`Telegram has sent you a code ${WAYS[state.sent_by] ?? ""}`.trimEnd());
+    const showWay = (state) => state.state === "code" && console.log(`${`Telegram has sent you a code ${CODE_WAYS[state.sent_by] ?? ""}`.trimEnd()}.`);
     let state;
     while (!state) {
       try {
@@ -284,7 +280,7 @@ export class Client {
         showWay(state);
       } catch (problem) {
         if (problem.message.includes("API_ID")) {
-          throw new ApiError(`apiId and apiHash do not belong together, look at ${WHERE}. If you typed them here, delete ${join(this.folder, ".env")} and start again`);
+          throw new ApiError(`apiId and apiHash do not belong together. Look at ${KEYS_FROM}. If you typed them here, delete ${join(this.folder, ".env")} and start again.`);
         }
         if (this.botToken || this.sessionString || this.phoneNumber || !/phone number is wrong|bot token/.test(problem.message)) throw problem;
         console.log(problem.message);

@@ -4,6 +4,8 @@
 // SPDX-License-Identifier: MIT
 
 use crate::accounts::ApiError;
+use crate::constants::network::{INNER_NAMES, TRUST_FOR, WEB_ANSWER_LIMIT, WEB_CONNECT_LIMIT, WEB_MOVES, WEB_NAME};
+use crate::constants::texts::INSIDE_ADDRESS;
 use crate::engine::pause;
 use crate::files::source::{Given, Room, Spool};
 use crate::utils;
@@ -30,13 +32,6 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio_rustls::client::TlsStream;
 use tokio_rustls::TlsConnector;
-
-const CONNECT_LIMIT: f64 = 5.0;
-const ANSWER_LIMIT: f64 = 30.0;
-const MOVES: usize = 6;
-const TRUST_FOR: f64 = 86400.0;
-pub const INSIDE: &str = "addresses inside this server or its network are not allowed";
-const NAME: &str = "Mozilla/5.0 (compatible; UserbotAPI)";
 
 trait Wire: AsyncRead + AsyncWrite + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Unpin> Wire for T {}
@@ -128,6 +123,15 @@ fn is_public(ip: IpAddr) -> bool {
     }
 }
 
+pub fn is_outside(url: &str) -> bool {
+    let named = |host: &str| {
+        let host = host.trim_end_matches('.').to_ascii_lowercase();
+        host.rsplit_once('.').is_some_and(|(_, last)| last.bytes().any(|b| b.is_ascii_alphabetic()) && !last.starts_with("0x") && !INNER_NAMES.contains(&last))
+    };
+    let Ok(address) = Address::parse(url) else { return false };
+    url.contains("://") && address.login.is_none() && address.host.parse().map_or_else(|_| named(&address.host), is_public)
+}
+
 impl Trust {
     pub fn allows(&self, ip: IpAddr) -> bool {
         self.inside.get() || is_public(ip) && UdpSocket::bind((ip, 0)).is_err()
@@ -143,7 +147,7 @@ impl Trust {
 
     async fn secure_with(&self, config: Trusted, host: &str, stream: TcpStream) -> Result<TlsStream<TcpStream>, String> {
         let name = ServerName::try_from(host.to_string()).map_err(|e| e.to_string())?;
-        within(CONNECT_LIMIT * 2.0, "SSL error", TlsConnector::from(config).connect(name, stream)).await
+        within(WEB_CONNECT_LIMIT * 2.0, "SSL error", TlsConnector::from(config).connect(name, stream)).await
     }
 
     async fn usual(&self) -> Result<Trusted, String> {
@@ -212,24 +216,24 @@ impl Address {
     }
 
     pub async fn find(&self, trust: &Trust) -> Result<Vec<IpAddr>, String> {
-        let found = within(CONNECT_LIMIT, "failed to resolve host", tokio::net::lookup_host((self.host.as_str(), self.port))).await?;
+        let found = within(WEB_CONNECT_LIMIT, "failed to resolve host", tokio::net::lookup_host((self.host.as_str(), self.port))).await?;
         let all: Vec<IpAddr> = found.map(|a| a.ip()).collect();
         if all.is_empty() {
             return Err("failed to resolve host".into());
         }
         let good: Vec<IpAddr> = all.into_iter().filter(|ip| trust.allows(*ip)).collect();
-        if good.is_empty() { Err(INSIDE.into()) } else { Ok(good) }
+        if good.is_empty() { Err(INSIDE_ADDRESS.into()) } else { Ok(good) }
     }
 
     pub async fn open(&self, ip: Option<IpAddr>, trust: &Trust, own: Option<Trusted>) -> Result<(Line, IpAddr), String> {
         let ways = match ip {
-            Some(ip) if !trust.allows(ip) => return Err(INSIDE.into()),
+            Some(ip) if !trust.allows(ip) => return Err(INSIDE_ADDRESS.into()),
             Some(ip) => vec![ip],
             None => self.find(trust).await?,
         };
         let mut last = String::new();
         for ip in ways {
-            let stream = match within(CONNECT_LIMIT, "connection failed", TcpStream::connect(SocketAddr::new(ip, self.port))).await {
+            let stream = match within(WEB_CONNECT_LIMIT, "connection failed", TcpStream::connect(SocketAddr::new(ip, self.port))).await {
                 Ok(stream) => stream,
                 Err(e) => {
                     last = e;
@@ -278,10 +282,10 @@ fn name_in(response: &Response<Incoming>, address: &Address) -> String {
 pub async fn fetch(trust: &Trust, url: &str, room: Room) -> Result<Given, ApiError> {
     let failed = |e: String| ApiError::bad(format!("failed to get HTTP URL content ({e})"));
     let mut address = Address::parse(url).map_err(|e| ApiError::bad(format!("wrong HTTP URL specified ({e})")))?;
-    for _ in 0..MOVES {
+    for _ in 0..WEB_MOVES {
         let (mut line, _) = address.open(None, trust, None).await.map_err(failed)?;
-        let request = address.request("GET").header(USER_AGENT, NAME).header(ACCEPT, "*/*").body(Full::default()).map_err(|e| failed(e.to_string()))?;
-        let mut response = within(ANSWER_LIMIT, "no answer", line.send_request(request)).await.map_err(failed)?;
+        let request = address.request("GET").header(USER_AGENT, WEB_NAME).header(ACCEPT, "*/*").body(Full::default()).map_err(|e| failed(e.to_string()))?;
+        let mut response = within(WEB_ANSWER_LIMIT, "no answer", line.send_request(request)).await.map_err(failed)?;
         if response.status().is_redirection() {
             let place = response.headers().get(LOCATION).and_then(|v| v.to_str().ok()).ok_or_else(|| failed(response.status().to_string()))?;
             address = address.next(place).map_err(failed)?;
@@ -296,14 +300,14 @@ pub async fn fetch(trust: &Trust, url: &str, room: Room) -> Result<Given, ApiErr
         loop {
             let frame = tokio::select! {
                 frame = response.frame() => frame,
-                _ = pause(ANSWER_LIMIT) => return Err(failed("no more data".into())),
+                _ = pause(WEB_ANSWER_LIMIT) => return Err(failed("no more data".into())),
             };
             let Some(frame) = frame else { break };
             if let Ok(data) = frame.map_err(|e| failed(e.to_string()))?.into_data() {
                 spool.add(&data).await?;
             }
         }
-        return Ok(Given { name, mime, data: spool.done().await? });
+        return Ok(Given { name, mime, data: spool.done().await?, origin: None });
     }
     Err(failed("too many redirects".into()))
 }

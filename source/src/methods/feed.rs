@@ -5,8 +5,9 @@
 
 use super::params::Params;
 use super::table::{self, done, listed, noted, picked, put_yes, Row};
-use crate::accounts::peers::{chat_id_of, CHANNEL_BASE};
+use crate::accounts::peers::chat_id_of;
 use crate::accounts::{Account, ApiError};
+use crate::constants::telegram::CHANNEL_BASE;
 use crate::files::id::Place;
 use crate::shapes::file;
 use crate::text::from_telegram;

@@ -27,7 +27,7 @@ pub async fn ephemeral(me: &Rc<Account>, params: &Params, what: &str) -> Result<
         "text" => words(me, params, &mut ask)?,
         "caption" => media::caption(me, params, &mut ask)?,
         "media" => {
-            let Some(Value::Object(item)) = params.whole("media")? else { return Err(ApiError::bad("media must be an object")) };
+            let Some(Value::Object(item)) = params.whole("media")? else { return Err(ApiError::bad("media must be an object.")) };
             let item = Params { all: item, files: params.files.clone() };
             let kind = item.text("type").unwrap_or_default();
             let mut known = Vec::new();

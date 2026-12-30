@@ -5,9 +5,13 @@
 
 use super::send::{deliver, flags, formatted, message_of, messages_of};
 use crate::accounts::{Account, ApiError};
+use crate::constants::formats::ALBUM_KINDS;
+use crate::constants::methods::{MEDIA_TRIES, MOST_IN_ALBUM, UPLOAD_LIMIT, VIDEO_NOTE_SIDE};
+use crate::constants::telegram::VIEW_ONCE;
+use crate::constants::texts::{FILE_ERRORS, REFUSED_LINKS};
 use crate::files::id::FileId;
 use crate::files::source::{ending_of, Given, Source};
-use crate::files::upload::upload;
+use crate::files::upload::{forget, shared, upload};
 use crate::files::{is_old, reference, renew};
 use crate::methods::bots::business;
 use crate::methods::errors::{friendly, unknown_number};
@@ -22,17 +26,12 @@ use std::future::Future;
 use std::rc::Rc;
 use tokio::task::JoinSet;
 
-const ROUND: i64 = 384;
-const LIMIT: f64 = 120.0;
-const TRIES: usize = 3;
-const MOST_IN_ALBUM: usize = 10;
-const ALBUM: [&str; 5] = ["photo", "video", "live_photo", "audio", "document"];
-const ONCE: i64 = 0x7fff_ffff;
-
 pub struct Media {
     pub ask: Value,
     pub known: Vec<FileId>,
     pub is_new: bool,
+    is_link: bool,
+    began: f64,
 }
 
 pub fn file_id(me: &Account, text: &str) -> Result<FileId, ApiError> {
@@ -41,7 +40,7 @@ pub fn file_id(me: &Account, text: &str) -> Result<FileId, ApiError> {
         file.place.account = me.id;
     }
     if file.place.account != me.id {
-        return Err(ApiError::bad("wrong file identifier, it belongs to another account"));
+        return Err(ApiError::bad("wrong file identifier; it belongs to another account."));
     }
     Ok(file)
 }
@@ -68,8 +67,8 @@ pub async fn source(me: &Account, params: &Params, field: &str) -> Result<Option
     let lower = text.get(..8).unwrap_or(&text).to_ascii_lowercase();
     let most = me.meter.bytes(crate::config::Limit::UploadMb);
     Ok(Some(match text.split_once("://") {
-        Some(("attach", name)) => Source::New(params.files.get(name).cloned().ok_or_else(|| ApiError::bad(format!("there is no file named {name} in the request")))?),
-        Some(("file", _)) if !me.app.cfg().local_files => return Err(ApiError::bad("files of this server cannot be used, upload the file instead")),
+        Some(("attach", name)) => Source::New(params.files.get(name).cloned().ok_or_else(|| ApiError::bad(format!("there is no file named {name} in the request.")))?),
+        Some(("file", _)) if !me.app.cfg().local_files => return Err(ApiError::bad("files of this server cannot be used; upload the file instead.")),
         Some(("file", path)) => match Given::local(path, most).await {
             Err(_) if path.contains('%') => Source::New(Given::local(&http::unescaped(path), most).await?),
             other => Source::New(other?),
@@ -97,7 +96,7 @@ fn attributes(kind: &str, params: &Params, name: &str) -> Vec<Value> {
         "video" => vec![video(json!({ "supports_streaming": params.flag("supports_streaming") }))],
         "animation" => vec![video(json!({})), json!({ "_": "documentAttributeAnimated" })],
         "video_note" => {
-            let side = params.int("length").filter(|n| *n > 0).unwrap_or(ROUND);
+            let side = params.int("length").filter(|n| *n > 0).unwrap_or(VIDEO_NOTE_SIDE);
             return vec![video(json!({ "round_message": true, "w": side, "h": side }))];
         }
         "voice" => {
@@ -143,8 +142,8 @@ fn mime_for(kind: &str, given: &Given) -> String {
 async fn thumbnail(me: &Rc<Account>, params: &Params) -> Result<Option<Value>, ApiError> {
     let name = if params.get("thumbnail").is_some() || params.files.contains_key("thumbnail") { "thumbnail" } else { "thumb" };
     match source(me, params, name).await? {
-        Some(Source::New(given)) => upload(me, &given).await.map(Some),
-        Some(Source::Known(_)) => Err(ApiError::bad("a thumbnail must be a new file")),
+        Some(Source::New(given)) => shared(me, &given).await.map(Some),
+        Some(Source::Known(_)) => Err(ApiError::bad("a thumbnail must be a new file.")),
         None => Ok(None),
     }
 }
@@ -165,14 +164,14 @@ fn spoiled(ask: &mut Value, params: &Params) {
     if params.flag("has_spoiler") {
         ask["spoiler"] = true.into();
     }
-    if let Some(seconds) = params.int("ttl_seconds").filter(|n| *n > 0).or(params.flag("view_once").then_some(ONCE)) {
+    if let Some(seconds) = params.int("ttl_seconds").filter(|n| *n > 0).or(params.flag("view_once").then_some(VIEW_ONCE)) {
         ask["ttl_seconds"] = seconds.into();
     }
 }
 
 async fn live(me: &Rc<Account>, field: &str, params: &Params, chat: &Value) -> Result<Media, ApiError> {
     let missing = |what: &str| ApiError::bad(format!("there is no {what} in the request"));
-    let mut media = Media { ask: json!({}), known: Vec::new(), is_new: false };
+    let mut media = Media { ask: json!({}), known: Vec::new(), is_new: false, is_link: false, began: utils::now() };
     let video = match source(me, params, field).await?.ok_or_else(|| missing("live photo"))? {
         Source::Known(file) if file.can_be("video") => {
             let id = file.input(&reference(me, &file));
@@ -204,9 +203,36 @@ async fn live(me: &Rc<Account>, field: &str, params: &Params, chat: &Value) -> R
     Ok(media)
 }
 
-async fn build(me: &Rc<Account>, kind: &str, field: &str, params: &Params, chat: &Value, in_album: bool) -> Result<Media, ApiError> {
+fn link(params: &Params, field: &str) -> Option<String> {
+    let text = params.text(field).filter(|_| !params.files.contains_key(field))?;
+    web::is_outside(&text).then_some(text)
+}
+
+fn is_old_upload(me: &Account, media: &Media, e: &ApiError) -> bool {
+    if !media.is_new || !FILE_ERRORS.iter().any(|part| e.text.contains(part)) {
+        return false;
+    }
+    let used: Vec<i64> = ["file", "thumb"].iter().filter_map(|name| media.ask[*name]["id"].as_i64()).collect();
+    forget(me, &used, media.began)
+}
+
+fn is_refused(me: &Account, media: &Media, e: &ApiError) -> bool {
+    let is_refused = media.is_link && REFUSED_LINKS.iter().any(|part| e.text.contains(part));
+    if is_refused {
+        crate::debug!("[{}] Telegram cannot use the link to a picture ({}); it is loaded here.", me.id, utils::unended(&e.text));
+    }
+    is_refused
+}
+
+async fn build(me: &Rc<Account>, kind: &str, field: &str, params: &Params, chat: &Value, in_album: bool, by_link: bool) -> Result<Media, ApiError> {
+    let began = utils::now();
     if kind == "live_photo" {
         return live(me, field, params, chat).await;
+    }
+    if let Some(url) = link(params, field).filter(|_| by_link && kind == "photo") {
+        let mut ask = json!({ "_": "inputMediaPhotoExternal", "url": url });
+        spoiled(&mut ask, params);
+        return Ok(Media { ask, known: Vec::new(), is_new: true, is_link: true, began });
     }
     let found = source(me, params, field).await?.ok_or_else(|| ApiError::bad(format!("there is no {} in the request", kind.replace('_', " "))))?;
     let mut known = Vec::new();
@@ -220,7 +246,7 @@ async fn build(me: &Rc<Account>, kind: &str, field: &str, params: &Params, chat:
             known.push(*file);
             json!({ "_": if kind == "photo" { "inputMediaPhoto" } else { "inputMediaDocument" }, "id": id })
         }
-        Source::New(given) if kind == "photo" => json!({ "_": "inputMediaUploadedPhoto", "file": upload(me, &given).await? }),
+        Source::New(given) if kind == "photo" => json!({ "_": "inputMediaUploadedPhoto", "file": shared(me, &given).await? }),
         Source::New(mut given) => {
             if let Some(name) = params.text("file_name").filter(|n| !n.trim().is_empty()) {
                 given.name = name;
@@ -230,7 +256,7 @@ async fn build(me: &Rc<Account>, kind: &str, field: &str, params: &Params, chat:
                 let ending = ending_of(&mime);
                 given.name = format!("{kind}{}{ending}", if ending.is_empty() { "" } else { "." });
             }
-            let (file, thumb) = tokio::try_join!(upload(me, &given), thumbnail(me, params))?;
+            let (file, thumb) = tokio::try_join!(shared(me, &given), thumbnail(me, params))?;
             let mut out = json!({ "_": "inputMediaUploadedDocument", "file": file, "mime_type": mime, "attributes": attributes(kind, params, &given.name) });
             if let Some(thumb) = thumb {
                 out["thumb"] = thumb;
@@ -256,7 +282,7 @@ async fn build(me: &Rc<Account>, kind: &str, field: &str, params: &Params, chat:
     if ["photo", "video", "animation", "video_note", "voice"].contains(&kind) {
         spoiled(&mut ask, params);
     }
-    Ok(Media { ask, known, is_new })
+    Ok(Media { ask, known, is_new, is_link: false, began })
 }
 
 fn replace(value: &mut Value, id: i64, reference: &str) {
@@ -288,14 +314,14 @@ pub async fn stored(me: &Rc<Account>, chat: &Value, media: Value) -> Result<Valu
     if let Some(link) = business::here() {
         ask["business_connection_id"] = link.id.into();
     }
-    let answer = me.call_within("messages.uploadMedia", &ask, LIMIT).await?;
+    let answer = me.call_within("messages.uploadMedia", &ask, UPLOAD_LIMIT).await?;
     let (kind, input, found) = match answer["_"].as_str() {
         Some("messageMediaPhoto") => ("inputMediaPhoto", "inputPhoto", &answer["photo"]),
         Some("messageMediaDocument") => ("inputMediaDocument", "inputDocument", &answer["document"]),
         _ => (" ", " ", &Value::Null),
     };
     if !found["id"].is_i64() {
-        return Err(ApiError::new(500, "Internal Server Error: Telegram did not keep the file"));
+        return Err(ApiError::new(500, "Internal Server Error: Telegram did not keep the file."));
     }
     let id = json!({ "_": input, "id": found["id"], "access_hash": found["access_hash"], "file_reference": found["file_reference"] });
     let mut out = json!({ "_": kind, "id": id });
@@ -321,22 +347,24 @@ pub fn caption(me: &Account, params: &Params, ask: &mut Value) -> Result<(), Api
 }
 
 pub async fn kept(me: &Rc<Account>, kind: &str, field: &str, item: &Params, chat: &Value, known: &mut Vec<FileId>) -> Result<Value, ApiError> {
-    let mut tries = 0;
+    let (mut tries, mut by_link) = (0, true);
     loop {
-        let mut media = build(me, kind, field, item, chat, false).await?;
+        let mut media = build(me, kind, field, item, chat, false, by_link).await?;
         if !media.is_new {
             known.append(&mut media.known);
             return Ok(media.ask["id"].take());
         }
-        match stored(me, chat, media.ask).await {
-            Err(e) if lost_parts(&e.text) && tries < TRIES => tries += 1,
+        match stored(me, chat, media.ask.clone()).await {
+            Err(e) if is_refused(me, &media, &e) => by_link = false,
+            Err(e) if again(me, &media, &e) && tries < MEDIA_TRIES => tries += 1,
             other => return other.map(|mut m| m["id"].take()).map_err(|e| friendly(e, kind)),
         }
     }
 }
 
-fn lost_parts(text: &str) -> bool {
-    text.contains("FILE_PART") || text.contains("FILE_ID_INVALID")
+fn again(me: &Account, media: &Media, e: &ApiError) -> bool {
+    let is_old = is_old_upload(me, media, e);
+    is_old || media.is_new && ["FILE_PART", "FILE_ID_INVALID"].iter().any(|part| e.text.contains(part))
 }
 
 pub async fn sent(me: &Rc<Account>, params: &Params, ask: Value, what: &str) -> Result<Value, ApiError> {
@@ -350,21 +378,21 @@ pub async fn sent_with(me: &Rc<Account>, params: &Params, method: &str, ask: Val
     if let (Some(whole), Value::Object(ask)) = (whole.as_object_mut(), ask) {
         whole.extend(ask);
     }
-    let answer = deliver(me, params, method, &mut whole, LIMIT).await.map_err(|e| friendly(e, what))?;
+    let answer = deliver(me, params, method, &mut whole, UPLOAD_LIMIT).await.map_err(|e| friendly(e, what))?;
     message_of(me, &answer, random_id).ok_or_else(unknown_number)
 }
 
 pub async fn paid(me: &Rc<Account>, params: &Params, chat: &Value) -> Result<Value, ApiError> {
-    let Some(Value::Array(items)) = params.whole("media")? else { return Err(ApiError::bad("media must be a list")) };
+    let Some(Value::Array(items)) = params.whole("media")? else { return Err(ApiError::bad("media must be a list.")) };
     if items.is_empty() || items.len() > MOST_IN_ALBUM {
-        return Err(ApiError::bad(format!("paid media must have 1 to {MOST_IN_ALBUM} parts")));
+        return Err(ApiError::bad(format!("paid media must have 1 to {MOST_IN_ALBUM} parts.")));
     }
     let mut all = Vec::new();
     for item in items {
-        let Value::Object(item) = item else { return Err(ApiError::bad("every part of media must be an object")) };
+        let Value::Object(item) = item else { return Err(ApiError::bad("every part of media must be an object.")) };
         let item = Params { all: item, files: params.files.clone() };
         if !item.text("type").is_some_and(|t| t == "photo" || t == "video") {
-            return Err(ApiError::bad("type of paid media must be photo or video"));
+            return Err(ApiError::bad("type of paid media must be photo or video."));
         }
         all.push(part_of_album(me.clone(), chat.clone(), item).await?.0["media"].take());
     }
@@ -378,7 +406,7 @@ pub async fn paid(me: &Rc<Account>, params: &Params, chat: &Value) -> Result<Val
 
 pub async fn picture(me: &Rc<Account>, params: &Params, field: &str) -> Result<Value, ApiError> {
     if has(params, "animation") {
-        let Some(Source::New(video)) = source(me, params, "animation").await? else { return Err(ApiError::bad("the animation of a profile photo must be a new file")) };
+        let Some(Source::New(video)) = source(me, params, "animation").await? else { return Err(ApiError::bad("the animation of a profile photo must be a new file.")) };
         return Ok(json!({ "_": "inputChatUploadedPhoto", "video": upload(me, &video).await?, "video_start_ts": params.real("main_frame_timestamp").unwrap_or(0.0) }));
     }
     match source(me, params, field).await? {
@@ -401,9 +429,9 @@ pub async fn one(me: &Rc<Account>, kind: &str, field: &str, params: &Params, cha
     let send = |media: Value| async move {
         let mut ask = ask.clone();
         ask["media"] = media;
-        deliver(me, params, "messages.sendMedia", &mut ask, LIMIT).await
+        deliver(me, params, "messages.sendMedia", &mut ask, UPLOAD_LIMIT).await
     };
-    let answer = attempt(me, kind, field, params, chat, send).await.map_err(|e| friendly(e, kind))?;
+    let answer = attempt(me, kind, field, params, chat, true, send).await.map_err(|e| friendly(e, kind))?;
     let sent = message_of(me, &answer, random_id).ok_or_else(unknown_number)?;
     if kind == "animation" && params.flag("unsave") {
         if let Some(file) = sent["animation"]["file_id"].as_str().and_then(FileId::parse) {
@@ -413,23 +441,27 @@ pub async fn one(me: &Rc<Account>, kind: &str, field: &str, params: &Params, cha
     Ok(sent)
 }
 
-pub async fn attempt<F, W>(me: &Rc<Account>, kind: &str, field: &str, params: &Params, chat: &Value, mut send: F) -> Result<Value, ApiError>
+pub async fn attempt<F, W>(me: &Rc<Account>, kind: &str, field: &str, params: &Params, chat: &Value, by_link: bool, mut send: F) -> Result<Value, ApiError>
 where
     F: FnMut(Value) -> W,
     W: Future<Output = Result<Value, ApiError>>,
 {
     let mut tries = 0;
-    let mut media = build(me, kind, field, params, chat, false).await?;
+    let mut media = build(me, kind, field, params, chat, false, by_link).await?;
     loop {
         let e = match send(media.ask.clone()).await {
             Ok(answer) => return Ok(answer),
             Err(e) => e,
         };
+        if is_refused(me, &media, &e) {
+            media = build(me, kind, field, params, chat, false, false).await?;
+            continue;
+        }
         tries += 1;
-        if tries < TRIES && is_old(&e.text) && !media.known.is_empty() {
+        if tries < MEDIA_TRIES && is_old(&e.text) && !media.known.is_empty() {
             renewed(me, &mut media.ask, &media.known).await?;
-        } else if tries < TRIES && lost_parts(&e.text) && media.is_new {
-            media = build(me, kind, field, params, chat, false).await?;
+        } else if again(me, &media, &e) && tries < MEDIA_TRIES {
+            media = build(me, kind, field, params, chat, false, false).await?;
         } else {
             return Err(e);
         }
@@ -438,20 +470,21 @@ where
 
 async fn part_of_album(me: Rc<Account>, chat: Value, item: Params) -> Result<(Value, Vec<FileId>), ApiError> {
     let kind = item.text("type").unwrap_or_default();
-    if !ALBUM.contains(&kind.as_str()) {
-        return Err(ApiError::bad(format!("type of an album part must be one of: {}", ALBUM.join(", "))));
+    if !ALBUM_KINDS.contains(&kind.as_str()) {
+        return Err(ApiError::bad(format!("type of an album part must be one of: {}.", ALBUM_KINDS.join(", "))));
     }
     let mut out = json!({ "_": "inputSingleMedia", "random_id": utils::random_id() });
     caption(&me, &item, &mut out)?;
-    let mut tries = 0;
+    let (mut tries, mut by_link) = (0, true);
     loop {
-        let media = build(&me, &kind, "media", &item, &chat, true).await?;
+        let media = build(&me, &kind, "media", &item, &chat, true, by_link).await?;
         if !media.is_new {
             out["media"] = media.ask;
             return Ok((out, media.known));
         }
-        match stored(&me, &chat, media.ask).await {
-            Err(e) if lost_parts(&e.text) && tries < TRIES => tries += 1,
+        match stored(&me, &chat, media.ask.clone()).await {
+            Err(e) if is_refused(&me, &media, &e) => by_link = false,
+            Err(e) if again(&me, &media, &e) && tries < MEDIA_TRIES => tries += 1,
             other => {
                 out["media"] = other.map_err(|e| friendly(e, &kind))?;
                 return Ok((out, media.known));
@@ -461,14 +494,14 @@ async fn part_of_album(me: Rc<Account>, chat: Value, item: Params) -> Result<(Va
 }
 
 pub async fn album(me: &Rc<Account>, params: &Params, chat: &Value) -> Result<Value, ApiError> {
-    let Some(Value::Array(items)) = params.whole("media")? else { return Err(ApiError::bad("media must be a list")) };
+    let Some(Value::Array(items)) = params.whole("media")? else { return Err(ApiError::bad("media must be a list.")) };
     if items.is_empty() || items.len() > MOST_IN_ALBUM {
-        return Err(ApiError::bad(format!("an album must have 1 to {MOST_IN_ALBUM} parts")));
+        return Err(ApiError::bad(format!("an album must have 1 to {MOST_IN_ALBUM} parts.")));
     }
     let above = params.flag("show_caption_above_media") || items.iter().any(|i| i["show_caption_above_media"] == true);
     let mut parts = items.into_iter().map(|item| match item {
         Value::Object(all) => Ok(Params { all, files: params.files.clone() }),
-        _ => Err(ApiError::bad("every part of media must be an object")),
+        _ => Err(ApiError::bad("every part of media must be an object.")),
     });
     if parts.len() == 1 {
         let mut only = parts.next().unwrap_or_else(|| Ok(Params::default()))?;
@@ -486,7 +519,7 @@ pub async fn album(me: &Rc<Account>, params: &Params, chat: &Value) -> Result<Va
     let mut ready = vec![Value::Null; work.len()];
     let mut known = Vec::new();
     while let Some(done) = work.join_next().await {
-        let (i, part) = done.map_err(|_| ApiError::new(500, "Internal Server Error: the upload failed inside the program"))?;
+        let (i, part) = done.map_err(|_| ApiError::new(500, "Internal Server Error: the upload failed inside the program."))?;
         let (media, files) = part?;
         ready[i] = media;
         known.extend(files);
@@ -497,10 +530,10 @@ pub async fn album(me: &Rc<Account>, params: &Params, chat: &Value) -> Result<Va
     if above {
         ask["invert_media"] = true.into();
     }
-    let mut answer = deliver(me, params, "messages.sendMultiMedia", &mut ask, LIMIT).await;
+    let mut answer = deliver(me, params, "messages.sendMultiMedia", &mut ask, UPLOAD_LIMIT).await;
     if answer.as_ref().is_err_and(|e| is_old(&e.text)) && !known.is_empty() {
         renewed(me, &mut ask, &known).await?;
-        answer = deliver(me, params, "messages.sendMultiMedia", &mut ask, LIMIT).await;
+        answer = deliver(me, params, "messages.sendMultiMedia", &mut ask, UPLOAD_LIMIT).await;
     }
     let answer = answer.map_err(|e| friendly(e, "album"))?;
     let sent = messages_of(me, &answer, &ids);

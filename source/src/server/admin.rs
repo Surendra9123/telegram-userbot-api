@@ -4,13 +4,12 @@
 // SPDX-License-Identifier: MIT
 
 use crate::accounts::{Account, ApiError, App};
+use crate::constants::server::ACCOUNTS_IN_A_LIST;
 use crate::methods::params::Params;
 use crate::methods;
 use crate::utils::{self, system};
 use serde_json::{json, Map, Value};
 use std::rc::Rc;
-
-const MOST: i64 = 1000;
 
 pub fn may_enter(app: &App, key: &str) -> bool {
     let wanted = &app.cfg().admin_key;
@@ -47,7 +46,7 @@ fn about(app: &App, account: &Account) -> Value {
 fn account(app: &App, params: &Params) -> Result<Rc<Account>, ApiError> {
     let id = params.int("user_id").ok_or_else(|| ApiError::bad("user_id is empty"))?;
     let found = app.accounts.borrow().values().find(|a| a.id == id).cloned();
-    found.ok_or_else(|| ApiError::bad("this account is not on this server"))
+    found.ok_or_else(|| ApiError::bad("this account is not on this server."))
 }
 
 pub fn stats(app: &App, http: usize) -> Value {
@@ -75,7 +74,7 @@ pub async fn run(app: &Rc<App>, method: &str, mut params: Params, http: usize) -
         "getaccounts" => {
             let mut all: Vec<_> = app.accounts.borrow().values().cloned().collect();
             all.sort_by_key(|a| a.id);
-            let (from, most) = (params.int("offset").unwrap_or(0).max(0) as usize, params.int("limit").unwrap_or(100).clamp(1, MOST) as usize);
+            let (from, most) = (params.int("offset").unwrap_or(0).max(0) as usize, params.int("limit").unwrap_or(100).clamp(1, ACCOUNTS_IN_A_LIST) as usize);
             json!({ "total_count": all.len(), "accounts": all.iter().skip(from).take(most).map(|a| about(app, a)).collect::<Vec<_>>() })
         }
         "getlimits" => account(app, &params)?.show_limits(),
@@ -84,18 +83,18 @@ pub async fn run(app: &Rc<App>, method: &str, mut params: Params, http: usize) -
             params.all.remove("user_id");
             let given: Map<String, Value> = std::mem::take(&mut params.all);
             account.set_limits(&given)?;
-            crate::notice!("[{}] the administrator changed the limits", account.id);
+            crate::notice!("[{}] The administrator changed the limits.", account.id);
             account.show_limits()
         }
         "blockaccount" | "unblockaccount" => {
             let (account, on) = (account(app, &params)?, method.to_ascii_lowercase() == "blockaccount");
             account.block(on);
-            crate::notice!("[{}] {} by the administrator", account.id, if on { "blocked" } else { "unblocked" });
+            crate::notice!("[{}] The account was {} by the administrator.", account.id, if on { "blocked" } else { "unblocked" });
             true.into()
         }
         "checkproxy" => app.check_proxy(&params).await?,
         "removeaccount" => methods::log_out(&account(app, &params)?).await?,
-        _ => return Err(ApiError::new(404, "Not Found: the admin methods are getStats, getAccounts, getLimits, setLimits, blockAccount, unblockAccount, checkProxy and removeAccount")),
+        _ => return Err(ApiError::new(404, "Not Found: the admin methods are getStats, getAccounts, getLimits, setLimits, blockAccount, unblockAccount, checkProxy and removeAccount.")),
     };
     Ok(answer.to_string())
 }

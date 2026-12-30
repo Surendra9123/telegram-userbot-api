@@ -77,7 +77,7 @@ export function params(name, given, bound) {
   for (const one of free(methods[name][2])) if (others.length && !isMore(others[0])) out[one] = others.shift();
   Object.assign(out, others[0]);
   const missing = needed.find((one) => out[one] === undefined || out[one] === null);
-  if (missing) throw new TypeError(`${name} needs ${needed.join(", ")}: ${missing} is missing`);
+  if (missing) throw new TypeError(`${name} needs ${needed.join(", ")}: ${missing} is missing.`);
   return out;
 }
 

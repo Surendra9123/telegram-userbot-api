@@ -3,18 +3,13 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
+use crate::constants::network::{PLAIN_STARTS, TLS_APPLICATION, TLS_CHANGE_CIPHER, TLS_RECORD};
+use crate::constants::telegram::BIGGEST_PACKET;
 use crate::engine::crypto::ctr::Ctr;
 use crate::engine::crypto::sha256;
 use crate::engine::{u32_at, Failure};
 use crate::utils;
 use std::borrow::Cow;
-
-pub const ROOM: usize = 8;
-const BIGGEST_PACKET: usize = 1 << 24;
-const RECORD: usize = 2878;
-const APPLICATION: [u8; 3] = [0x17, 3, 3];
-const CHANGE_CIPHER: [u8; 6] = [0x14, 3, 3, 0, 1, 1];
-const PLAIN_STARTS: [&[u8; 4]; 7] = [b"HEAD", b"POST", b"GET ", b"OPTI", &[0xdd; 4], &[0xee; 4], &[0x16, 3, 1, 2]];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Frame {
@@ -43,7 +38,7 @@ const SHAPES: [(&str, Shape); 7] = [
 impl Shape {
     pub fn named(name: &str) -> Result<Self, String> {
         let found = SHAPES.iter().find(|s| s.0.eq_ignore_ascii_case(name.trim())).map(|s| s.1);
-        found.ok_or_else(|| format!("transport must be one of: {}", SHAPES.map(|s| s.0).join(", ")))
+        found.ok_or_else(|| format!("transport must be one of: {}.", SHAPES.map(|s| s.0).join(", ")))
     }
 
     pub fn name(&self) -> &'static str {
@@ -84,9 +79,9 @@ fn damaged() -> Failure {
 }
 
 fn in_records(data: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(data.len() + data.len() / RECORD * 5 + 5);
-    for part in data.chunks(RECORD) {
-        out.extend_from_slice(&APPLICATION);
+    let mut out = Vec::with_capacity(data.len() + data.len() / TLS_RECORD * 5 + 5);
+    for part in data.chunks(TLS_RECORD) {
+        out.extend_from_slice(&TLS_APPLICATION);
         out.extend_from_slice(&(part.len() as u16).to_be_bytes());
         out.extend_from_slice(part);
     }
@@ -136,7 +131,7 @@ pub fn begin(shape: Shape, secret: Option<&Secret>, records: bool, dc: i32) -> (
         (start, out, input) = (hidden.to_vec(), Some(to), Some(from));
     }
     if records {
-        start = [&CHANGE_CIPHER[..], &in_records(&start)].concat();
+        start = [&TLS_CHANGE_CIPHER[..], &in_records(&start)].concat();
     }
     (start, Wrap { frame, cipher: out, records, count: 0 }, Unwrap { frame, cipher: input, records: records.then(Vec::new) })
 }
@@ -204,7 +199,7 @@ impl Unwrap {
         raw.extend_from_slice(data);
         let mut from = 0;
         while let Some(head) = raw.get(from..from + 5) {
-            if head[..3] != APPLICATION {
+            if head[..3] != TLS_APPLICATION {
                 return Err(Failure::down("the proxy sent something else than application data"));
             }
             let end = from + 5 + u16::from_be_bytes([head[3], head[4]]) as usize;

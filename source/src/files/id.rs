@@ -4,54 +4,14 @@
 // SPDX-License-Identifier: MIT
 
 use crate::accounts::peers::channel_id;
+use crate::constants::files::{ANY_SIZE, BIG_PHOTO, FILE_ID_VERSION, FROM_STORY, HAS_REFERENCE, LONGEST_ENDING, SMALL_PHOTO, WITHOUT_VOLUME, WITH_MINOR};
+use crate::constants::formats::{FILE_KINDS, TELEGRAM_FILE_KINDS};
 use crate::engine::bytes_at;
 use crate::schema::decode::base64_of;
 use crate::schema::encode::from_base64;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::{json, Value};
-
-const VERSION: u8 = 1;
-const LONGEST_ENDING: usize = 8;
-
-pub const FROM_MESSAGE: u8 = 0;
-pub const FROM_PROFILE: u8 = 1;
-pub const FROM_SET: u8 = 2;
-pub const FROM_EMOJI: u8 = 3;
-pub const FROM_STORY: u8 = 4;
-
-const BIG: &str = "c";
-const SMALL: &str = "a";
-
-pub const KINDS: [(&str, &str); 10] = [
-    ("photo", "photos"),
-    ("video", "videos"),
-    ("document", "documents"),
-    ("animation", "animations"),
-    ("audio", "music"),
-    ("voice", "voice"),
-    ("video_note", "video_notes"),
-    ("sticker", "stickers"),
-    ("thumbnail", "thumbnails"),
-    ("chat_photo", "profile_photos"),
-];
-
-const TELEGRAM: [(i32, &str, &str); 10] = [
-    (0, "thumbnail", "jpg"),
-    (1, "chat_photo", "jpg"),
-    (2, "photo", "jpg"),
-    (3, "voice", "oga"),
-    (4, "video", "mp4"),
-    (5, "document", ""),
-    (8, "sticker", "webp"),
-    (9, "audio", "mp3"),
-    (10, "animation", "mp4"),
-    (13, "video_note", "mp4"),
-];
-const HAS_REFERENCE: i32 = 1 << 25;
-const WITH_MINOR: u8 = 4;
-const WITHOUT_VOLUME: u8 = 32;
-const ANY_SIZE: &str = "x";
 
 #[derive(Clone, Copy, Default)]
 pub struct Place {
@@ -79,7 +39,7 @@ fn small(text: &str) -> &str {
 }
 
 fn number(kind: &str) -> Option<u8> {
-    KINDS.iter().position(|k| k.0 == kind).map(|n| n as u8)
+    FILE_KINDS.iter().position(|k| k.0 == kind).map(|n| n as u8)
 }
 
 fn unpacked(data: &[u8]) -> Vec<u8> {
@@ -151,13 +111,13 @@ impl FileId {
             hash,
             place,
             ending: "jpg".into(),
-            thumb: if big { BIG } else { SMALL }.into(),
+            thumb: if big { BIG_PHOTO } else { SMALL_PHOTO }.into(),
             ..FileId::default()
         })
     }
 
     pub fn text(&self) -> String {
-        let mut out = vec![VERSION, self.kind, self.dc as u8, self.place.from];
+        let mut out = vec![FILE_ID_VERSION, self.kind, self.dc as u8, self.place.from];
         for n in [self.id, self.hash, self.size, self.place.account, self.place.chat, self.place.message] {
             out.extend_from_slice(&n.to_le_bytes());
         }
@@ -176,7 +136,7 @@ impl FileId {
     fn own(data: &[u8]) -> Option<Self> {
         let mut from = Reader(data);
         let head = from.take(4)?;
-        if head[0] != VERSION || head[1] as usize >= KINDS.len() || head[3] > FROM_STORY {
+        if head[0] != FILE_ID_VERSION || head[1] as usize >= FILE_KINDS.len() || head[3] > FROM_STORY {
             return None;
         }
         let out = FileId {
@@ -199,7 +159,7 @@ impl FileId {
         let mut from = Reader(rest);
         let (kind, dc) = (from.int()?, from.int().filter(|dc| (1..=255).contains(dc))?);
         let reference = if kind & HAS_REFERENCE == 0 { &[] } else { from.bytes()? };
-        let (_, mut kind, ending) = *TELEGRAM.iter().find(|t| t.0 == kind & !HAS_REFERENCE)?;
+        let (_, mut kind, ending) = *TELEGRAM_FILE_KINDS.iter().find(|t| t.0 == kind & !HAS_REFERENCE)?;
         let (id, mut hash) = (from.long()?, from.long()?);
         let (mut thumb, mut place) = (String::new(), Place::default());
         if ["thumbnail", "chat_photo", "photo"].contains(&kind) {
@@ -216,7 +176,7 @@ impl FileId {
                     }
                 }
                 2 | 3 if kind == "chat_photo" => {
-                    thumb = if source == 3 { BIG } else { SMALL }.into();
+                    thumb = if source == 3 { BIG_PHOTO } else { SMALL_PHOTO }.into();
                     place.chat = from.long()?;
                     hash = from.long()?;
                 }
@@ -235,7 +195,7 @@ impl FileId {
     }
 
     pub fn kind(&self) -> &'static str {
-        KINDS[self.kind as usize].0
+        FILE_KINDS[self.kind as usize].0
     }
 
     pub fn is_photo(&self) -> bool {
@@ -252,7 +212,7 @@ impl FileId {
 
     pub fn path(&self) -> String {
         let dot = if self.ending.is_empty() { "" } else { "." };
-        format!("{}/{}{dot}{}", KINDS[self.kind as usize].1, self.text(), self.ending)
+        format!("{}/{}{dot}{}", FILE_KINDS[self.kind as usize].1, self.text(), self.ending)
     }
 
     pub fn ending(&self) -> &str {
@@ -275,7 +235,7 @@ impl FileId {
 
     pub fn location(&self, reference: &[u8]) -> Value {
         if self.of_a_chat() {
-            return json!({ "_": "inputPeerPhotoFileLocation", "big": self.thumb == BIG, "peer": self.owner(), "photo_id": self.id });
+            return json!({ "_": "inputPeerPhotoFileLocation", "big": self.thumb == BIG_PHOTO, "peer": self.owner(), "photo_id": self.id });
         }
         let mut out = self.input(reference);
         out["_"] = if self.is_photo() { "inputPhotoFileLocation" } else { "inputDocumentFileLocation" }.into();

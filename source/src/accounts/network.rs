@@ -5,6 +5,8 @@
 
 use super::peers::Peers;
 use super::{Account, ApiError, App};
+use crate::constants::network::{MOST_PROXIES, PROXY_CHECK_LIMIT, USUAL_PROXY, WRONG_HOME};
+use crate::constants::telegram::{FIRST_DC, TEST_SERVERS};
 use crate::engine::crypto::Key;
 use crate::engine::keys::new_key;
 use crate::engine::network::framing::Shape;
@@ -13,29 +15,23 @@ use crate::engine::network::talk::probe;
 use crate::engine::network::{book, way, Network};
 use crate::engine::pool::Pool;
 use crate::engine::session::Kind;
-use crate::engine::TEST;
 use crate::methods::params::Params;
-use crate::utils::web::Trust;
+use crate::utils::{self, web::Trust};
 use crate::storage::Change;
 use serde_json::{json, Map, Value};
 use std::rc::Rc;
 use tokio::sync::mpsc;
 
-const USUAL: &str = "default";
-const MOST: usize = 20;
-const CHECK_LIMIT: f64 = 10.0;
-const WRONG_HOME: &str = "code -444";
-
 fn is_usual(value: &Value) -> bool {
-    value.as_str().is_some_and(|t| t.trim().eq_ignore_ascii_case(USUAL))
+    value.as_str().is_some_and(|t| t.trim().eq_ignore_ascii_case(USUAL_PROXY))
 }
 
 fn entries_in(given: &Value) -> Result<Vec<Entry>, ApiError> {
     let found = read(given).map_err(ApiError::bad)?;
     match found.len() {
         0 => Err(ApiError::bad("proxy is empty")),
-        1..=MOST => Ok(found),
-        _ => Err(ApiError::bad(format!("at most {MOST} proxies are possible"))),
+        1..=MOST_PROXIES => Ok(found),
+        _ => Err(ApiError::bad(format!("at most {MOST_PROXIES} proxies are possible."))),
     }
 }
 
@@ -63,7 +59,7 @@ pub async fn check(entries: &[Entry], shape: Shape, trust: &Rc<Trust>, dc: i32) 
             let mut out = json!({ "proxy": about(&entry), "is_working": false });
             match probe(&net, 0, dc).await {
                 Ok(seconds) => (out["is_working"], out["seconds"]) = (true.into(), ((seconds * 1000.0).round() / 1000.0).into()),
-                Err(e) => out["error"] = e.to_string().into(),
+                Err(e) => out["error"] = utils::sentence(e.to_string()).into(),
             }
             out
         })
@@ -78,18 +74,18 @@ pub async fn check(entries: &[Entry], shape: Shape, trust: &Rc<Trust>, dc: i32) 
 async fn leads_home(app: &Rc<App>, who: String, entry: Entry, like: &Network, home: i32) -> Result<(), String> {
     let net = Network::new(vec![entry], like.shape, like.trust.clone());
     let made = new_key(&who, &net, home).await.map_err(|e| match e.to_string() {
-        text if text.ends_with(WRONG_HOME) => format!("it leads to another data center than {}", home % TEST),
+        text if text.ends_with(WRONG_HOME) => format!("it leads to another data center than {}", home % TEST_SERVERS),
         text => format!("no connection to data center {home} can be made ({text})"),
     })?;
     let unclear = |e: String| format!("it does not lead to data center {home} ({e})");
     let (def, body) = app.schema.write_method("help.getConfig", &json!({}), &Peers::default()).map_err(|e| unclear(format!("{e:?}")))?;
     let plan = app.plan(who, net, app.hello(0), home, Rc::new(Key::new(made.key)), made.salt, "help.getNearestDc", 1);
     let pool = Pool::start(plan, mpsc::unbounded_channel().0);
-    let answer = pool.ask(body, Kind::Read, CHECK_LIMIT).await;
+    let answer = pool.ask(body, Kind::Read, PROXY_CHECK_LIMIT).await;
     pool.close();
     let config = app.schema.read(&def.gives, &answer.map_err(|e| unclear(e.to_string()))?).map_err(|e| unclear(e.to_string()))?;
     match config["this_dc"].as_i64() {
-        Some(there) if there != i64::from(home % TEST) => Err(format!("it leads to data center {there} instead of {}", home % TEST)),
+        Some(there) if there != i64::from(home % TEST_SERVERS) => Err(format!("it leads to data center {there} instead of {}", home % TEST_SERVERS)),
         _ => Ok(()),
     }
 }
@@ -111,7 +107,7 @@ impl App {
         let cfg = self.cfg();
         let new = Network::new(cfg.entries.clone(), cfg.shape, self.owner_trust.clone());
         if !new.same(&self.net.borrow()) {
-            crate::notice!("[Telegram] the way to Telegram is now: {}, transport {}", new.shown(), new.shape.name());
+            crate::notice!("[Telegram] The way to Telegram is now {}, transport {}.", new.shown(), new.shape.name());
             *self.net.borrow_mut() = new;
         }
         self.accounts.borrow().values().for_each(|a| a.use_network());
@@ -120,13 +116,13 @@ impl App {
     pub async fn check_proxy(&self, params: &Params) -> Result<Value, ApiError> {
         let entries = params.get("proxy").map_or_else(|| Ok(self.cfg().entries.clone()), entries_in)?;
         let entries = if entries.is_empty() { vec![None] } else { entries };
-        Ok(check(&entries, self.cfg().shape, &self.owner_trust, crate::accounts::signin::FIRST_DC).await)
+        Ok(check(&entries, self.cfg().shape, &self.owner_trust, FIRST_DC).await)
     }
 }
 
 impl Account {
     pub fn learn_addresses(self: &Rc<Self>) {
-        let test = self.home() > TEST;
+        let test = self.home() > TEST_SERVERS;
         if self.pool().first_up().is_none() || self.gone.borrow().is_some() || !book::is_due(test) {
             return;
         }
@@ -165,7 +161,7 @@ impl Account {
     pub fn use_network(&self) {
         let new = self.app.network(&self.own_net.borrow());
         if !new.same(&self.net()) {
-            crate::info!("[{}] the way to Telegram is now: {}, transport {}", self.id, new.shown(), new.shape.name());
+            crate::info!("[{}] The way to Telegram is now {}, transport {}.", self.id, new.shown(), new.shape.name());
             *self.net.borrow_mut() = new;
             self.reconnect();
         }
@@ -178,7 +174,7 @@ impl Account {
 
     pub fn set_proxy(&self, params: &Params) -> Result<Value, ApiError> {
         if params.get("proxy").or(params.get("transport")).is_none() {
-            return Err(ApiError::bad("give proxy, transport or both"));
+            return Err(ApiError::bad("give proxy, transport or both."));
         }
         let own = wanted(&self.own_net.borrow(), params)?;
         self.keep_network(own);

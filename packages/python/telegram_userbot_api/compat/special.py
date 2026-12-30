@@ -22,18 +22,12 @@ from typing import Any, AsyncIterator, Callable, Dict, Iterable, List as Listing
 from ..program import place
 from . import calls, enums, errors, raw, types
 from .calls import both
-from .extras import FAR, Extras
+from .constants import ALL_PERMISSIONS, CHANNEL_BASE, DOWNLOAD_STEP, FAR_FUTURE, FILE_ENDINGS, INVITE_LINK, MEDIA_FIELDS, SEARCH_FILTERS, TOP_CHATS
+from .extras import Extras
 from .objects import List
 
 log = logging.getLogger(__name__)
-INVITE = re.compile(r"(?:https?://)?(?:www\.)?(?:t|telegram)\.(?:org|me|dog)/(?:joinchat/|\+)([\w-]+)")
-MEDIA = ("audio", "document", "photo", "live_photo", "sticker", "animation", "video", "voice", "video_note", "new_chat_photo")
-ENDINGS = {"photo": ".jpg", "new_chat_photo": ".jpg", "voice": ".ogg", "video": ".mp4", "animation": ".mp4", "video_note": ".mp4", "document": ".zip", "sticker": ".webp", "audio": ".mp3"}
-FILTERS = {"empty": "", "voice_note": "voice", "audio_video_note": "voice_or_video_note"}
-TOP = {"web_app_bots": "web_apps", "forward_chats": "forwards"}
-RIGHTS = "can_send_messages can_send_audios can_send_documents can_send_photos can_send_videos can_send_video_notes can_send_voice_notes can_send_polls can_send_other_messages can_add_web_page_previews"
 WAYS = {enums.PhoneNumberCodeType.CHANGE: "sendChangePhoneCode", enums.PhoneNumberCodeType.VERIFY: "sendVerifyPhoneCode"}
-STEP = 1 << 20
 
 
 def digits(phone: Any) -> str:
@@ -50,7 +44,7 @@ def listed(value: Any) -> Listing[Any]:
 
 def filter_of(value: Any) -> str:
     name = str(getattr(value, "value", value) or "")
-    return FILTERS.get(name, name)
+    return SEARCH_FILTERS.get(name, name)
 
 
 def photo_of(sizes: Any) -> Dict[str, Any]:
@@ -93,7 +87,7 @@ class Special(Extras):
         if isinstance(who, raw.TLObject):
             about = vars(who)
             if "channel_id" in about:
-                return -1000000000000 - about["channel_id"]
+                return CHANNEL_BASE - about["channel_id"]
             return -about["chat_id"] if "chat_id" in about else about["user_id"] if "user_id" in about else await self._id("me")
         if str(who) in ("me", "self") and self.account:
             return self.account
@@ -104,7 +98,7 @@ class Special(Extras):
 
     @both
     async def get_chat(self, chat_id: Any, force_full: bool = True) -> Any:
-        link = INVITE.fullmatch(str(chat_id))
+        link = INVITE_LINK.fullmatch(str(chat_id))
         if link:
             about = await self.request("getInviteLinkInfo", {"invite_link": chat_id})
             if about.get("chat") is None:
@@ -112,6 +106,13 @@ class Special(Extras):
             chat_id = about["chat"]["id"]
         about = await self.run_method("getChat", {"chat_id": chat_id, "is_short": not force_full})
         return types.Chat._of({**about, "_whole": force_full}, self)
+
+    @both
+    async def get_chat_member(self, chat_id: Any, user_id: Any) -> Any:
+        about = await self.run_method("getChatMember", {"chat_id": chat_id, "user_id": user_id})
+        if about["status"] == "left":
+            raise errors.UserNotParticipant(rpc_name="getChatMember")
+        return types.ChatMember._of(about, self)
 
     async def _complete(self, about: Dict[str, Any]) -> None:
         inner = about.get("message") if isinstance(about.get("message"), dict) else about
@@ -166,7 +167,7 @@ class Special(Extras):
                 reply.update(known.get(reply["message_id"], {}))
 
     async def _pages(self, method: str, params: Dict[str, Any], kind: str, path: str, limit: int = 0, step: int = 100, following: Optional[Callable[[Any, Listing[Any]], Any]] = None) -> AsyncIterator[Any]:
-        left = abs(limit) or FAR
+        left = abs(limit) or FAR_FUTURE
         params = calls.written(self, params, calls.Writer(self))
         while True:
             answer = await self.request(method, {**params, "limit": min(step, left)})
@@ -195,7 +196,7 @@ class Special(Extras):
         return (await self.request(method, {**calls.written(self, params, calls.Writer(self)), "limit": 1}))["total_count"]
 
     async def _history(self, method: str, params: Dict[str, Any], limit: int, offset: int, offset_id: Any, offset_date: Any, min_id: int, max_id: int, reverse: bool, wider: int = 1) -> AsyncIterator[Any]:
-        left, step = limit or FAR, min(100, limit or FAR)
+        left, step = limit or FAR_FUTURE, min(100, limit or FAR_FUTURE)
         low, high = min_id - wider if min_id else 0, max_id + wider if max_id else 0
         at = offset_id or (low or 1 if reverse else high)
         shift = offset - step if reverse else offset
@@ -288,7 +289,7 @@ class Special(Extras):
         done = 0
         for at in range(0, len(ids), 100):
             part = {"id": ids[at : at + 100]}
-            if chat < -1000000000000:
+            if chat < CHANNEL_BASE:
                 answer = await self.request("raw/channels.deleteMessages", {"channel": chat, **part})
             else:
                 answer = await self.request("raw/messages.deleteMessages", {**({"revoke": True} if revoke else {}), **part})
@@ -298,8 +299,8 @@ class Special(Extras):
     @both
     async def delete_chat_history(self, chat_id: Any, max_id: int = 0, revoke: Any = None, just_clear: Any = None, min_date: Any = None, max_date: Any = None) -> int:
         chat = await self._id(chat_id)
-        about = {"max_id": max_id, **({"for_everyone" if chat < -1000000000000 else "revoke": True} if revoke else {})}
-        if chat < -1000000000000:
+        about = {"max_id": max_id, **({"for_everyone" if chat < CHANNEL_BASE else "revoke": True} if revoke else {})}
+        if chat < CHANNEL_BASE:
             answer = await self.request("raw/channels.deleteHistory", {"channel": chat, **about})
             return next((len(one.get("messages", [])) for one in answer.get("updates", [])), 0)
         dates = {name: value for name, value in (("min_date", min_date), ("max_date", max_date)) if value}
@@ -586,9 +587,9 @@ class Special(Extras):
         names = given._fields if given is not None else {}
         out = {name: getattr(given, name) for name in names if getattr(given, name) is not None}
         if out.pop("can_send_media_messages", None):
-            for name in RIGHTS.split()[1:7]:
+            for name in ALL_PERMISSIONS.split()[1:7]:
                 out.setdefault(name, True)
-        return {**{name: False for name in RIGHTS.split()}, **out}
+        return {**{name: False for name in ALL_PERMISSIONS.split()}, **out}
 
     @both
     async def set_chat_permissions(self, chat_id: Any, permissions: Any = None) -> Any:
@@ -602,7 +603,7 @@ class Special(Extras):
 
     @both
     async def join_chat(self, chat_id: Any) -> Any:
-        link = INVITE.fullmatch(str(chat_id))
+        link = INVITE_LINK.fullmatch(str(chat_id))
         answer = await self.run_method("joinChat", {"invite_link": chat_id} if link else {"chat_id": chat_id})
         if answer["status"] == "requested":
             return types.ChatJoinResultRequestSent()
@@ -612,7 +613,7 @@ class Special(Extras):
     @both
     async def leave_chat(self, chat_id: Any, delete: bool = False) -> Any:
         await self.run_method("leaveChat", {"chat_id": chat_id})
-        if delete and -1000000000000 < await self._id(chat_id) < 0:
+        if delete and CHANNEL_BASE < await self._id(chat_id) < 0:
             await self.run_method("deleteChatHistory", {"chat_id": chat_id})
         return True
 
@@ -630,7 +631,7 @@ class Special(Extras):
 
     @both
     async def get_dialogs(self, limit: int = 0, exclude_pinned: Any = None, from_archive: Any = None) -> AsyncIterator[Any]:
-        left = abs(limit) or FAR
+        left = abs(limit) or FAR_FUTURE
         async for one in self._pages("getChats", {"archived": True if from_archive else None, "exclude_pinned": True if exclude_pinned else None}, "Dialog", "chats"):
             if exclude_pinned and one.is_pinned:
                 continue
@@ -676,9 +677,9 @@ class Special(Extras):
 
     @both
     async def get_top_chats(self, category: Any, limit: int = 0) -> AsyncIterator[Any]:
-        name, at, left = str(getattr(category, "value", category)), 0, abs(limit) or FAR
+        name, at, left = str(getattr(category, "value", category)), 0, abs(limit) or FAR_FUTURE
         while left > 0:
-            found = await self.run_method("getTopChats", {"filter": TOP.get(name, name), "offset": at, "limit": min(100, left)}, "[Chat]")
+            found = await self.run_method("getTopChats", {"filter": TOP_CHATS.get(name, name), "offset": at, "limit": min(100, left)}, "[Chat]")
             for one in found:
                 yield one
             at, left = at + len(found), left - len(found)
@@ -707,7 +708,7 @@ class Special(Extras):
 
     @both
     async def update_chat_notifications(self, chat_id: Any, mute: Any = None, mute_until: Any = None, stories_muted: Any = None, stories_hide_sender: Any = None, show_previews: Any = None) -> bool:
-        until = mute_until or (FAR if mute else 0)
+        until = mute_until or (FAR_FUTURE if mute else 0)
         about = {"mute_until": until, "silent": mute, "stories_muted": stories_muted, "stories_hide_sender": stories_hide_sender, "show_previews": show_previews}
         settings = {"_": "inputPeerNotifySettings", **calls.written(self, about, calls.Writer(self))}
         return bool(await self.request("raw/account.updateNotifySettings", {"peer": {"_": "inputNotifyPeer", "peer": await self._id(chat_id)}, "settings": settings}))
@@ -864,7 +865,7 @@ class Special(Extras):
 
     @both
     async def get_chat_photos(self, chat_id: Any, limit: int = 0) -> AsyncIterator[Any]:
-        chat, left, now_id = await self._id(chat_id), abs(limit) or FAR, None
+        chat, left, now_id = await self._id(chat_id), abs(limit) or FAR_FUTURE, None
         if chat > 0:
             at = 0
             while left > 0:
@@ -944,7 +945,7 @@ class Special(Extras):
             return ("video", message.animation.animation) if message.animation else ("photo", message.big_file_id)
         if isinstance(message, (types.Message, types.Story)):
             home = getattr(message, "story", None) or getattr(message, "reply_to_story", None) or message
-            for name in MEDIA:
+            for name in MEDIA_FIELDS:
                 found = getattr(home, name, None)
                 if found is not None:
                     return name, found
@@ -993,7 +994,7 @@ class Special(Extras):
         folder, name = os.path.split(str(file_name))
         name = name or known
         if not name:
-            ending = mimetypes.guess_extension(getattr(media, "mime_type", None) or "") or ENDINGS.get(kind, "")
+            ending = mimetypes.guess_extension(getattr(media, "mime_type", None) or "") or FILE_ENDINGS.get(kind, "")
             when = getattr(media, "date", None) or datetime.now()
             name = f"{kind}_{when:%Y-%m-%d_%H-%M-%S}_{random.getrandbits(63)}{ending}"
         try:
@@ -1033,10 +1034,10 @@ class Special(Extras):
             await self._fetched(media if isinstance(media, str) else media.file_id, path, 0)
             with open(path, "rb") as file:
                 size = os.path.getsize(path)
-                file.seek(offset * STEP if offset >= 0 else max((size + STEP - 1) // STEP + offset, 0) * STEP)
-                left = abs(limit) or FAR
+                file.seek(offset * DOWNLOAD_STEP if offset >= 0 else max((size + DOWNLOAD_STEP - 1) // DOWNLOAD_STEP + offset, 0) * DOWNLOAD_STEP)
+                left = abs(limit) or FAR_FUTURE
                 while left:
-                    part = await asyncio.to_thread(file.read, STEP)
+                    part = await asyncio.to_thread(file.read, DOWNLOAD_STEP)
                     if not part:
                         return
                     yield part

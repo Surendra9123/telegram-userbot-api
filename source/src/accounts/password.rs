@@ -3,6 +3,8 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
+use crate::constants::telegram::{MARGIN_BIT, PASSWORD_ROUNDS};
+use crate::constants::texts::UNSAFE_PASSWORD_QUESTION;
 use crate::engine::crypto::big::{self, Modulus, Num};
 use crate::engine::crypto::sha256;
 use crate::engine::keys::good_group;
@@ -10,10 +12,6 @@ use crate::schema::decode::base64_of;
 use crate::schema::encode::from_base64;
 use serde_json::{json, Value};
 use sha2::Sha512;
-
-const ROUNDS: u32 = 100_000;
-const UNSAFE: &str = "Telegram's password question has unsafe numbers";
-const MARGIN_BIT: usize = 2048 - 64;
 
 pub struct Proof {
     pub ours: [u8; 256],
@@ -28,22 +26,22 @@ fn stretched(password: &str, salt1: &[u8], salt2: &[u8]) -> [u8; 32] {
     let salted = |data: &[u8], salt: &[u8]| joined(&[salt, data, salt]);
     let first = salted(&salted(password.as_bytes(), salt1), salt2);
     let mut long = [0u8; 64];
-    pbkdf2::pbkdf2_hmac::<Sha512>(&first, salt1, ROUNDS, &mut long);
+    pbkdf2::pbkdf2_hmac::<Sha512>(&first, salt1, PASSWORD_ROUNDS, &mut long);
     salted(&long, salt2)
 }
 
 fn bytes(v: &Value) -> Result<Vec<u8>, String> {
-    v.as_str().and_then(from_base64).ok_or_else(|| "Telegram's password question cannot be read".into())
+    v.as_str().and_then(from_base64).ok_or_else(|| "Telegram's password question cannot be read.".into())
 }
 
 fn group(algo: &Value) -> Result<(Num, Num, Modulus), String> {
     if !algo["_"].as_str().is_some_and(|n| n.ends_with("SHA512iter100000SHA256ModPow")) {
-        return Err("Telegram uses a password check that is not known here".into());
+        return Err("Telegram uses a password check that is not known here.".into());
     }
     let g = algo["g"].as_i64().and_then(|g| i32::try_from(g).ok()).unwrap_or(0);
-    let prime = big::from_bytes(&bytes(&algo["p"])?).filter(|p| good_group(p, g)).ok_or(UNSAFE)?;
-    let modulus = Modulus::new(&prime).ok_or(UNSAFE)?;
-    Ok((prime, big::from_bytes(&g.to_be_bytes()).ok_or(UNSAFE)?, modulus))
+    let prime = big::from_bytes(&bytes(&algo["p"])?).filter(|p| good_group(p, g)).ok_or(UNSAFE_PASSWORD_QUESTION)?;
+    let modulus = Modulus::new(&prime).ok_or(UNSAFE_PASSWORD_QUESTION)?;
+    Ok((prime, big::from_bytes(&g.to_be_bytes()).ok_or(UNSAFE_PASSWORD_QUESTION)?, modulus))
 }
 
 pub fn fresh(password: &str, algo: &Value, random: &[u8; 32]) -> Result<Value, String> {
@@ -57,7 +55,7 @@ pub fn fresh(password: &str, algo: &Value, random: &[u8; 32]) -> Result<Value, S
 }
 
 pub fn prove(password: &str, algo: &Value, theirs: &Value, ours: [u8; 256]) -> Result<Proof, String> {
-    let unsafe_numbers = UNSAFE;
+    let unsafe_numbers = UNSAFE_PASSWORD_QUESTION;
     let (prime, base, modulus) = group(algo)?;
     let (salt1, salt2) = (bytes(&algo["salt1"])?, bytes(&algo["salt2"])?);
     let theirs = big::from_bytes(&bytes(theirs)?).ok_or(unsafe_numbers)?;

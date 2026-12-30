@@ -4,24 +4,13 @@
 // SPDX-License-Identifier: MIT
 
 use super::framing::Secret;
+use crate::constants::network::{DIRECT, HTTPS_PORT, LONGEST_DOMAIN, LONGEST_PATH, LONGEST_PROXY_LOGIN, SECRET_DISGUISED, SECRET_PADDED, SECRET_PLAIN, SECRET_WITH_PATH, SOCKS_PORT, TELEGRAM_SITES};
+use crate::constants::texts::PROXY_FORMS;
 use crate::schema::encode::from_base64;
 use crate::server::http::unescaped;
 use form_urlencoded::byte_serialize;
 use serde_json::{json, Value};
 use std::rc::Rc;
-
-pub const DIRECT: &str = "direct";
-const PLAIN: usize = 16;
-const PADDED: u8 = 0xdd;
-const DISGUISED: u8 = 0xee;
-const WITH_PATH: u8 = 0x70;
-const LONGEST_DOMAIN: usize = 182;
-const LONGEST_NAME: usize = 255;
-const LONGEST_PATH: usize = 128;
-const HTTPS: u16 = 443;
-const SOCKS: u16 = 1080;
-const FORMS: &str = "write a proxy as socks5://user:password@host:port, socks4://, http://, https://, mtproxy://secret@host:port, web://secret@host/path, a tg:// or t.me link, or direct";
-const SITES: [&str; 6] = ["t.me", "t.org", "t.dog", "telegram.me", "telegram.org", "telegram.dog"];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind {
@@ -34,14 +23,14 @@ pub enum Kind {
 }
 
 const KINDS: [(&str, Kind, u16); 8] = [
-    ("socks4", Kind::Socks4, SOCKS),
-    ("socks5", Kind::Socks5, SOCKS),
+    ("socks4", Kind::Socks4, SOCKS_PORT),
+    ("socks5", Kind::Socks5, SOCKS_PORT),
     ("http", Kind::Http, 0),
-    ("https", Kind::Https, HTTPS),
-    ("mtproxy", Kind::MtProxy, HTTPS),
-    ("web", Kind::Web, HTTPS),
-    ("socks4a", Kind::Socks4, SOCKS),
-    ("socks5h", Kind::Socks5, SOCKS),
+    ("https", Kind::Https, HTTPS_PORT),
+    ("mtproxy", Kind::MtProxy, HTTPS_PORT),
+    ("web", Kind::Web, HTTPS_PORT),
+    ("socks4a", Kind::Socks4, SOCKS_PORT),
+    ("socks5h", Kind::Socks5, SOCKS_PORT),
 ];
 
 #[derive(Clone, PartialEq)]
@@ -76,22 +65,22 @@ fn bytes_of(text: &str) -> Option<Vec<u8>> {
 }
 
 fn read_secret(text: &str) -> Result<(Secret, Option<String>), String> {
-    let data = bytes_of(text.trim()).ok_or("the secret of the proxy must be hex or base64")?;
+    let data = bytes_of(text.trim()).ok_or("the secret of the proxy must be hex or base64.")?;
     let key = |from: usize| Secret { key: std::array::from_fn(|i| data[from + i]), padded: from > 0 };
     match (data.len(), data.first()) {
-        (PLAIN, _) => Ok((key(0), None)),
-        (17, Some(&PADDED)) => Ok((key(1), None)),
-        (18.., Some(&DISGUISED)) => {
+        (SECRET_PLAIN, _) => Ok((key(0), None)),
+        (17, Some(&SECRET_PADDED)) => Ok((key(1), None)),
+        (18.., Some(&SECRET_DISGUISED)) => {
             let domain = String::from_utf8(data[17..].to_vec()).ok().filter(|d| d.len() <= LONGEST_DOMAIN && d.bytes().all(|b| b.is_ascii_graphic()));
-            Ok((key(1), Some(domain.ok_or("the secret of the proxy names a wrong domain")?)))
+            Ok((key(1), Some(domain.ok_or("the secret of the proxy names a wrong domain.")?)))
         }
-        _ => Err("the secret of the proxy has a wrong length".into()),
+        _ => Err("the secret of the proxy has a wrong length.".into()),
     }
 }
 
 fn web_secret(text: &str) -> String {
     match bytes_of(text.trim()) {
-        Some(data) if data.len() > PLAIN && data[0] == WITH_PATH => hex(&data[1..]),
+        Some(data) if data.len() > SECRET_PLAIN && data[0] == SECRET_WITH_PATH => hex(&data[1..]),
         _ => text.to_string(),
     }
 }
@@ -166,7 +155,7 @@ fn from_url(kind: &str, rest: &str) -> Parts {
 }
 
 fn build(kind: &str, mut parts: Parts) -> Result<Proxy, String> {
-    let (_, kind, usual) = *KINDS.iter().find(|k| k.0 == kind).ok_or(FORMS)?;
+    let (_, kind, usual) = *KINDS.iter().find(|k| k.0 == kind).ok_or(PROXY_FORMS)?;
     if kind == Kind::Web {
         let (host, path) = web_place(&parts.host);
         parts.host = host;
@@ -175,31 +164,31 @@ fn build(kind: &str, mut parts: Parts) -> Result<Proxy, String> {
         }
         parts.secret = web_secret(&parts.secret);
         if !is_path(&parts.path) {
-            return Err("the path of the web proxy is wrong".into());
+            return Err("the path of the web proxy is wrong.".into());
         }
     }
     let host = parts.host.trim().trim_matches(['[', ']']).trim_end_matches('.').to_ascii_lowercase();
-    if host.is_empty() || host.len() > LONGEST_NAME || !host.bytes().all(|b| b.is_ascii_alphanumeric() || b".:-_%".contains(&b)) {
-        return Err(format!("the host of the proxy is missing or wrong, {FORMS}"));
+    if host.is_empty() || host.len() > LONGEST_PROXY_LOGIN || !host.bytes().all(|b| b.is_ascii_alphanumeric() || b".:-_%".contains(&b)) {
+        return Err(format!("the host of the proxy is missing or wrong. {PROXY_FORMS}"));
     }
     let port = match parts.port.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
         Some(port) => port.parse().unwrap_or(0),
         None => usual,
     };
     if port == 0 {
-        return Err("the proxy needs a port from 1 to 65535".into());
+        return Err("the proxy needs a port from 1 to 65535.".into());
     }
     let mut proxy = Proxy { kind, host, port, login: None, secret: None, domain: None, path: parts.path };
     if matches!(kind, Kind::MtProxy | Kind::Web) {
         let (secret, domain) = read_secret(&parts.secret)?;
         if kind == Kind::Web && (domain.is_some() || !is_site(&proxy.host)) {
-            return Err("a web proxy needs a host name with a dot in it and a secret that does not begin with ee".into());
+            return Err("a web proxy needs a host name with a dot in it and a secret that does not begin with ee.".into());
         }
         (proxy.secret, proxy.domain) = (Some(secret), domain);
     } else if !parts.user.is_empty() || !parts.password.is_empty() {
-        let long = parts.user.len() > LONGEST_NAME || parts.password.len() > LONGEST_NAME;
+        let long = parts.user.len() > LONGEST_PROXY_LOGIN || parts.password.len() > LONGEST_PROXY_LOGIN;
         if long || [&parts.user, &parts.password].iter().any(|t| t.contains(['\0', '\r', '\n'])) || matches!(kind, Kind::Http | Kind::Https) && parts.user.contains(':') {
-            return Err("the login of the proxy is wrong".into());
+            return Err("the login of the proxy is wrong.".into());
         }
         proxy.login = Some((parts.user, parts.password));
     }
@@ -217,21 +206,21 @@ fn parse(text: &str) -> Result<Entry, String> {
         "tg" => from_link(rest, false),
         "http" | "https" => {
             let rest = rest.strip_prefix("www.").unwrap_or(rest);
-            rest.split_once('/').filter(|(site, _)| SITES.contains(site)).and_then(|(_, link)| from_link(link, false))
+            rest.split_once('/').filter(|(site, _)| TELEGRAM_SITES.contains(site)).and_then(|(_, link)| from_link(link, false))
         }
         _ => None,
     };
     let (kind, parts) = match link {
         Some(found) => found,
         None if text.contains("://") => (&*scheme, from_url(&scheme, rest)),
-        None => return Err(FORMS.into()),
+        None => return Err(PROXY_FORMS.into()),
     };
     build(kind, parts).map(|p| Some(Rc::new(p)))
 }
 
 fn from_object(given: &Value) -> Result<Entry, String> {
     let text = |names: &[&str]| names.iter().map(|n| &given[*n]).find(|v| !v.is_null()).map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string));
-    let kind = text(&["scheme", "type"]).ok_or("the proxy needs a scheme")?.to_ascii_lowercase();
+    let kind = text(&["scheme", "type"]).ok_or("the proxy needs a scheme.")?.to_ascii_lowercase();
     if kind == DIRECT {
         return Ok(None);
     }
@@ -251,11 +240,11 @@ pub fn read(given: &Value) -> Result<Vec<Entry>, String> {
     let mut out: Vec<Entry> = Vec::new();
     let found = match given {
         Value::Null => Vec::new(),
-        Value::String(text) if text.trim_start().starts_with(['[', '{']) => return read(&serde_json::from_str(text).map_err(|_| FORMS)?),
+        Value::String(text) if text.trim_start().starts_with(['[', '{']) => return read(&serde_json::from_str(text).map_err(|_| PROXY_FORMS)?),
         Value::String(text) => text.split_whitespace().map(parse).collect::<Result<_, _>>()?,
         Value::Array(all) => all.iter().map(read).collect::<Result<Vec<_>, _>>()?.concat(),
         Value::Object(_) => vec![from_object(given)?],
-        _ => return Err(FORMS.into()),
+        _ => return Err(PROXY_FORMS.into()),
     };
     for entry in found {
         if !out.contains(&entry) {
@@ -271,7 +260,7 @@ pub fn link(entry: &Entry) -> String {
     let login = match (&proxy.login, &proxy.secret) {
         (Some((user, password)), _) => format!("{}:{}@", safe(user), safe(password)),
         (_, Some(secret)) => {
-            let start: &[u8] = if proxy.domain.is_some() { &[DISGUISED] } else if secret.padded { &[PADDED] } else { &[] };
+            let start: &[u8] = if proxy.domain.is_some() { &[SECRET_DISGUISED] } else if secret.padded { &[SECRET_PADDED] } else { &[] };
             format!("{}@", hex(&[start, &secret.key, proxy.domain.as_deref().unwrap_or("").as_bytes()].concat()))
         }
         _ => String::new(),

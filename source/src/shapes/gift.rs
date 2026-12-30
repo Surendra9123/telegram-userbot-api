@@ -6,30 +6,21 @@
 use super::file;
 use crate::accounts::peers::{chat_id_of, Peers};
 use crate::accounts::ApiError;
+use crate::constants::names::{GIFTS_ACCEPTED, GIFT_RARITY};
 use crate::methods::table::{listed, picked, put_yes, words};
 use crate::schema::encode::number;
 use crate::shapes;
 use serde_json::{json, Value};
 
-const ACCEPTED: [(&str, &str); 5] = [
-    ("unlimited_gifts", "disallow_unlimited_stargifts"),
-    ("limited_gifts", "disallow_limited_stargifts"),
-    ("unique_gifts", "disallow_unique_stargifts"),
-    ("premium_subscription", "disallow_premium_gifts"),
-    ("gifts_from_channels", "disallow_stargifts_from_channels"),
-];
-
-const RARITY: [&str; 4] = ["uncommon", "rare", "epic", "legendary"];
-
 pub fn accepted(disallowed: &Value) -> Value {
     let mut out = json!({});
-    ACCEPTED.iter().for_each(|(name, there)| out[*name] = (disallowed[*there] != true).into());
+    GIFTS_ACCEPTED.iter().for_each(|(name, there)| out[*name] = (disallowed[*there] != true).into());
     out
 }
 
 pub fn disallowed(given: &Value) -> Value {
     let mut out = json!({ "_": "disallowedGiftsSettings" });
-    ACCEPTED.iter().filter(|(name, _)| given[*name] == false).for_each(|(_, there)| out[*there] = true.into());
+    GIFTS_ACCEPTED.iter().filter(|(name, _)| given[*name] == false).for_each(|(_, there)| out[*there] = true.into());
     out
 }
 
@@ -38,11 +29,11 @@ pub fn colors(from: &Value) -> Value {
 }
 
 pub fn price(given: &Value) -> Result<Value, ApiError> {
-    let amount = number(&given["amount"]).filter(|n| *n >= 0).ok_or_else(|| ApiError::bad("a price needs currency and amount"))?;
+    let amount = number(&given["amount"]).filter(|n| *n >= 0).ok_or_else(|| ApiError::bad("a price needs a currency and an amount."))?;
     match given["currency"].as_str() {
         Some("XTR") | None => Ok(json!({ "_": "starsAmount", "amount": amount, "nanos": 0 })),
         Some("TON") => Ok(json!({ "_": "starsTonAmount", "amount": amount })),
-        _ => Err(ApiError::bad("currency of a price must be XTR or TON")),
+        _ => Err(ApiError::bad("currency of a price must be XTR or TON.")),
     }
 }
 
@@ -54,7 +45,7 @@ fn attribute(about: &Value, account: i64) -> Value {
     let kind = about["_"].as_str().and_then(|n| n.strip_prefix("starGiftAttribute")).unwrap_or("");
     let mut out = picked(about, &[("name", "name"), ("rarity_per_mille", "rarity.permille"), ("backdrop_id", "backdrop_id")]);
     if let Some(rarity) = about["rarity"]["_"].as_str().map(str::to_lowercase) {
-        if let Some(name) = RARITY.iter().find(|r| rarity.ends_with(*r)) {
+        if let Some(name) = GIFT_RARITY.iter().find(|r| rarity.ends_with(*r)) {
             out["rarity"] = (*name).into();
         }
         if out["rarity_per_mille"].is_null() {

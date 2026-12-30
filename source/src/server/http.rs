@@ -6,9 +6,11 @@
 use super::admin;
 use crate::accounts::limits::Pass;
 use crate::accounts::{signin, Account, ApiError, App};
+use crate::constants::files::IN_MEMORY;
+use crate::constants::server::{BUSY_TELL_EVERY, HEAD_LIMIT, LOGIN_LIMIT, MOST_FORM_PARTS, NO_ROOM, READ_AT_ONCE, REST_LIMIT, SMALL_BODY};
 use crate::engine::pause;
 use crate::files::download::{self, Found, Piece};
-use crate::files::source::{type_of, Data, Given, IN_MEMORY, Room, Spool};
+use crate::files::source::{type_of, Data, Given, Room, Spool};
 use crate::methods::messages::media;
 use crate::methods::params::{Files, Params};
 use crate::methods;
@@ -32,15 +34,6 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
-
-const SMALL_BODY: usize = 64 << 10;
-const MOST_PARTS: usize = 200;
-const READ_AT_ONCE: usize = 64 << 10;
-const REST_LIMIT: f64 = 10.0;
-const TELL_EVERY: f64 = 60.0;
-const HEAD_LIMIT: Duration = Duration::from_secs(500);
-const LOGIN_LIMIT: Duration = Duration::from_secs(30);
-const NO_ROOM: &[u8] = b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nRetry-After: 5\r\nConnection: close\r\n\r\n";
 
 pub struct Server {
     pub app: Rc<App>,
@@ -71,12 +64,12 @@ impl Open {
 
 fn refused(server: &Server, from: IpAddr) {
     let (count, told_at) = server.refused.get();
-    let is_due = utils::now() - told_at > TELL_EVERY;
+    let is_due = utils::now() - told_at > BUSY_TELL_EVERY;
     server.refused.set(if is_due { (0, utils::now()) } else { (count + 1, told_at) });
     if is_due {
-        crate::warning!("[HTTP] too many connections are open, the one from {from} was refused, {count} others since the last time");
+        crate::warning!("[HTTP] Too many connections are open. The one from {from} was refused, and {count} others since the last time.");
     } else {
-        crate::debug!("[HTTP] too many connections are open, the one from {from} was refused");
+        crate::debug!("[HTTP] Too many connections are open. The one from {from} was refused.");
     }
 }
 
@@ -112,7 +105,7 @@ pub async fn serve(server: Rc<Server>, listener: TcpListener) {
                 tokio::task::spawn_local(connection(server.clone(), stream, open));
             }
             Err(e) => {
-                crate::warning!("[HTTP] a connection could not be accepted: {e}");
+                crate::warning!("[HTTP] A connection could not be accepted: {e}");
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
         }
@@ -128,7 +121,7 @@ async fn connection(server: Rc<Server>, stream: TcpStream, open: Open) {
     });
     let done = hyper::server::conn::http1::Builder::new().timer(TokioTimer::new()).header_read_timeout(HEAD_LIMIT).max_buf_size(READ_AT_ONCE).serve_connection(TokioIo::new(stream), answer).await;
     if let Err(e) = done {
-        crate::debug!("[HTTP] the connection from {from} ended: {e}");
+        crate::debug!("[HTTP] The connection from {from} ended: {e}");
     }
 }
 
@@ -271,12 +264,12 @@ pub fn alone(server: Rc<Server>, work: impl std::future::Future<Output = Result<
         let _busy = busy;
         work.await
     });
-    async { task.await.unwrap_or_else(|_| Err(ApiError::new(500, "Internal Server Error: the request failed inside the program"))) }
+    async { task.await.unwrap_or_else(|_| Err(ApiError::new(500, "Internal Server Error: the request failed inside the program."))) }
 }
 
 async fn params_of(head: &Parts, body: &mut Incoming, room: Room) -> Result<Params, ApiError> {
     if head.method != Method::GET && head.method != Method::POST {
-        return Err(ApiError::new(405, "Method Not Allowed: use GET or POST"));
+        return Err(ApiError::new(405, "Method Not Allowed: use GET or POST."));
     }
     read_params(head.uri.query().unwrap_or(""), &head.headers, body, room).await
 }
@@ -301,7 +294,7 @@ pub async fn read_params(query: &str, headers: &HeaderMap, body: &mut Incoming, 
     }
     let body = Limited::new(body, room.texts).collect().await.map_err(|e| match e.downcast_ref::<LengthLimitError>() {
         Some(_) => too_large(),
-        None => ApiError::bad("the request ended too early"),
+        None => ApiError::bad("the request ended too early."),
     })?;
     let body = body.to_bytes();
     if body.iter().all(u8::is_ascii_whitespace) {
@@ -313,19 +306,19 @@ pub async fn read_params(query: &str, headers: &HeaderMap, body: &mut Incoming, 
     }
     match serde_json::from_slice(&body) {
         Ok(Value::Object(given)) => out.all.extend(given),
-        Ok(_) => return Err(ApiError::bad("the body must be a JSON object")),
-        Err(e) => return Err(ApiError::bad(format!("can't parse the JSON body: {e}"))),
+        Ok(_) => return Err(ApiError::bad("the body must be a JSON object.")),
+        Err(e) => return Err(ApiError::bad(format!("can't parse the JSON body: {e}."))),
     }
     Ok(out)
 }
 
 async fn read_form(kind: &str, body: &mut Incoming, room: Room) -> Result<(Map<String, Value>, HashMap<String, Given>), ApiError> {
-    let wrong = |e: multer::Error| ApiError::bad(format!("the form cannot be read ({e})"));
+    let wrong = |e: multer::Error| ApiError::bad(format!("the form cannot be read ({e})."));
     let mut form = multer::Multipart::new(BodyDataStream::new(body), multer::parse_boundary(kind).map_err(wrong)?);
     let (mut all, mut files, mut texts, mut memory, mut parts) = (Map::new(), HashMap::new(), 0, IN_MEMORY, 0);
     while let Some(mut field) = form.next_field().await.map_err(wrong)? {
         parts += 1;
-        if parts > MOST_PARTS {
+        if parts > MOST_FORM_PARTS {
             return Err(too_large());
         }
         let name = field.name().unwrap_or("").to_string();
@@ -351,7 +344,7 @@ async fn read_form(kind: &str, body: &mut Incoming, room: Room) -> Result<(Map<S
                 continue;
             }
         }
-        files.insert(name, Given { name: file.unwrap_or_default(), mime, data });
+        files.insert(name, Given { name: file.unwrap_or_default(), mime, data, origin: None });
     }
     Ok((all, files))
 }
@@ -369,7 +362,7 @@ fn stretch(range: Option<&str>, size: u64) -> Result<Option<Range<u64>>, ()> {
 async fn file(app: &Rc<App>, parts: &[&str], head: &Parts) -> Result<Response<Reply>, ApiError> {
     let [token, _, name] = parts else { return Err(not_found()) };
     if head.method != Method::GET && head.method != Method::HEAD {
-        return Err(ApiError::new(405, "Method Not Allowed: use GET"));
+        return Err(ApiError::new(405, "Method Not Allowed: use GET."));
     }
     let me = account_of(app, token)?;
     let pass = me.enter()?;

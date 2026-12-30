@@ -16,6 +16,8 @@ pub mod stories;
 pub mod table;
 
 use crate::accounts::{Account, ApiError};
+use crate::constants::methods::{SLOW_METHOD, UPDATES_IN_A_LIST};
+use crate::constants::names::{METHODS_FOR_BOTS, ONLY_IN_GET_ME, PARAMS_SHOWN, WAITING_METHODS};
 use crate::files;
 use crate::methods::bots::business;
 use crate::methods::params::Params;
@@ -24,35 +26,6 @@ use crate::updates::{self, webhook};
 use crate::utils::{self, log};
 use serde_json::{json, Value};
 use std::rc::Rc;
-
-const ONLY_IN_GET_ME: [(&str, bool); 12] = [
-    ("can_join_groups", true),
-    ("can_read_all_group_messages", true),
-    ("supports_guest_queries", false),
-    ("supports_inline_queries", false),
-    ("needs_inline_query_location", false),
-    ("supports_join_request_queries", false),
-    ("can_connect_to_business", false),
-    ("can_manage_bots", false),
-    ("has_main_web_app", false),
-    ("has_topics_enabled", false),
-    ("has_topic_sidebar", false),
-    ("allows_users_to_create_topics", false),
-];
-
-const FOR_BOTS: [&str; 46] = [
-    "answer", "approvesuggested", "close", "convertgift", "createinvoice", "declinesuggested", "deletebusiness", "deletemycommands", "editephemeral",
-    "editmessagereplymarkup", "edituserstar", "getbusiness", "getgame", "getmanaged", "getmycommands", "getmydefault", "getchatmenu",
-    "refund", "replacemanaged", "save", "sendgame", "sendinvoice", "setbusiness", "setchatmenu", "setmycommands", "setpassport",
-    "deleteephemeral", "editmessagewidget", "editsharedwidget", "readbusiness", "removebusiness", "removechatverification", "removeuserverification",
-    "sendchatjoinrequestwebapp", "sendmessagedraft", "sendrichmessagedraft", "sendsharedwidget", "sendwidget", "setgame", "setmanaged", "setmydefault",
-    "setbotprofilewidget", "setuseremojistatus", "transferbusiness", "verifychat", "verifyuser",
-];
-
-const MOST_UPDATES: i64 = 100;
-const SLOW: f64 = 10.0;
-const WAITING: [&str; 5] = ["getUpdates", "receiveUpdates", "downloadFile", "uploadFile", "runHandler"];
-const SHOWN: [&str; 12] = ["chat_id", "from_chat_id", "user_id", "message_id", "message_ids", "message_thread_id", "business_connection_id", "offset", "limit", "timeout", "handler", "drop_pending_updates"];
 
 pub fn agreed(answer: Value) -> Value {
     (answer != false).into()
@@ -72,8 +45,8 @@ pub fn shown(params: &Params) -> String {
         return String::new();
     }
     let value = |name: &str, value: &Value| match value {
-        Value::Number(_) | Value::Bool(_) if SHOWN.contains(&name) => format!("{name}={value}"),
-        Value::String(text) if SHOWN.contains(&name) => format!("{name}={}", log::short(text)),
+        Value::Number(_) | Value::Bool(_) if PARAMS_SHOWN.contains(&name) => format!("{name}={value}"),
+        Value::String(text) if PARAMS_SHOWN.contains(&name) => format!("{name}={}", log::short(text)),
         _ => log::short(name),
     };
     params.all.iter().map(|(name, given)| value(name, given)).chain(params.files.keys().map(|name| format!("{} as a file", log::short(name)))).collect::<Vec<_>>().join(", ")
@@ -84,13 +57,13 @@ pub fn noted(me: &Account, method: &str, given: String, began: f64, done: Result
     let method = log::short(method);
     match done {
         Ok(answer) => {
-            let level = if took > SLOW && !WAITING.iter().any(|name| method.eq_ignore_ascii_case(name)) { log::INFO } else { log::DEBUG };
-            crate::log_at!(level, "[{}] {method}({given}) took {:.0} ms, {} bytes", me.id, took * 1000.0, answer.len());
+            let level = if took > SLOW_METHOD && !WAITING_METHODS.iter().any(|name| method.eq_ignore_ascii_case(name)) { log::INFO } else { log::DEBUG };
+            crate::log_at!(level, "[{}] {method}({given}) took {:.0} ms and gave {} bytes.", me.id, took * 1000.0, answer.len());
             Ok(answer)
         }
         Err(e) => {
             let level = if e.code == 500 { log::WARNING } else { log::INFO };
-            let raw = if e.raw.is_empty() { String::new() } else { format!(", Telegram said {}", e.raw) };
+            let raw = if e.raw.is_empty() { String::new() } else { format!(" (Telegram said {})", e.raw) };
             crate::log_at!(level, "[{}] {method}({given}) failed after {:.0} ms: {} {}{raw}", me.id, took * 1000.0, e.code, e.text);
             Err(ApiError { told: true, ..e })
         }
@@ -115,7 +88,7 @@ fn of_a_bot(e: ApiError) -> ApiError {
         "USER_IS_BLOCKED" => "Forbidden: bot was blocked by the user",
         "USER_IS_BOT" => "Forbidden: bot can't send messages to bots",
         "CHANNEL_PRIVATE" => "Forbidden: bot is not a member of the chat",
-        "BOT_METHOD_INVALID" => "Bad Request: only user accounts can use this method, not bots",
+        "BOT_METHOD_INVALID" => "Bad Request: only user accounts can use this method, not bots.",
         _ => return e,
     };
     ApiError { code: if text.starts_with('F') { 403 } else { 400 }, text: text.into(), ..e }
@@ -135,7 +108,7 @@ async fn directly(me: &Rc<Account>, method: &str, params: Params) -> Result<Stri
     }
     match answer(me, method, &params).await? {
         Some(answer) => Ok(answer.to_string()),
-        None if !me.is_bot && FOR_BOTS.iter().any(|start| method.starts_with(start)) => Err(ApiError::bad("only bots can use this method, not user accounts")),
+        None if !me.is_bot && METHODS_FOR_BOTS.iter().any(|start| method.starts_with(start)) => Err(ApiError::bad("only bots can use this method, not user accounts.")),
         None => Err(ApiError::new(404, "Not Found: method not found")),
     }
 }
@@ -216,14 +189,14 @@ pub async fn raw(me: &Rc<Account>, method: &str, params: Params, dc: Option<i32>
 pub fn allowed(params: &Params) -> Result<Option<Vec<String>>, ApiError> {
     let kinds = params.whole("allowed_updates")?.map(|v| match v {
         Value::Array(list) => Ok(list.iter().filter_map(|k| k.as_str().map(str::to_lowercase)).collect()),
-        _ => Err(ApiError::bad("allowed_updates must be a list")),
+        _ => Err(ApiError::bad("allowed_updates must be a list.")),
     });
     kinds.transpose()
 }
 
 async fn get_updates(me: &Rc<Account>, params: &Params) -> Result<String, ApiError> {
     let kinds = allowed(params)?;
-    let limit = params.int("limit").unwrap_or(MOST_UPDATES).clamp(1, MOST_UPDATES) as usize;
+    let limit = params.int("limit").unwrap_or(UPDATES_IN_A_LIST).clamp(1, UPDATES_IN_A_LIST) as usize;
     let timeout = params.int("timeout").unwrap_or(0) as f64;
     let (_, found) = updates::next(me, params.int("offset").unwrap_or(0), limit, timeout, kinds, false).await?;
     Ok(format!("[{}]", found.into_iter().map(|u| u.1).collect::<Vec<_>>().join(",")))
@@ -234,13 +207,13 @@ pub async fn log_out(me: &Rc<Account>) -> Result<Value, ApiError> {
         me.call("auth.logOut", &json!({})).await?;
     }
     remove(me).await;
-    crate::notice!("[{}] logged out", me.id);
+    crate::notice!("[{}] Logged out.", me.id);
     Ok(true.into())
 }
 
 async fn export(me: &Rc<Account>, and_remove: bool) -> Result<Value, ApiError> {
     if !me.app.cfg().session_strings {
-        return Err(ApiError::new(403, "Forbidden: this server gives out no session strings"));
+        return Err(ApiError::new(403, "Forbidden: this server gives out no session strings."));
     }
     if let Some((_, why)) = me.refusal().filter(|_| me.is_refused()) {
         return Err(ApiError::new(401, format!("Unauthorized: {why}")));
@@ -248,9 +221,9 @@ async fn export(me: &Rc<Account>, and_remove: bool) -> Result<Value, ApiError> {
     let text = me.session().text();
     if and_remove {
         remove(me).await;
-        crate::notice!("[{}] left this program with its session string, the login goes on", me.id);
+        crate::notice!("[{}] Left this program with its session string; the login goes on.", me.id);
     } else {
-        crate::notice!("[{}] exported its session string", me.id);
+        crate::notice!("[{}] The session string was exported.", me.id);
     }
     Ok(text.into())
 }

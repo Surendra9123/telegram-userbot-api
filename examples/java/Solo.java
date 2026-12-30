@@ -32,7 +32,7 @@ public class Solo {
     JsonObject read() throws IOException {
         var line = out.readLine();
         if (line == null) {
-            throw new IOException("the program has ended");
+            throw new IOException("The program has ended.");
         }
         return JsonParser.parseString(line).getAsJsonObject();
     }

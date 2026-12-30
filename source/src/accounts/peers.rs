@@ -3,18 +3,15 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
+use crate::constants::accounts::{DATES_AT_ONCE, DAY_MINUTES, DENIED, PEERS_SEEN};
+use crate::constants::names::{CHAT_FIELDS, PEER_MARKS, USER_FIELDS};
+use crate::constants::telegram::CHANNEL_BASE;
 use crate::methods::chats::members::denied;
 use crate::schema::encode::{number, Book, Side, Trouble};
 use crate::utils;
 use serde_json::{json, Map, Value};
 use std::cell::Cell;
 use std::collections::HashMap;
-
-pub const CHANNEL_BASE: i64 = 1_000_000_000_000;
-const SEEN: usize = 10_000;
-const DAY: u32 = 24 * 60;
-const DENIED: &str = "denied_permissions";
-pub const DATES_AT_ONCE: usize = 2000;
 
 pub type News = Vec<(i64, Option<String>)>;
 
@@ -55,7 +52,7 @@ impl Peer {
 
 fn minute() -> u32 {
     #[cfg(feature = "fake")]
-    let later = std::env::var("DAYS_LATER").ok().and_then(|d| d.parse::<f64>().ok()).unwrap_or(0.0) * DAY as f64;
+    let later = std::env::var("DAYS_LATER").ok().and_then(|d| d.parse::<f64>().ok()).unwrap_or(0.0) * DAY_MINUTES as f64;
     #[cfg(not(feature = "fake"))]
     let later = 0.0;
     (utils::wall() / 60.0 + later) as u32
@@ -156,11 +153,11 @@ impl Peers {
     }
 
     pub fn dates(&mut self, days: u64) -> News {
-        let (now, most) = (minute(), days.saturating_mul(DAY as u64));
+        let (now, most) = (minute(), days.saturating_mul(DAY_MINUTES as u64));
         let too_old = |p: &Peer| most > 0 && now.saturating_sub(p.used.get()) as u64 > most;
         let gone: Vec<i64> = self.all.iter().filter(|(id, p)| **id != self.me && too_old(p)).map(|(id, _)| *id).collect();
         gone.iter().for_each(|id| self.forget(*id));
-        let due = self.all.iter().filter(|(_, p)| p.used.get().saturating_sub(p.noted.get()) >= DAY).take(DATES_AT_ONCE);
+        let due = self.all.iter().filter(|(_, p)| p.used.get().saturating_sub(p.noted.get()) >= DAY_MINUTES).take(DATES_AT_ONCE);
         let mut out: News = due.map(|(id, p)| (*id, Some(p.stored()))).collect();
         out.extend(gone.into_iter().map(|id| (id, None)));
         out
@@ -188,7 +185,7 @@ impl Peers {
                 peer.touch();
             }
             if !self.is_open(who) && self.all.contains_key(&who) {
-                if self.seen.len() >= SEEN {
+                if self.seen.len() >= PEERS_SEEN {
                     self.seen.clear();
                 }
                 self.seen.insert(who, (chat, id));
@@ -268,7 +265,7 @@ impl Peers {
         let data = self.all.get(&id).map_or(Value::Null, Peer::data);
         out.insert("is_bot".into(), (data["bot"] == true).into());
         out.insert("first_name".into(), data["first_name"].as_str().unwrap_or("").into());
-        for name in OF_USERS {
+        for name in USER_FIELDS {
             if let Some(value) = data.get(name) {
                 out.insert(name.into(), value.clone());
             }
@@ -290,7 +287,7 @@ impl Peers {
         if data["bot"] == true {
             out.insert("is_bot".into(), true.into());
         }
-        for name in OF_CHATS {
+        for name in CHAT_FIELDS {
             if data[name] == true {
                 out.insert(name.into(), true.into());
             }
@@ -305,7 +302,7 @@ impl Peers {
         if let Some(id) = chat_id_of(who).or_else(|| number(who)) {
             return Ok(id);
         }
-        let Some(text) = who.as_str() else { return Err(Trouble::Wrong("a chat must be a number or a @username".into())) };
+        let Some(text) = who.as_str() else { return Err(Trouble::Wrong("a chat must be a number or a @username.".into())) };
         if ["me", "self"].contains(&text) {
             return Ok(self.me);
         }
@@ -320,52 +317,6 @@ impl Peers {
 pub fn id_in(item: &Value) -> Option<i64> {
     describe(item).map(|(id, ..)| id)
 }
-
-const MARKS: [(&str, &str); 20] = [
-    ("is_deleted", "deleted"),
-    ("is_verified", "verified"),
-    ("is_restricted", "restricted"),
-    ("is_scam", "scam"),
-    ("is_fake", "fake"),
-    ("is_contact", "contact"),
-    ("is_mutual_contact", "mutual_contact"),
-    ("is_close_friend", "close_friend"),
-    ("is_support", "support"),
-    ("is_stories_hidden", "stories_hidden"),
-    ("is_creator", "creator"),
-    ("is_call_active", "call_active"),
-    ("is_call_not_empty", "call_not_empty"),
-    ("has_protected_content", "noforwards"),
-    ("sign_messages", "signatures"),
-    ("show_message_sender_name", "signature_profiles"),
-    ("has_automatic_translation", "autotranslation"),
-    ("has_forum_tabs", "forum_tabs"),
-    ("has_forum_sidebar", "forum_sidebar"),
-    ("has_direct_messages_group", "broadcast_messages_allowed"),
-];
-const OF_USERS: [&str; 14] =
-    ["last_name", "username", "language_code", "is_premium", "is_deleted", "is_verified", "is_restricted", "is_scam", "is_fake", "is_contact", "is_mutual_contact", "is_close_friend", "is_support", "is_stories_hidden"];
-const OF_CHATS: [&str; 19] = [
-    "is_forum",
-    "is_direct_messages",
-    "is_verified",
-    "is_restricted",
-    "is_scam",
-    "is_fake",
-    "is_support",
-    "is_stories_hidden",
-    "is_creator",
-    "is_admin",
-    "is_call_active",
-    "is_call_not_empty",
-    "has_protected_content",
-    "sign_messages",
-    "show_message_sender_name",
-    "has_automatic_translation",
-    "has_forum_tabs",
-    "has_forum_sidebar",
-    "has_direct_messages_group",
-];
 
 fn describe(item: &Value) -> Option<(i64, Option<i64>, Value)> {
     let id = item["id"].as_i64()?;
@@ -412,7 +363,7 @@ fn describe(item: &Value) -> Option<(i64, Option<i64>, Value)> {
     };
     take("username", username_of(item).map(Value::from));
     take("is_admin", item["admin_rights"].is_object().then_some(true.into()));
-    for (name, there) in MARKS {
+    for (name, there) in PEER_MARKS {
         take(name, yes(there));
     }
     Some((full, item["access_hash"].as_i64(), Value::Object(data)))
@@ -436,8 +387,8 @@ impl Book for Peers {
             (Side::Peer, None) if id < 0 => Ok(json!({ "_": "inputPeerChat", "chat_id": -id })),
             (Side::Peer, None) if id > 0 => Ok(json!({ "_": "inputPeerUser", "user_id": id, "access_hash": of_user()? })),
             (Side::User, None) if id > 0 => Ok(json!({ "_": "inputUser", "user_id": id, "access_hash": of_user()? })),
-            (Side::User, _) => Err(Trouble::Wrong("a user is needed here".into())),
-            (Side::Channel, _) => Err(Trouble::Wrong("a channel or supergroup is needed here".into())),
+            (Side::User, _) => Err(Trouble::Wrong("a user is needed here.".into())),
+            (Side::Channel, _) => Err(Trouble::Wrong("a channel or supergroup is needed here.".into())),
             _ => Err(Trouble::Wrong("chat_id is empty".into())),
         }
     }

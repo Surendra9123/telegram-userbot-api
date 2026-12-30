@@ -8,22 +8,19 @@ from __future__ import annotations
 import base64
 import json
 import sys
-from pathlib import Path
+from functools import lru_cache
 from types import ModuleType
 from typing import Any, Dict, List as Listing, Optional
 
-ROWS = Path(__file__).with_name("tables") / "raw.txt"
-HIDDEN = ("code", "phone", "token", "autologin_token", "logout_tokens")
-OTHER = {"self": "is_self", "from": "is_from"}
+from . import rows as tables
+from .constants import OTHER_FIELD_NAMES, SECRET_FIELDS
+
 _made: Dict[str, Any] = {}
-_text = ""
 
 
+@lru_cache(maxsize=None)
 def rows() -> str:
-    global _text
-    if not _text:
-        _text = "\n" + ROWS.read_text(encoding="utf-8")
-    return _text
+    return "\n" + (tables.FOLDER / "raw.txt").read_text(encoding="utf-8")
 
 
 def big(name: str) -> str:
@@ -59,7 +56,7 @@ class TLObject:
     def default(value: Any) -> Any:
         if not isinstance(value, TLObject):
             return repr(value)
-        return {"_": value.QUALNAME, **{name: "*" * 9 if name in HIDDEN else one for name, one in value.__dict__.items() if one is not None}}
+        return {"_": value.QUALNAME, **{name: "*" * 9 if name in SECRET_FIELDS else one for name, one in value.__dict__.items() if one is not None}}
 
     def __str__(self) -> str:
         return json.dumps(self, indent=4, default=TLObject.default, ensure_ascii=False)
@@ -86,7 +83,7 @@ def made(qualname: str) -> Any:
     if at < 0:
         return None
     fields = text[at + len(start) : text.index("\n", at + 1)].split()
-    known = {OTHER.get(word.rstrip("!?"), word.rstrip("!?")): word[len(word.rstrip("!?")) :] for word in fields}
+    known = {OTHER_FIELD_NAMES.get(word.rstrip("!?"), word.rstrip("!?")): word[len(word.rstrip("!?")) :] for word in fields}
     there = {"QUALNAME": qualname, "_name": small(name), "_fields": known, "__module__": f"{__name__}.{qualname.rpartition('.')[0]}", "__doc__": f"{small(name)} of Telegram, with the fields {', '.join(known) or 'none'}."}
     _made[qualname] = type(name.rpartition(".")[2], (TLObject,), there)
     return _made[qualname]
@@ -181,7 +178,7 @@ sys.modules.update({one.__name__: one for one in (base, core, all)})
 def type_of(given: Any) -> str:
     known = small(given) if isinstance(given, str) and made(f"types.{big(given)}") else given._name if getattr(given, "QUALNAME", "").startswith("types.") else None
     if not known:
-        raise TypeError(f"raw_updates needs types of raw.types or their names, not {given!r}")
+        raise TypeError(f"raw_updates needs types of raw.types or their names, not {given!r}.")
     return known
 
 

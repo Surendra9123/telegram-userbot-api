@@ -5,21 +5,6 @@
 
 use super::{date, emoji_id, link, parameters, tg_query, units, Parsed, Span, Text};
 
-pub const INSIDE_OUT: [&str; 12] = [
-    "blockquote",
-    "expandable_blockquote",
-    "pre",
-    "code",
-    "date_time",
-    "text_link",
-    "text_mention",
-    "bold",
-    "italic",
-    "underline",
-    "strikethrough",
-    "spoiler",
-];
-
 struct Open {
     kind: &'static str,
     arg: String,

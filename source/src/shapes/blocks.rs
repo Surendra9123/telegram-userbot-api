@@ -5,8 +5,10 @@
 
 use super::{button, file};
 use crate::accounts::peers::Peers;
+use crate::constants::formats::{DATE_PARTS, RICH_FILES, RICH_LINKS, RICH_TEXTS};
+use crate::constants::names::RICH_BUTTON_STYLES;
 use crate::files::id::Place;
-use crate::methods::messages::rich::{list, word, FILES, LINKS, STYLES, TEXTS};
+use crate::methods::messages::rich::{list, word};
 use crate::text;
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -23,7 +25,7 @@ impl Reader<'_> {
     fn text(&self, text: &Value) -> Value {
         let name = text["_"].as_str().unwrap_or("");
         let inside = || self.text(&text["text"]);
-        if let Some((kind, _, field)) = TEXTS.iter().find(|t| t.1 == name) {
+        if let Some((kind, _, field)) = RICH_TEXTS.iter().find(|t| t.1 == name) {
             let mut out = json!({ "type": kind, "text": inside() });
             if !field.is_empty() {
                 let words = plain(&out["text"]);
@@ -31,7 +33,7 @@ impl Reader<'_> {
             }
             return out;
         }
-        if let Some((kind, .., auto)) = LINKS.iter().find(|l| l.3 == name || l.1 == name && l.0 != "url") {
+        if let Some((kind, .., auto)) = RICH_LINKS.iter().find(|l| l.3 == name || l.1 == name && l.0 != "url") {
             let mut out = json!({ "type": kind, "text": inside() });
             out[*kind] = if *auto == name { plain(&out["text"]).into() } else { text[if *kind == "email_address" { "email" } else { "phone" }].clone() };
             return out;
@@ -59,7 +61,7 @@ impl Reader<'_> {
     fn button(&self, button: &Value) -> Value {
         let mut out = json!({ "text": self.text(&button["text"]) });
         button::action(&button["type"], &mut out);
-        if let Some((style, _)) = STYLES.iter().find(|s| button["style"][s.1] == true) {
+        if let Some((style, _)) = RICH_BUTTON_STYLES.iter().find(|s| button["style"][s.1] == true) {
             out["style"] = (*style).into();
         }
         out
@@ -135,7 +137,7 @@ impl Reader<'_> {
             let id = ["video_id", "audio_id", "document_id"].iter().map(|n| &block[*n]).find(|id| id.is_i64())?;
             let found = find(self.documents, id)?;
             let kind = if block["_"] == "pageBlockDocument" { "document" } else { file::kind_of(&found) };
-            let (name, kind, ..) = FILES.iter().find(|f| f.1 == kind).unwrap_or(&FILES[5]);
+            let (name, kind, ..) = RICH_FILES.iter().find(|f| f.1 == kind).unwrap_or(&RICH_FILES[5]);
             let mut out = json!({ "type": name });
             out[*name] = file::document(&found, kind, self.place)?;
             out
@@ -261,10 +263,9 @@ fn letters(mut n: i64) -> String {
 }
 
 fn roman(mut n: i64) -> String {
-    const PARTS: [(i64, &str); 13] =
-        [(1000, "m"), (900, "cm"), (500, "d"), (400, "cd"), (100, "c"), (90, "xc"), (50, "l"), (40, "xl"), (10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i")];
+
     let mut out = String::new();
-    for (value, letters) in PARTS {
+    for (value, letters) in DATE_PARTS {
         while n >= value {
             out.push_str(letters);
             n -= value;

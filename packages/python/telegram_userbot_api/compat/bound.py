@@ -10,13 +10,10 @@ import uuid
 from typing import Any, Dict, List as Listing, Optional
 
 from . import calls, enums, types
+from .constants import OLD_FIELDS
 from .objects import Link, List, Object, Str
 
 log = logging.getLogger(__name__)
-OLD = {
-    "forward_from": ("sender_user",), "forward_sender_name": ("sender_user_name",), "forward_from_chat": ("chat", "sender_chat"), "forward_from_message_id": ("message_id",),
-    "forward_signature": ("author_signature",), "forward_date": ("date",),
-}
 
 
 class StopPropagation(StopAsyncIteration):
@@ -32,7 +29,7 @@ def first(owner: Any, names: Any) -> Any:
 
 
 def older(name: str) -> Any:
-    return property(lambda self: first(self.forward_origin, OLD[name]), doc=f"The field {OLD[name][0]} of forward_origin.")
+    return property(lambda self: first(self.forward_origin, OLD_FIELDS[name]), doc=f"The field {OLD_FIELDS[name][0]} of forward_origin.")
 
 
 def flag_of(name: str) -> Any:
@@ -425,7 +422,7 @@ class Story(Loaded):
 
 class Message(Loaded):
     locals().update(calls.of_type("Message"))
-    locals().update((name, older(name)) for name in OLD)
+    locals().update((name, older(name)) for name in OLD_FIELDS)
 
     def _answered(self, is_reply: bool) -> Dict[str, Any]:
         hidden = self.ephemeral_message_id

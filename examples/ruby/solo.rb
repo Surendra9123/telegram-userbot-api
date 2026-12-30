@@ -38,7 +38,7 @@ class Solo
   private
 
   def read
-    JSON.parse(@pipe.gets || raise("the program has ended"))
+    JSON.parse(@pipe.gets || raise("The program has ended."))
   end
 end
 

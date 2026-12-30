@@ -9,21 +9,14 @@ import asyncio
 import base64
 import functools
 import inspect
-from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Dict, FrozenSet, Iterator, List as Listing, Optional
 
 from . import enums, types
-from .objects import FILES, List, Object, Writer
+from .constants import ALWAYS_SENT, CODED_FIELDS, EMPTY_VALUES, ENTITIES_OF, FILE_FIELDS, NOT_SENT, OLD_REPLY, RENAMED_PARAMS
+from .objects import List, Object, Writer
+from .rows import by_name
 
-ROWS = Path(__file__).with_name("tables") / "calls.txt"
-RENAMED = {"thumb": "thumbnail", "effect_id": "message_effect_id", "video_cover": "cover", "video_start_timestamp": "start_timestamp"}
-ENTITIES = {"text": "entities", "caption": "caption_entities"}
-OLD_REPLY = {"reply_to_message_id": "message_id", "reply_to_chat_id": "chat_id", "reply_to_story_id": "story_id", "quote_text": "quote", "quote_entities": "quote_entities", "quote_offset": "quote_position"}
-NOT_SENT = ("self", "progress", "progress_args", "disable_web_page_preview", *OLD_REPLY)
 PLAIN: Dict[str, Callable[[Any], Any]] = {"bool": bool, "int": int, "float": float, "str": str, "dict": dict}
-EMPTY = ("", 0, None, ())
-CODED = ("waveform", "option_id")
-ALWAYS = "!"
 
 
 def is_running() -> bool:
@@ -113,18 +106,18 @@ def written(client: Any, given: Dict[str, Any], writer: Writer, names: Optional[
             value = reply_of(given)
         elif name == "link_preview_options":
             value = preview_of(client, given)
-        key = names.get(name) or RENAMED.get(name, name)
-        if value is None or not key.endswith(ALWAYS) and name in defaults and value in EMPTY and value == defaults[name] and type(value) is type(defaults[name]):
+        key = names.get(name) or RENAMED_PARAMS.get(name, name)
+        if value is None or not key.endswith(ALWAYS_SENT) and name in defaults and value in EMPTY_VALUES and value == defaults[name] and type(value) is type(defaults[name]):
             continue
-        key = key.rstrip(ALWAYS)
-        entities = ENTITIES.get(name)
+        key = key.rstrip(ALWAYS_SENT)
+        entities = ENTITIES_OF.get(name)
         if entities and "parse_mode" in given and not given.get(entities):
             out[key], found = writer.words(value, mode)
             if found:
                 out[entities] = found
-        elif key in CODED and isinstance(value, bytes):
+        elif key in CODED_FIELDS and isinstance(value, bytes):
             out[key] = base64.b64encode(value).decode()
-        elif key in FILES and not isinstance(value, (dict, list)) and not (isinstance(value, Object) and "file_id" not in value._fields):
+        elif key in FILE_FIELDS and not isinstance(value, (dict, list)) and not (isinstance(value, Object) and "file_id" not in value._fields):
             out[key] = writer.file(value, key, given.get("file_name") if key not in ("thumbnail", "cover") else None)
         else:
             out[key] = writer.value(value, key)
@@ -222,13 +215,9 @@ class Lazy:
         return made if owner is None else made.__get__(owner, kind)
 
 
-def lines() -> Listing[str]:
-    return ROWS.read_text(encoding="utf-8").splitlines()
-
-
 def of_client() -> Dict[str, Lazy]:
-    return {line.split(" ", 1)[0]: Lazy(line, direct) for line in lines() if "." not in line.split(" ", 1)[0]}
+    return {name: Lazy(line, direct) for name, line in by_name("calls").items() if "." not in name}
 
 
 def of_type(name: str) -> Dict[str, Lazy]:
-    return {line.split(" ", 1)[0].partition(".")[2]: Lazy(line, onward, "quote=None" if ".reply" in line.split(" ", 1)[0] else "") for line in lines() if line.startswith(name + ".")}
+    return {row.partition(".")[2]: Lazy(line, onward, "quote=None" if ".reply" in row else "") for row, line in by_name("calls").items() if row.startswith(name + ".")}

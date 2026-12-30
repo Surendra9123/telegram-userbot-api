@@ -3,8 +3,9 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
-use super::framing::{next, ROOM};
-use super::{Line, Network, AT_ONCE};
+use super::framing::next;
+use super::{Line, Network};
+use crate::constants::network::{ADDRESSES_AT_ONCE, LONGEST_TALK, PROBE_LIMIT, ROOM, TALK_HEAD};
 use crate::engine::clock::first_id;
 use crate::engine::{i32_at, u32_at, within, Failure};
 use crate::utils;
@@ -13,10 +14,6 @@ use grammers_tl_types as tl;
 use tl::{Deserializable, Serializable};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-const LONGEST: usize = 65_536;
-const HEAD: usize = 20;
-pub const PROBE_LIMIT: f64 = 5.0;
-
 pub struct Talk {
     line: Line,
     got: Vec<u8>,
@@ -24,7 +21,7 @@ pub struct Talk {
 
 impl Talk {
     pub async fn open(net: &Rc<Network>, road: usize, dc: i32) -> Result<Self, Failure> {
-        let (line, _) = net.connect(road, dc, false, AT_ONCE, PROBE_LIMIT).await?;
+        let (line, _) = net.connect(road, dc, false, ADDRESSES_AT_ONCE, PROBE_LIMIT).await?;
         Ok(Talk { line, got: Vec::new() })
     }
 
@@ -37,7 +34,7 @@ impl Talk {
                 return Ok(packet);
             }
             let n = self.line.stream.read(&mut data).await.map_err(|e| Failure::down(e.to_string()))?;
-            if n == 0 || self.got.len() > LONGEST {
+            if n == 0 || self.got.len() > LONGEST_TALK {
                 return Err(Failure::down("the connection was closed"));
             }
             self.line.unwrap.take(&mut data[..n], &mut self.got)?;
@@ -51,13 +48,13 @@ impl Talk {
         out.extend_from_slice(&self.line.wrap.wrap(&mut packet, ROOM));
         self.line.stream.write_all(&out).await.map_err(|e| Failure::down(e.to_string()))?;
         let answer = self.packet().await?;
-        if answer.len() < HEAD + 4 {
+        if answer.len() < TALK_HEAD + 4 {
             let code = i32_at(&answer, 0).unwrap_or(0);
             let text = format!("Telegram refused the connection with code {code}");
             return Err(if code == -429 { Failure::TooMany(text) } else { Failure::Down(text) });
         }
         let size = u32_at(&answer, 16).unwrap_or(0) as usize;
-        let body = answer.get(HEAD..HEAD + size).ok_or_else(|| Failure::down("damaged packet"))?;
+        let body = answer.get(TALK_HEAD..TALK_HEAD + size).ok_or_else(|| Failure::down("damaged packet"))?;
         T::from_bytes(body).map_err(|e| Failure::down(format!("unreadable login answer ({e})")))
     }
 }

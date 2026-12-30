@@ -7,23 +7,21 @@ use super::history::fetch;
 use super::media;
 use super::send::{chat, check_reply, flags, message_of, offer, reply_to};
 use crate::accounts::{Account, ApiError};
-use crate::methods::errors::{friendly, plainly, unknown_number, NO_REPLY};
+use crate::constants::methods::{ALBUM_SPAN, MESSAGES_AT_ONCE, UPLOAD_LIMIT};
+use crate::constants::texts::NO_SUCH_REPLY;
+use crate::methods::errors::{friendly, plainly, unknown_number};
 use crate::methods::params::{target, Params};
 use crate::{text, utils};
 use serde_json::{json, Value};
 use std::rc::Rc;
-
-const FILE_LIMIT: f64 = 120.0;
-const MOST: usize = 100;
-const MOST_IN_ALBUM: i64 = 10;
 
 pub async fn forward(me: &Rc<Account>, params: &Params, mut ids: Vec<i64>, copy: bool) -> Result<Vec<Value>, ApiError> {
     let what = if copy { "copy" } else { "forward" };
     let to = chat(me, params)?;
     me.find_chat(to).await?;
     let from = target(me, params, "from_chat_id").await.map_err(|e| if e.code == 400 { ApiError::bad("chat to take the message from not found") } else { e })?;
-    if ids.is_empty() || ids.len() > MOST {
-        return Err(ApiError::bad(format!("1 to {MOST} message identifiers are needed")));
+    if ids.is_empty() || ids.len() > MESSAGES_AT_ONCE {
+        return Err(ApiError::bad(format!("1 to {MESSAGES_AT_ONCE} message identifiers are needed.")));
     }
     let mut ask = json!({ "from_peer": from, "to_peer": to });
     flags(params, &mut ask);
@@ -57,14 +55,14 @@ pub async fn forward(me: &Rc<Account>, params: &Params, mut ids: Vec<i64>, copy:
         let numbers: Vec<i64> = ids.iter().map(|_| utils::random_id()).collect();
         ask["id"] = json!(ids);
         ask["random_id"] = json!(numbers);
-        let e = match me.call_within("messages.forwardMessages", &ask, FILE_LIMIT).await {
+        let e = match me.call_within("messages.forwardMessages", &ask, UPLOAD_LIMIT).await {
             Ok(answer) => {
                 let sent: Vec<Value> = numbers.iter().filter_map(|n| message_of(me, &answer, *n)).collect();
                 return if sent.is_empty() { Err(unknown_number()) } else { Ok(sent) };
             }
             Err(e) => e,
         };
-        if optional && ask["reply_to"].is_object() && NO_REPLY.iter().any(|n| e.text.ends_with(n)) {
+        if optional && ask["reply_to"].is_object() && NO_SUCH_REPLY.iter().any(|n| e.text.ends_with(n)) {
             if let Some(ask) = ask.as_object_mut() {
                 ask.remove("reply_to");
             }
@@ -116,7 +114,7 @@ pub async fn copy(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> 
             return Ok(if params.flag("return_messages") { sent } else { json!({ "message_id": sent["message_id"] }) });
         }
         if with_buttons {
-            return Err(ApiError::bad("only a text or a file can be copied with other buttons"));
+            return Err(ApiError::bad("only a text or a file can be copied with other buttons."));
         }
     }
     let sent = forward(me, params, vec![id], true).await?;
@@ -150,7 +148,7 @@ pub async fn forward_one(me: &Rc<Account>, params: &Params) -> Result<Value, Api
 
 pub async fn album_of(me: &Rc<Account>, params: &Params, chat: i64) -> Result<Vec<Value>, ApiError> {
     let id = params.message_id()?;
-    let around: Vec<i64> = ((id - MOST_IN_ALBUM + 1).max(1)..id + MOST_IN_ALBUM).collect();
+    let around: Vec<i64> = ((id - ALBUM_SPAN + 1).max(1)..id + ALBUM_SPAN).collect();
     let mut found = fetch(me, chat, &around).await?;
     let group = found.iter().find(|m| m["id"] == id).ok_or_else(|| ApiError::bad("message not found"))?["grouped_id"].clone();
     found.retain(|m| m["id"] == id || !group.is_null() && m["grouped_id"] == group);

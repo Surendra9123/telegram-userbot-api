@@ -6,6 +6,7 @@
 use super::info::full;
 use crate::accounts::peers::chat_id_of;
 use crate::accounts::{Account, ApiError};
+use crate::constants::methods::PAGE;
 use crate::methods::errors::plainly;
 use crate::methods::params::{people, target, Params};
 use crate::methods::set;
@@ -15,12 +16,10 @@ use crate::utils;
 use serde_json::{json, Value};
 use std::rc::Rc;
 
-const MOST: i64 = 100;
-
 async fn running(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let chat = target(me, params, "chat_id").await?;
     let call = full(me, chat).await?.0["call"].take();
-    if call.is_object() { Ok(call) } else { Err(ApiError::bad("the chat has no video chat")) }
+    if call.is_object() { Ok(call) } else { Err(ApiError::bad("the chat has no video chat.")) }
 }
 
 pub async fn start(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
@@ -52,7 +51,7 @@ pub async fn invite(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError
 }
 
 pub async fn members(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
-    let ask = json!({ "call": running(me, params).await?, "ids": [], "sources": [], "offset": params.text("offset").unwrap_or_default(), "limit": params.limit(MOST) });
+    let ask = json!({ "call": running(me, params).await?, "ids": [], "sources": [], "offset": params.text("offset").unwrap_or_default(), "limit": params.limit(PAGE) });
     let answer = me.call("phone.getGroupParticipants", &ask).await.map_err(|e| plainly(e, ""))?;
     let peers = me.peers.borrow();
     let one = |about: &Value| {
@@ -73,7 +72,7 @@ pub async fn members(me: &Rc<Account>, params: &Params) -> Result<Value, ApiErro
 pub async fn decline(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let id = params.int("call_id").ok_or_else(|| ApiError::bad("call_id is empty"))?;
     let phone = me.inbox.borrow().memory.phones.get(&id).cloned();
-    let phone = phone.ok_or_else(|| ApiError::bad("call not found, it has ended or updates of the kind call are not requested"))?;
+    let phone = phone.ok_or_else(|| ApiError::bad("call not found; it has ended, or updates of the kind call are not requested."))?;
     let reason = if phone.outgoing { "phoneCallDiscardReasonHangup" } else { "phoneCallDiscardReasonBusy" };
     let ask = json!({ "peer": { "_": "inputPhoneCall", "id": id, "access_hash": phone.hash }, "duration": 0, "reason": { "_": reason }, "connection_id": 0 });
     set(me, "phone.discardCall", ask).await

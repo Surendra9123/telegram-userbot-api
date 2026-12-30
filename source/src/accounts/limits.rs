@@ -101,7 +101,7 @@ impl Account {
     pub fn enter(self: &Rc<Self>) -> Result<Pass, ApiError> {
         let meter = &self.meter;
         if meter.blocked.get() {
-            return Err(ApiError::new(403, "Forbidden: this account was blocked by the administrator of this server"));
+            return Err(ApiError::new(403, "Forbidden: this account was blocked by the administrator of this server."));
         }
         meter.requests.borrow_mut().take(1, meter.get(Limit::RequestsPerSecond), 1.0)?;
         let most = meter.get(Limit::RequestsAtOnce);
@@ -146,14 +146,14 @@ impl Account {
         let names: Vec<String> = limit_names().collect();
         let mut own = self.meter.own.borrow().clone();
         for (name, value) in given {
-            let place = names.iter().position(|n| n == name).ok_or_else(|| ApiError::bad(format!("unknown limit {name}, there are {}", names.join(", "))))?;
+            let place = names.iter().position(|n| n == name).ok_or_else(|| ApiError::bad(format!("unknown limit {name}; there are {}.", names.join(", "))))?;
             if value.is_null() || value == "default" {
                 own.remove(name);
                 continue;
             }
             let (least, most) = limit_range(place);
             let number = value.as_u64().or_else(|| value.as_str()?.trim().parse().ok()).filter(|n| (least..=most).contains(n));
-            own.insert(name.clone(), number.ok_or_else(|| ApiError::bad(format!("{name} must be a number from {least} to {most}, or default")))?.into());
+            own.insert(name.clone(), number.ok_or_else(|| ApiError::bad(format!("{name} must be a number from {least} to {most}, or default.")))?.into());
         }
         *self.meter.own.borrow_mut() = own;
         self.use_limits();

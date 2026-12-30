@@ -27,7 +27,7 @@ class Handler:
 
     def __init__(self, callback: Optional[Callable[..., Any]], filters: Optional[Callable[..., Any]] = None):
         if callback is not None and not callable(callback):
-            raise TypeError(f"{callback!r} is not a function")
+            raise TypeError(f"{callback!r} is not a function.")
         self.callback, self.filters = callback, None if filters is None else made(filters)
         self.count, self.waits = wants(callback, 2) if callback else 0, is_async(callback)
         self.simple = not self.waits and (self.filters is None or self.filters.simple)
@@ -104,7 +104,7 @@ class Actions:
         tried = Params(params)
         if tried.folders:
             tried.clean()
-            raise ApiError("an action needs the path, link or file_id of a file, not its content")
+            raise ApiError("An action needs the path, link or file_id of a file, not its content.")
         to = params.get("chat_id")
         if self._handler is None:
             self._handler = self._kind(None, self._filters)
@@ -155,7 +155,7 @@ def plugins(given: Union[str, Dict[str, Any]]) -> Iterable[Tuple[Handler, int]]:
     if not folder.is_dir():
         folder = Path(*about["root"].split(".")).resolve()
     if not folder.is_dir():
-        raise ApiError(f"there is no folder {folder} with plugins")
+        raise ApiError(f"There is no folder {folder} with plugins.")
     if str(folder.parent) not in sys.path:
         sys.path.insert(0, str(folder.parent))
     only: Sequence[str] = about.get("include") or []

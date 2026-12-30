@@ -6,14 +6,13 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { ANSWER_ONLY, FIRST_NUMBER } from "./constants.js";
 import { ApiError, log, prepare } from "./engine.js";
 import { every } from "./filters.js";
 import { ContinuePropagation, StopPropagation, camel, params, withStyle, wrap } from "./objects.js";
 import { methods, shortcuts, updates } from "./tables.js";
 
 const SHAPES = Object.fromEntries(Object.values(updates).flatMap(([kinds, shape]) => kinds.map((kind) => [kind, shape])));
-const ANSWER_ONLY = /^(get|translate)/;
-const FIRST = -(2 ** 50);
 
 const isError = (one) => one === Error || one?.prototype instanceof Error;
 const whole = (filters) => (filters.length ? every(...filters) : undefined);
@@ -25,7 +24,7 @@ export class TimeoutError extends Error {
 function parted(given) {
   const place = typeof given.at(-1) === "function" || !given.length ? {} : given.pop();
   const call = typeof given.at(-1) === "function" && !given.at(-1).rule ? given.pop() : undefined;
-  if (given.some((one) => typeof one !== "function")) throw new TypeError("give filters, then the function, then { group } if you need it");
+  if (given.some((one) => typeof one !== "function")) throw new TypeError("Give filters, then the function, then { group } if you need it.");
   return { place, call, filters: given };
 }
 
@@ -44,7 +43,7 @@ export class Actions {
     const { clean, copied } = prepare(given);
     if (copied) {
       clean();
-      throw new ApiError("an action needs the path, link or file_id of a file, not its content");
+      throw new ApiError("An action needs the path, link or file_id of a file, not its content.");
     }
     const to = given.chat_id;
     this.#add((Array.isArray(to) || to instanceof Set ? [...to] : [to]).map((chat_id) => ({ method, params: { ...given, chat_id } })));
@@ -112,7 +111,7 @@ export class Desk {
   life(name, given, kind) {
     const place = typeof given.at(-1) === "function" ? {} : given.pop();
     const call = given.pop();
-    if (typeof call !== "function") throw new TypeError("give the function that is called");
+    if (typeof call !== "function") throw new TypeError("Give the function that is called.");
     const errors = given.filter(isError);
     const filters = given.filter((one) => !isError(one));
     this.add({ life: name, kinds: kind ? ["connection"] : [], filter: kind ?? whole(filters), group: place?.group ?? 0, call, errors });
@@ -130,12 +129,12 @@ export class Desk {
     const what = wrap(update[kind], SHAPES[kind] ?? "Object", this.#client);
     const chat = this.inOrder && (update[kind].chat ?? update[kind].message?.chat)?.id;
     if (!chat) return this.#handOut(update, kind, what, numbers);
-    const isAsked = (number) => this.#placed.get(Math.abs(number))?.group === FIRST;
+    const isAsked = (number) => this.#placed.get(Math.abs(number))?.group === FIRST_NUMBER;
     const asked = numbers.filter(isAsked);
     const taken = asked.length && this.#handOut(update, kind, what, asked);
     const usual = numbers.filter((number) => !isAsked(number));
     const lines = this.#lines;
-    const isOver = () => lines !== this.#lines && !log("a message was still waiting for its turn and is not handled");
+    const isOver = () => lines !== this.#lines && !log("A message was still waiting for its turn and is not handled.");
     const line = Promise.all([taken, lines.get(chat)]).then(([isTaken]) => isTaken || isOver() || this.#handOut(update, kind, what, usual)).then(() => lines.get(chat) === line && lines.delete(chat));
     lines.set(chat, line);
     return line;
@@ -148,7 +147,7 @@ export class Desk {
       if (!handler || done === handler.group) continue;
       try {
         if (number < 0 && !(await handler.filter(what))) {
-          log("the filters of handler %d do not fit", -number);
+          log("The filters of handler %d do not fit.", -number);
           continue;
         }
       } catch (problem) {
@@ -156,7 +155,7 @@ export class Desk {
         continue;
       }
       try {
-        log("handler %d is called for %s", Math.abs(number), kind);
+        log("Handler %d is called for %s.", Math.abs(number), kind);
         if (handler.steps) this.#ask("runHandler", { handler: Math.abs(number), update: update[kind] }).catch(() => {});
         else if (handler.life) await handler.call(this.#client);
         else await handler.call(what, this.#client);
@@ -219,15 +218,15 @@ export class Desk {
         if (problem) fail(problem);
         else done(what);
       };
-      if (timeout !== undefined) late = setTimeout(() => end(new TimeoutError(`no answer within ${timeout} seconds`)), timeout * 1000);
+      if (timeout !== undefined) late = setTimeout(() => end(new TimeoutError(`There was no answer within ${timeout} seconds.`)), timeout * 1000);
       this.#expected.add(end);
-      this.add({ kinds, filter: whole(filters), group: FIRST, call });
+      this.add({ kinds, filter: whole(filters), group: FIRST_NUMBER, call });
     });
     return { answer, end };
   }
 
   close() {
-    for (const end of [...this.#expected]) end(new ApiError("the client has stopped"));
+    for (const end of [...this.#expected]) end(new ApiError("The client has stopped."));
     this.#lines = new Map();
   }
 }
@@ -235,7 +234,7 @@ export class Desk {
 export async function plugins(given, client) {
   const { root, include, exclude = [] } = typeof given === "string" ? { root: given } : given;
   const folder = resolve(root);
-  if (!existsSync(folder)) throw new ApiError(`there is no folder ${folder} with plugins`);
+  if (!existsSync(folder)) throw new ApiError(`There is no folder ${folder} with plugins.`);
   const paths = readdirSync(folder, { recursive: true }).filter((path) => /\.m?js$/.test(path) && !path.includes("node_modules"));
   for (const path of paths.sort()) {
     const inside = path.replace(/\.m?js$/, "").replaceAll(/[\\/]/g, ".");

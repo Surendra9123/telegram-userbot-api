@@ -8,59 +8,59 @@ nav_order: 8
 
 | Kind | When | What is in it |
 |---|---|---|
-| `message`, `edited_message`, `channel_post`, `edited_channel_post` | always, unless `allowed_updates` says otherwise | [Message](types/messages.md#message) |
-| `deleted_messages` | on request: messages were deleted | [DeletedMessages](types/updates.md#deletedmessages) |
-| `album` | on request: messages sent together as one group, once for all of them. The messages also come one by one | [Album](types/updates.md#album) |
-| `message_reaction` | on request: somebody reacted to a message of this account | [MessageReaction](types/updates.md#messagereaction) |
-| `message_reaction_count` | on request: the reactions to a message changed | [MessageReactionCount](types/updates.md#messagereactioncount) |
-| `message_views` | on request: a post was seen or forwarded more often | [MessageViews](types/updates.md#messageviews) |
-| `messages_read` | on request: messages were read, up to this one | [MessagesRead](types/updates.md#messagesread) |
-| `pinned_messages` | on request: messages were pinned or unpinned | [PinnedMessages](types/updates.md#pinnedmessages) |
-| `poll` | on request: new votes in a poll this account has seen | [Poll](types/media.md#poll) |
-| `story` | on request: a new, changed or deleted story | [Story](types/stories.md#story) |
-| `chat_action` | on request: somebody is typing, recording, sending a file, … | [ChatAction](types/updates.md#chataction) |
-| `chat_join_request` | on request: somebody wants to join a chat this account manages | [ChatJoinRequest](types/updates.md#chatjoinrequest) |
-| `chat_updated` | on request: this account joined or left a chat, or its rights or the chat changed | [ChatUpdated](types/updates.md#chatupdated) |
-| `draft_message` | on request: a draft was changed on another device | [DraftMessage](types/updates.md#draftmessage) |
-| `user_status` | on request: somebody came online or went offline | [UserStatus](types/updates.md#userstatus) |
-| `user_updated` | on request: somebody changed name, username, phone number or emoji status | [UserUpdated](types/updates.md#userupdated) |
-| `user_blocked` | on request: this account blocked or unblocked somebody | [UserBlocked](types/updates.md#userblocked) |
-| `call` | on request: a phone call rings, was accepted or has ended | [Call](types/updates.md#call) |
-| `video_chat` | on request: a video chat started, changed or ended | [VideoChat](types/updates.md#videochat) |
-| `new_login` | on request: somebody logged in to this account | [NewLogin](types/updates.md#newlogin) |
-| `scheduled_message` | on request: a message was planned | [Message](types/messages.md#message) |
-| `deleted_scheduled_messages` | on request: planned messages were deleted or sent | [DeletedScheduledMessages](types/updates.md#deletedscheduledmessages) |
-| `star_balance` | on request: the balance of Telegram Stars changed | [StarAmount](types/account.md#staramount) |
-| `wallet` | on request: something happened in the [wallet](money.md#the-ton-wallet) | [WalletUpdate](types/wallet.md#walletupdate) |
-| `gift_auction` | on request: something happened in an auction | [GiftAuctionUpdate](types/money.md#giftauctionupdate) |
-| `gift_craft_failed` | on request: a gift could not be made out of others | [GiftCraftFailed](types/money.md#giftcraftfailed) |
-| `connection` | on request: the connection to Telegram was lost or is there again | [Connection](types/updates.md#connection) |
-| `raw` | on request: everything as Telegram sends it | object |
-| `raw_update` | on request: the same, together with the users and chats that are mentioned in it | [RawUpdate](types/updates.md#rawupdate) |
+| `message`, `edited_message`, `channel_post`, `edited_channel_post` | Always, unless `allowed_updates` says otherwise. | [Message](types/messages.md#message) |
+| `deleted_messages` | On request: messages were deleted. | [DeletedMessages](types/updates.md#deletedmessages) |
+| `album` | On request: messages sent together as one group, once for all of them. The messages also come one by one. | [Album](types/updates.md#album) |
+| `message_reaction` | On request: somebody reacted to a message of this account. | [MessageReaction](types/updates.md#messagereaction) |
+| `message_reaction_count` | On request: the reactions to a message changed. | [MessageReactionCount](types/updates.md#messagereactioncount) |
+| `message_views` | On request: a post was seen or forwarded more often. | [MessageViews](types/updates.md#messageviews) |
+| `messages_read` | On request: messages were read, up to this one. | [MessagesRead](types/updates.md#messagesread) |
+| `pinned_messages` | On request: messages were pinned or unpinned. | [PinnedMessages](types/updates.md#pinnedmessages) |
+| `poll` | On request: new votes in a poll this account has seen. | [Poll](types/media.md#poll) |
+| `story` | On request: a new, changed or deleted story. | [Story](types/stories.md#story) |
+| `chat_action` | On request: somebody is typing, recording, sending a file, … | [ChatAction](types/updates.md#chataction) |
+| `chat_join_request` | On request: somebody wants to join a chat this account manages. | [ChatJoinRequest](types/updates.md#chatjoinrequest) |
+| `chat_updated` | On request: this account joined or left a chat, or its rights or the chat changed. | [ChatUpdated](types/updates.md#chatupdated) |
+| `draft_message` | On request: a draft was changed on another device. | [DraftMessage](types/updates.md#draftmessage) |
+| `user_status` | On request: somebody came online or went offline. | [UserStatus](types/updates.md#userstatus) |
+| `user_updated` | On request: somebody changed name, username, phone number or emoji status. | [UserUpdated](types/updates.md#userupdated) |
+| `user_blocked` | On request: this account blocked or unblocked somebody. | [UserBlocked](types/updates.md#userblocked) |
+| `call` | On request: a phone call rings, was accepted or has ended. | [Call](types/updates.md#call) |
+| `video_chat` | On request: a video chat started, changed or ended. | [VideoChat](types/updates.md#videochat) |
+| `new_login` | On request: somebody logged in to this account. | [NewLogin](types/updates.md#newlogin) |
+| `scheduled_message` | On request: a message was planned. | [Message](types/messages.md#message) |
+| `deleted_scheduled_messages` | On request: planned messages were deleted or sent. | [DeletedScheduledMessages](types/updates.md#deletedscheduledmessages) |
+| `star_balance` | On request: the balance of Telegram Stars changed. | [StarAmount](types/account.md#staramount) |
+| `wallet` | On request: something happened in the [wallet](money.md#the-ton-wallet). | [WalletUpdate](types/wallet.md#walletupdate) |
+| `gift_auction` | On request: something happened in an auction. | [GiftAuctionUpdate](types/money.md#giftauctionupdate) |
+| `gift_craft_failed` | On request: a gift could not be made out of others. | [GiftCraftFailed](types/money.md#giftcraftfailed) |
+| `connection` | On request: the connection to Telegram was lost or is there again. | [Connection](types/updates.md#connection) |
+| `raw` | On request: everything as Telegram sends it. | object |
+| `raw_update` | On request: the same, together with the users and chats that are mentioned in it. | [RawUpdate](types/updates.md#rawupdate) |
 
 And for [bots](bots.md), as in the Bot API. They also get `poll` and `chat_join_request` without asking:
 
 | Kind | When | What is in it |
 |---|---|---|
-| `callback_query` | a button was pressed | [CallbackQuery](types/bots.md#callbackquery) |
-| `inline_query` | somebody asks in inline mode | [InlineQuery](types/bots.md#inlinequery) |
-| `chosen_inline_result` | somebody has sent a result of the inline mode | [ChosenInlineResult](types/bots.md#choseninlineresult) |
-| `my_chat_member` | the bot was added, removed, promoted or blocked | [ChatMemberUpdated](types/updates.md#chatmemberupdated) |
-| `chat_member` | on request: the same for another member | [ChatMemberUpdated](types/updates.md#chatmemberupdated) |
-| `poll_answer` | somebody has voted in a poll of the bot that is not anonymous, or taken the vote back | [PollAnswer](types/media.md#pollanswer) |
-| `pre_checkout_query` | somebody wants to pay | [PreCheckoutQuery](types/bots.md#precheckoutquery) |
-| `shipping_query` | somebody has entered an address | [ShippingQuery](types/bots.md#shippingquery) |
-| `purchased_paid_media` | somebody has bought photos or videos | [PurchasedPaidMedia](types/bots.md#purchasedpaidmedia) |
-| `subscription` | a subscription has changed | [BotSubscription](types/bots.md#botsubscription) |
-| `chat_boost` | a chat was boosted | [ChatBoostUpdated](types/updates.md#chatboostupdated) |
-| `removed_chat_boost` | a boost has ended | [ChatBoostRemoved](types/updates.md#chatboostremoved) |
-| `business_connection` | a business account has connected the bot or ended that | [BusinessConnection](types/business.md#businessconnection) |
-| `business_message`, `edited_business_message` | a message in a chat of a business account | [Message](types/messages.md#message) |
-| `deleted_business_messages` | messages of such a chat were deleted | [DeletedBusinessMessages](types/business.md#deletedbusinessmessages) |
-| `guest_message` | the bot was called in a chat it is not in | [Message](types/messages.md#message) |
-| `managed_bot` | a bot this bot manages was made or changed | [ManagedBotUpdated](types/bots.md#managedbotupdated) |
-| `widget_query`, `shared_widget_query` | a widget asks for data | [WidgetQuery](types/bots.md#widgetquery) |
-| `stopped_message_generation` | somebody does not want to see the rest of a message that is being written | [StoppedGeneration](types/bots.md#stoppedgeneration) |
+| `callback_query` | A button was pressed. | [CallbackQuery](types/bots.md#callbackquery) |
+| `inline_query` | Somebody asks in inline mode. | [InlineQuery](types/bots.md#inlinequery) |
+| `chosen_inline_result` | Somebody has sent a result of the inline mode. | [ChosenInlineResult](types/bots.md#choseninlineresult) |
+| `my_chat_member` | The bot was added, removed, promoted or blocked. | [ChatMemberUpdated](types/updates.md#chatmemberupdated) |
+| `chat_member` | On request: the same for another member. | [ChatMemberUpdated](types/updates.md#chatmemberupdated) |
+| `poll_answer` | Somebody has voted in a poll of the bot that is not anonymous, or taken the vote back. | [PollAnswer](types/media.md#pollanswer) |
+| `pre_checkout_query` | Somebody wants to pay. | [PreCheckoutQuery](types/bots.md#precheckoutquery) |
+| `shipping_query` | Somebody has entered an address. | [ShippingQuery](types/bots.md#shippingquery) |
+| `purchased_paid_media` | Somebody has bought photos or videos. | [PurchasedPaidMedia](types/bots.md#purchasedpaidmedia) |
+| `subscription` | A subscription has changed. | [BotSubscription](types/bots.md#botsubscription) |
+| `chat_boost` | A chat was boosted. | [ChatBoostUpdated](types/updates.md#chatboostupdated) |
+| `removed_chat_boost` | A boost has ended. | [ChatBoostRemoved](types/updates.md#chatboostremoved) |
+| `business_connection` | A business account has connected the bot or ended that. | [BusinessConnection](types/business.md#businessconnection) |
+| `business_message`, `edited_business_message` | A message in a chat of a business account. | [Message](types/messages.md#message) |
+| `deleted_business_messages` | Messages of such a chat were deleted. | [DeletedBusinessMessages](types/business.md#deletedbusinessmessages) |
+| `guest_message` | The bot was called in a chat it is not in. | [Message](types/messages.md#message) |
+| `managed_bot` | A bot this bot manages was made or changed. | [ManagedBotUpdated](types/bots.md#managedbotupdated) |
+| `widget_query`, `shared_widget_query` | A widget asks for data. | [WidgetQuery](types/bots.md#widgetquery) |
+| `stopped_message_generation` | Somebody does not want to see the rest of a message that is being written. | [StoppedGeneration](types/bots.md#stoppedgeneration) |
 
 "On request" means: name it in `allowed_updates` of `getUpdates` or `setWebhook`. In the packages for Python and JavaScript, a [handler](handlers.md) for it is enough.
 

@@ -9,10 +9,12 @@ pub mod source;
 pub mod upload;
 
 use crate::accounts::{Account, ApiError};
+use crate::constants::files::{FILE_LINKS, FILE_LINKS_IDLE, FILE_LINKS_LOOK_EVERY, FILE_PAUSE, FILE_PAUSE_MAX, FILE_REQUESTS_AT_ONCE, FROM_EMOJI, FROM_MESSAGE, FROM_PROFILE, FROM_SET, FROM_STORY, GIVE_UP_AFTER, LONGEST_FILE_REST, ONE_TRY};
+use crate::constants::telegram::{TEST_SERVERS, WITHOUT_UPDATES};
 use crate::engine::crypto::Key;
 use crate::engine::keys::new_key;
 use crate::engine::pool::{Plan, Pool};
-use crate::engine::{beside, pause, Failure, TEST};
+use crate::engine::{beside, pause, Failure};
 use crate::schema::encode::from_base64;
 use crate::storage::Change;
 use crate::utils;
@@ -21,17 +23,6 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use tokio::sync::{mpsc, Mutex, Semaphore};
-
-const WITHOUT_UPDATES: u32 = 0xbf9459b7;
-const LINKS: usize = 4;
-const AT_ONCE: usize = 16;
-const IDLE: f64 = if cfg!(feature = "fake") { 6.0 } else { 600.0 };
-const LOOK_EVERY: f64 = 2.0;
-const ONE_TRY: f64 = 60.0;
-const GIVE_UP_AFTER: f64 = 180.0;
-const LONGEST_REST: u32 = 60;
-const PAUSE: f64 = 0.5;
-const PAUSE_MAX: f64 = 5.0;
 
 struct Door {
     dc: i32,
@@ -46,11 +37,12 @@ pub struct Files {
     doors: RefCell<HashMap<i32, Rc<Door>>>,
     keys: RefCell<HashMap<i32, Vec<u8>>>,
     turns: RefCell<HashMap<i32, Rc<Mutex<()>>>>,
+    uploads: upload::Uploads,
 }
 
 impl Files {
     pub fn new(keys: Vec<(i32, Vec<u8>)>) -> Self {
-        Files { doors: RefCell::default(), keys: RefCell::new(keys.into_iter().collect()), turns: RefCell::default() }
+        Files { doors: RefCell::default(), keys: RefCell::new(keys.into_iter().collect()), turns: RefCell::default(), uploads: RefCell::default() }
     }
 
     pub fn close(&self) {
@@ -99,9 +91,9 @@ async fn door(me: &Rc<Account>, dc: i32) -> Result<Rc<Door>, Failure> {
     };
     let schema = &me.app.schema;
     let greeting = schema.method("help.getNearestDc").map_or(Vec::new(), |d| quiet(&d.id.to_le_bytes()));
-    let plan = Plan { who: me.id.to_string().into(), key: key.clone(), net: me.net(), dc, salt, hello: me.hello(), greeting, links: LINKS, bulk: true, careful: false };
+    let plan = Plan { who: me.id.to_string().into(), key: key.clone(), net: me.net(), dc, salt, hello: me.hello(), greeting, links: FILE_LINKS, bulk: true, careful: false };
     let (events, _) = mpsc::unbounded_channel();
-    let door = Rc::new(Door { dc, key: key.id, pool: Pool::start(plan, events), places: Semaphore::new(AT_ONCE), used: Cell::new(utils::now()), entered: Mutex::new(entered) });
+    let door = Rc::new(Door { dc, key: key.id, pool: Pool::start(plan, events), places: Semaphore::new(FILE_REQUESTS_AT_ONCE), used: Cell::new(utils::now()), entered: Mutex::new(entered) });
     if entered == 0 {
         if let Err(e) = enter(me, &door, 0).await {
             door.pool.close();
@@ -114,15 +106,15 @@ async fn door(me: &Rc<Account>, dc: i32) -> Result<Rc<Door>, Failure> {
         door.pool.close();
         return Err(Failure::down("the account was closed"));
     }
-    crate::debug!("[{}] {LINKS} file connections to data center {dc} are open", me.id);
+    crate::debug!("[{}] {FILE_LINKS} file connections to data center {dc} are open.", me.id);
     me.files.doors.borrow_mut().insert(dc, door.clone());
     tokio::task::spawn_local(close_when_idle(me.clone(), door.clone()));
     Ok(door)
 }
 
 async fn close_when_idle(me: Rc<Account>, door: Rc<Door>) {
-    while utils::now() - door.used.get() < IDLE || door.places.available_permits() < AT_ONCE {
-        pause(LOOK_EVERY).await;
+    while utils::now() - door.used.get() < FILE_LINKS_IDLE || door.places.available_permits() < FILE_REQUESTS_AT_ONCE {
+        pause(FILE_LINKS_LOOK_EVERY).await;
         if !me.files.doors.borrow().get(&door.dc).is_some_and(|d| Rc::ptr_eq(d, &door)) {
             return;
         }
@@ -135,12 +127,12 @@ async fn enter(me: &Rc<Account>, door: &Door, seen: u64) -> Result<(), Failure> 
     if *entered > seen {
         return Ok(());
     }
-    let unclear = |e: ApiError| Failure::down(format!("no access to data center {}: {}", door.dc, e.text));
-    let ticket = me.call("auth.exportAuthorization", &json!({ "dc_id": door.dc % TEST })).await.map_err(unclear)?;
+    let unclear = |e: ApiError| Failure::down(format!("no access to data center {}: {}", door.dc, utils::unended(&e.text)));
+    let ticket = me.call("auth.exportAuthorization", &json!({ "dc_id": door.dc % TEST_SERVERS })).await.map_err(unclear)?;
     let ask = json!({ "id": ticket["id"], "bytes": ticket["bytes"] });
     let (_, body) = me.app.schema.write_method("auth.importAuthorization", &ask, &*me.peers.borrow()).map_err(|e| Failure::down(format!("{e:?}")))?;
     door.pool.carry(Rc::new(quiet(&body)), ONE_TRY).await?;
-    crate::info!("[{}] has access to the files in data center {}", me.id, door.dc);
+    crate::info!("[{}] The files in data center {} are accessible now.", me.id, door.dc);
     *entered += 1;
     Ok(())
 }
@@ -183,9 +175,9 @@ async fn ask(me: &Rc<Account>, dc: i32, body: Rc<Vec<u8>>) -> Result<Vec<u8>, Fa
         }
         let wait = e.wait();
         match (&e, entered) {
-            _ if wait > LONGEST_REST => return Err(e),
+            _ if wait > LONGEST_FILE_REST => return Err(e),
             _ if wait > 0 => {
-                crate::info!("[{}] Telegram wants a pause of {wait} s for files in data center {dc}", me.id);
+                crate::info!("[{}] Telegram wants a pause of {wait} s for files in data center {dc}.", me.id);
                 end += wait as f64;
                 pause(wait as f64).await;
                 continue;
@@ -202,15 +194,15 @@ async fn ask(me: &Rc<Account>, dc: i32, body: Rc<Vec<u8>>) -> Result<Vec<u8>, Fa
                     return Err(e);
                 }
                 if let Err(e) = enter(me, &door, seen).await {
-                    crate::info!("[{}] no access to the files in data center {dc}: {e}", me.id);
+                    crate::info!("[{}] There is no access to the files in data center {dc}: {e}", me.id);
                 }
             }
             (Failure::Refused(code, _), _) if *code < 500 => return Err(e),
             _ => {}
         }
         fails += 1;
-        crate::info!("[{}] a part of a file did not get through in data center {dc}, try {fails}: {e}", me.id);
-        pause((PAUSE * 2f64.powi(fails.min(6) - 1)).min(PAUSE_MAX)).await;
+        crate::info!("[{}] A part of a file did not get through in data center {dc} (try {fails}): {e}", me.id);
+        pause((FILE_PAUSE * 2f64.powi(fails.min(6) - 1)).min(FILE_PAUSE_MAX)).await;
     }
 }
 
@@ -221,7 +213,7 @@ pub async fn elsewhere(me: &Rc<Account>, dc: i32, method: &str, params: &Value) 
     }
     let (def, body) = me.with_names(|book| me.app.schema.write_method(method, params, book)).await?;
     let data = through(me, dc, Rc::new(quiet(&body))).await?;
-    me.app.schema.read(&def.gives, &data).map_err(|e| ApiError::new(500, format!("Internal Server Error: {e}")))
+    me.app.schema.read(&def.gives, &data).map_err(|e| ApiError::new(500, format!("Internal Server Error: {e}.")))
 }
 
 pub async fn through(me: &Rc<Account>, dc: i32, body: Rc<Vec<u8>>) -> Result<Vec<u8>, ApiError> {
@@ -268,27 +260,27 @@ pub fn reference(me: &Account, file: &id::FileId) -> Vec<u8> {
 pub async fn renew(me: &Rc<Account>, file: &id::FileId) -> Result<Vec<u8>, ApiError> {
     let gone = || ApiError::bad("wrong file_id or the file is temporarily unavailable");
     let place = file.place;
-    if place.account != me.id || file.of_a_chat() || place.from == id::FROM_MESSAGE && place.message == 0 {
+    if place.account != me.id || file.of_a_chat() || place.from == FROM_MESSAGE && place.message == 0 {
         return Err(gone());
     }
     let ids = json!([{ "_": "inputMessageID", "id": place.message }]);
     let answer = match (place.from, crate::accounts::peers::channel_id(place.chat)) {
-        (id::FROM_PROFILE, _) => me.call("photos.getUserPhotos", &json!({ "user_id": place.chat, "offset": -1, "max_id": file.id, "limit": 1 })).await,
-        (id::FROM_SET, _) => me.call("messages.getStickerSet", &json!({ "stickerset": { "_": "inputStickerSetID", "id": place.chat, "access_hash": place.message } })).await,
-        (id::FROM_EMOJI, _) => me.call("messages.getCustomEmojiDocuments", &json!({ "document_id": [file.id] })).await,
-        (id::FROM_STORY, _) => me.call("stories.getStoriesByID", &json!({ "peer": place.chat, "id": [place.message] })).await,
+        (FROM_PROFILE, _) => me.call("photos.getUserPhotos", &json!({ "user_id": place.chat, "offset": -1, "max_id": file.id, "limit": 1 })).await,
+        (FROM_SET, _) => me.call("messages.getStickerSet", &json!({ "stickerset": { "_": "inputStickerSetID", "id": place.chat, "access_hash": place.message } })).await,
+        (FROM_EMOJI, _) => me.call("messages.getCustomEmojiDocuments", &json!({ "document_id": [file.id] })).await,
+        (FROM_STORY, _) => me.call("stories.getStoriesByID", &json!({ "peer": place.chat, "id": [place.message] })).await,
         (_, Some(_)) => me.call("channels.getMessages", &json!({ "channel": place.chat, "id": ids })).await,
         _ => me.call("messages.getMessages", &json!({ "id": ids })).await,
     };
     let answer = match answer {
         Err(e) if e.code == 400 || e.code == 403 => {
-            crate::info!("[{}] the file reference of file {} cannot be renewed: {}", me.id, file.id, e.text);
+            crate::info!("[{}] The file reference of file {} cannot be renewed: {}", me.id, file.id, e.text);
             return Err(gone());
         }
         other => other?,
     };
     let fresh = find(&answer, file.id).and_then(from_base64).ok_or_else(gone)?;
-    crate::debug!("[{}] the file reference of file {} was renewed", me.id, file.id);
+    crate::debug!("[{}] The file reference of file {} was renewed.", me.id, file.id);
     me.inbox.borrow_mut().recent.learn(file.id, fresh.clone());
     Ok(fresh)
 }

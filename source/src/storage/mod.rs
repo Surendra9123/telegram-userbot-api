@@ -6,6 +6,7 @@
 pub mod pack;
 mod safe;
 
+use crate::constants::storage::{CACHE_KB, CHANGES_AT_ONCE, FACT_ADDRESSES, FACT_CHANNEL, FACT_KEY, FACT_LIMITS, FACT_LOGIN, FACT_PEER, FACT_STATE, GATHER, LOG_BYTES, LOG_PAGES, MORE_FILES, MOST_WAITING, READ_LIMIT, SHRINKS, SLOW_WRITE, STACK, TABLES, TIDY_AFTER, TIDY_EVERY, TRY_AGAIN};
 use crate::schema::decode::base64_of;
 use crate::schema::encode::from_base64;
 use crate::storage::pack::{pack, unpack};
@@ -19,34 +20,6 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
-
-const AT_ONCE: usize = 2000;
-const MOST_WAITING: usize = 200_000;
-const GATHER: Duration = Duration::from_millis(5);
-const TRY_AGAIN: Duration = Duration::from_secs(1);
-const TIDY_AFTER: Duration = Duration::from_secs(if cfg!(feature = "fake") { 1 } else { 30 });
-const TIDY_EVERY: Duration = Duration::from_secs(600);
-const SLOW_WRITE: Duration = Duration::from_secs(1);
-const READ_LIMIT: Duration = Duration::from_secs(10);
-const STACK: usize = 512 << 10;
-const CACHE_KB: i64 = 128;
-const LOG_PAGES: i64 = 128;
-const LOG_BYTES: i64 = 64 << 10;
-const SHRINKS: i64 = 2;
-const MORE_FILES: [&str; 3] = ["", "-wal", "-shm"];
-
-const LOGIN: u8 = 0;
-const STATE: u8 = 1;
-const PEER: u8 = 2;
-const CHANNEL: u8 = 3;
-const KEY: u8 = 4;
-const LIMITS: u8 = 5;
-const ADDRESSES: u8 = 6;
-
-const TABLES: &str = "
-CREATE TABLE IF NOT EXISTS facts(place INTEGER PRIMARY KEY, data BLOB NOT NULL);
-CREATE TABLE IF NOT EXISTS updates(id INTEGER PRIMARY KEY, date INTEGER NOT NULL, data BLOB NOT NULL);
-";
 
 pub struct Waiting {
     pub id: i64,
@@ -161,9 +134,9 @@ fn more(path: &Path, what: &str) -> PathBuf {
 fn master_key(path: &Path, needed: bool) -> Result<[u8; 32], String> {
     let name = path.display();
     match fs::read_to_string(path) {
-        Ok(text) => from_base64(&text).and_then(|k| k.try_into().ok()).ok_or_else(|| format!("{name} is damaged, the accounts cannot be read without it")),
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("{name} cannot be read: {e}")),
-        Err(_) if needed => Err(format!("{name} is missing, the accounts cannot be read without it. Put it back, or remove the accounts folder and log in again")),
+        Ok(text) => from_base64(&text).and_then(|k| k.try_into().ok()).ok_or_else(|| format!("{name} is damaged. The accounts cannot be read without it.")),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("{name} cannot be read: {e}.")),
+        Err(_) if needed => Err(format!("{name} is missing. The accounts cannot be read without it. Put it back, or remove the accounts folder and log in again.")),
         Err(_) => {
             let key: [u8; 32] = utils::random();
             let write = || {
@@ -171,7 +144,7 @@ fn master_key(path: &Path, needed: bool) -> Result<[u8; 32], String> {
                 file.write_all(format!("{}\n", base64_of(&key)).as_bytes())?;
                 file.sync_all()
             };
-            write().map(|_| key).map_err(|e| format!("{name} cannot be written: {e}"))
+            write().map(|_| key).map_err(|e| format!("{name} cannot be written: {e}."))
         }
     }
 }
@@ -189,7 +162,7 @@ fn set_aside(path: &Path) -> std::io::Result<()> {
 
 impl Vault {
     pub fn open(folder: &str, key: &str, stored: Stored) -> Result<(Self, Vec<(Store, Saved)>), String> {
-        let bad = |e: std::io::Error| format!("{folder} cannot be used: {e}");
+        let bad = |e: std::io::Error| format!("{folder} cannot be used: {e}.");
         let folder_path = PathBuf::from(folder);
         system::private_folder(&folder_path).map_err(bad)?;
         let mut ids = Vec::new();
@@ -203,7 +176,7 @@ impl Vault {
         for id in ids {
             match vault.load(id) {
                 Ok(found) => all.push(found),
-                Err(e) => crate::error!("[{id}] {} cannot be read ({e}), log in again with this account", vault.path(id).display()),
+                Err(e) => crate::error!("[{id}] {} cannot be read ({e}). Log in again with this account.", vault.path(id).display()),
             }
         }
         Ok((vault, all))
@@ -219,7 +192,7 @@ impl Vault {
         db.busy_timeout(Duration::from_secs(5))?;
         db.pragma_update(None, "cache_size", -CACHE_KB)?;
         if let Err(e) = prepare(&db) {
-            crate::warning!("[{id}] the database cannot be made to shrink ({e})");
+            crate::warning!("[{id}] The database cannot be made to shrink ({e}).");
         }
         db.pragma_update(None, "journal_mode", "WAL")?;
         db.pragma_update(None, "synchronous", "NORMAL")?;
@@ -238,7 +211,7 @@ impl Vault {
         let mut book = self.book(id).map_err(|e| e.to_string())?;
         let mut saved = book.login()?;
         if let Err(e) = book.rest(&mut saved, false) {
-            crate::error!("[{id}] the database is damaged ({e}), what can be read is moved to a new one");
+            crate::error!("[{id}] The database is damaged ({e}). What can be read is moved to a new one.");
             saved = book.login()?;
             let _ = book.rest(&mut saved, true);
             drop(book);
@@ -276,9 +249,9 @@ impl Saved {
 
 impl Book {
     fn login(&self) -> Result<Saved, String> {
-        let place = self.safe.place(LOGIN, 0);
+        let place = self.safe.place(FACT_LOGIN, 0);
         let data = self.db.query_row("SELECT data FROM facts WHERE place = ?", [place], |r| r.get(0)).map_err(|e| match e {
-            rusqlite::Error::QueryReturnedNoRows => "it does not fit to the key".to_string(),
+            rusqlite::Error::QueryReturnedNoRows => "it does not fit the key".to_string(),
             other => other.to_string(),
         })?;
         let login = json(&self.safe.open(place, data).ok_or("the login in it is damaged")?[9..]);
@@ -300,12 +273,12 @@ impl Book {
             };
             let (id, data) = (i64::from_le_bytes(data[1..9].try_into().unwrap_or_default()), (data[0], &data[9..]));
             match data {
-                (STATE, data) => out.state = json(data),
-                (LIMITS, data) => out.limits = json(data),
-                (ADDRESSES, data) => out.addresses = json(data),
-                (PEER, data) => out.peers.push((id, String::from_utf8_lossy(data).into_owned())),
-                (CHANNEL, data) => out.channels.extend(data.try_into().map(|n| (id, i32::from_le_bytes(n)))),
-                (KEY, data) => out.keys.push((id as i32, data.to_vec())),
+                (FACT_STATE, data) => out.state = json(data),
+                (FACT_LIMITS, data) => out.limits = json(data),
+                (FACT_ADDRESSES, data) => out.addresses = json(data),
+                (FACT_PEER, data) => out.peers.push((id, String::from_utf8_lossy(data).into_owned())),
+                (FACT_CHANNEL, data) => out.channels.extend(data.try_into().map(|n| (id, i32::from_le_bytes(n)))),
+                (FACT_KEY, data) => out.keys.push((id as i32, data.to_vec())),
                 _ => {}
             }
         }
@@ -318,7 +291,7 @@ impl Book {
             }
         }
         let sound: String = self.db.query_row("PRAGMA quick_check(1)", [], |r| r.get(0)).map_err(wrong)?;
-        crate::debug!("[{}] the database was read: {} people and chats, {} channels, {} waiting updates", self.account, out.peers.len(), out.channels.len(), out.updates.len());
+        crate::debug!("[{}] The database was read: {} people and chats, {} channels, {} waiting updates.", self.account, out.peers.len(), out.channels.len(), out.updates.len());
         match (damaged, sound.as_str()) {
             (0, "ok") => Ok(()),
             (0, _) => Err(sound),
@@ -346,7 +319,7 @@ impl Book {
         match change {
             Change::Read { from, to, done } => match self.texts(from, to) {
                 Ok(found) => drop(done.send(found)),
-                Err(e) => crate::error!("[Disk] the waiting updates of {} cannot be read: {e}", self.account),
+                Err(e) => crate::error!("[Disk] The waiting updates of {} cannot be read: {e}", self.account),
             },
             other => others.push(other),
         }
@@ -366,9 +339,9 @@ impl Book {
         newest.confirmed = changes.iter().map(Change::confirmed).max().unwrap_or(0);
         changes.iter().try_for_each(|c| self.write_one(&tx, c, &mut newest))?;
         if let Some(state) = newest.state {
-            self.fact(&tx, STATE, 0, state.as_bytes())?;
+            self.fact(&tx, FACT_STATE, 0, state.as_bytes())?;
         }
-        newest.channels.iter().try_for_each(|(id, pts)| self.fact(&tx, CHANNEL, *id, &pts.to_le_bytes()).map(|_| ()))?;
+        newest.channels.iter().try_for_each(|(id, pts)| self.fact(&tx, FACT_CHANNEL, *id, &pts.to_le_bytes()).map(|_| ()))?;
         tx.commit()
     }
 
@@ -391,13 +364,13 @@ impl Book {
         Ok(match change {
             Change::Login { token, dc, api_id, key, me } => {
                 let login = json!({ "token": token, "dc": dc, "api_id": api_id, "key": base64_of(key), "me": me });
-                self.fact(tx, LOGIN, 0, login.to_string().as_bytes())?
+                self.fact(tx, FACT_LOGIN, 0, login.to_string().as_bytes())?
             }
-            Change::Limits(limits) => self.fact(tx, LIMITS, 0, limits.as_bytes())?,
-            Change::Addresses(found) => self.fact(tx, ADDRESSES, 0, found.as_bytes())?,
-            Change::Peer(id, data) => self.fact(tx, PEER, *id, data.as_bytes())?,
-            Change::Forget(id) => tx.prepare_cached("DELETE FROM facts WHERE place = ?")?.execute([self.safe.place(PEER, *id)])?,
-            Change::Key(dc, key) => self.fact(tx, KEY, *dc as i64, key)?,
+            Change::Limits(limits) => self.fact(tx, FACT_LIMITS, 0, limits.as_bytes())?,
+            Change::Addresses(found) => self.fact(tx, FACT_ADDRESSES, 0, found.as_bytes())?,
+            Change::Peer(id, data) => self.fact(tx, FACT_PEER, *id, data.as_bytes())?,
+            Change::Forget(id) => tx.prepare_cached("DELETE FROM facts WHERE place = ?")?.execute([self.safe.place(FACT_PEER, *id)])?,
+            Change::Key(dc, key) => self.fact(tx, FACT_KEY, *dc as i64, key)?,
             Change::Update(id, date, text) => {
                 tx.prepare_cached("INSERT OR REPLACE INTO updates VALUES(?, ?, ?)")?.execute(params![id, date, self.safe.close(*id, &pack(text))])?
             }
@@ -445,7 +418,7 @@ impl Book {
             if let Some(rest) = written.and_then(|at| GATHER.checked_sub(at.elapsed())).filter(|_| !changes.is_empty()) {
                 std::thread::sleep(rest);
             }
-            while changes.len() < AT_ONCE {
+            while changes.len() < CHANGES_AT_ONCE {
                 let Ok(next) = rx.try_recv() else { break };
                 self.receive(next, &mut changes);
             }
@@ -455,16 +428,16 @@ impl Book {
             while !removed && !changes.is_empty() {
                 let Err(e) = self.write(&changes) else {
                     if fails > 0 {
-                        crate::notice!("[Disk] the database of {} is written again after {} tries", self.account, fails + 1);
+                        crate::notice!("[Disk] The database of {} can be written again after {} tries.", self.account, fails + 1);
                     } else if began.elapsed() > SLOW_WRITE {
-                        crate::warning!("[Disk] writing {} changes of {} took {:.1} s, the disk is slow", changes.len(), self.account, began.elapsed().as_secs_f64());
+                        crate::warning!("[Disk] Writing {} changes of {} took {:.1} s. The disk is slow.", changes.len(), self.account, began.elapsed().as_secs_f64());
                     }
                     changes.iter().for_each(|c| self.tell(c, true));
                     break;
                 };
                 fails += 1;
                 if fails.is_power_of_two() {
-                    crate::error!("[Disk] the database of {} cannot be written ({e}), trying again", self.account);
+                    crate::error!("[Disk] The database of {} cannot be written ({e}). Trying again.", self.account);
                 }
                 if fails == 1 {
                     changes.iter().for_each(|c| self.tell(c, false));
@@ -473,7 +446,7 @@ impl Book {
                     break;
                 }
                 if changes.len() > MOST_WAITING {
-                    crate::error!("[Disk] {} changes of {} could not be written and are given up", changes.len(), self.account);
+                    crate::error!("[Disk] {} changes of {} could not be written and are given up.", changes.len(), self.account);
                     break;
                 }
                 std::thread::sleep(TRY_AGAIN);
@@ -507,7 +480,7 @@ impl Store {
         self.save(Change::Read { from, to, done });
         let found = tokio::time::timeout(READ_LIMIT, found).await;
         if found.is_err() {
-            crate::warning!("[Disk] the waiting updates were not read within {} s", READ_LIMIT.as_secs());
+            crate::warning!("[Disk] The waiting updates were not read within {} s.", READ_LIMIT.as_secs());
         }
         found.ok()?.ok()
     }
@@ -521,7 +494,7 @@ impl Store {
         let (tx, rx) = tokio::sync::oneshot::channel();
         self.save(Change::Flush(tx));
         if tokio::time::timeout(Duration::from_secs(3), rx).await.is_err() {
-            crate::warning!("[Disk] the changes were not written within 3 s, it is tried further");
+            crate::warning!("[Disk] The changes were not written within 3 s. The program keeps trying.");
         }
     }
 }

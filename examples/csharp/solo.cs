@@ -16,7 +16,7 @@ var program = Process.Start(new ProcessStartInfo(Setting("PROGRAM", "./userbot_a
 var waiting = new Queue<JsonNode>();
 var number = 0L;
 
-async Task<JsonNode> Read() => JsonNode.Parse(await program.StandardOutput.ReadLineAsync() ?? throw new IOException("the program has ended"))!;
+async Task<JsonNode> Read() => JsonNode.Parse(await program.StandardOutput.ReadLineAsync() ?? throw new IOException("The program has ended."))!;
 
 async Task<JsonNode> Call(string method, JsonObject? parameters = null)
 {

@@ -3,6 +3,7 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
+use crate::constants::server::{LONGEST_FILE_NAME, LONGEST_LOG_LINE, MOST_LOG_FILES, SHORTEST_SECRET};
 use crate::utils;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -16,11 +17,6 @@ pub const INFO: u8 = 20;
 pub const NOTICE: u8 = 25;
 pub const WARNING: u8 = 30;
 pub const ERROR: u8 = 40;
-
-const MOST_KEPT: u32 = 100;
-const LONGEST: usize = 1500;
-const LONGEST_NAME: usize = 60;
-const SHORTEST_SECRET: usize = 20;
 
 static LEVEL: AtomicU8 = AtomicU8::new(NOTICE);
 static MAX_BYTES: AtomicU64 = AtomicU64::new(10 << 20);
@@ -39,7 +35,7 @@ pub fn on(level: u8) -> bool {
 }
 
 pub fn short(text: &str) -> String {
-    text.chars().take(LONGEST_NAME).collect()
+    text.chars().take(LONGEST_FILE_NAME).collect()
 }
 
 fn without_tokens(text: &str) -> String {
@@ -59,15 +55,15 @@ fn without_tokens(text: &str) -> String {
 }
 
 fn tidy(text: &str) -> String {
-    let line: String = text.chars().take(LONGEST).map(|c| if c.is_control() { ' ' } else { c }).collect();
-    without_tokens(&line)
+    let line: String = text.chars().take(LONGEST_LOG_LINE).map(|c| if c.is_control() { ' ' } else { c }).collect();
+    utils::sentence(without_tokens(&line))
 }
 
 pub fn catch_panics() {
     let usual = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |about| {
         let text = about.to_string();
-        crate::error!("[Program] an error inside the program, please report it: {}", text.split(" of `").next().unwrap_or(&text));
+        crate::error!("[Program] There was an error inside the program. Please report it: {}", text.split(" of `").next().unwrap_or(&text));
         usual(about);
     }));
 }
@@ -109,7 +105,7 @@ impl Rotating {
     fn roll(&mut self) {
         self.file = None;
         let kept = KEPT.load(Ordering::Relaxed);
-        for i in kept.max(1)..=MOST_KEPT {
+        for i in kept.max(1)..=MOST_LOG_FILES {
             let _ = std::fs::remove_file(format!("{}.{i}", self.path));
         }
         for i in (1..kept).rev() {

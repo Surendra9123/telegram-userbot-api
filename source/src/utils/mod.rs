@@ -7,6 +7,7 @@ pub mod log;
 pub mod system;
 pub mod web;
 
+use crate::constants::formats::LETTERS;
 use ring::hmac;
 
 const SECOND: f64 = 1e9;
@@ -42,7 +43,7 @@ pub fn random_id() -> i64 {
 }
 
 pub fn secret_name(length: usize) -> String {
-    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
     let mut out = String::with_capacity(length);
     while out.len() < length {
         out.extend(random::<32>().iter().take(length - out.len()).map(|b| LETTERS[(b & 63) as usize] as char));
@@ -58,6 +59,17 @@ pub fn stamp(at: f64) -> String {
     let t = system::local_time(at as i64);
     let ms = (at.fract() * 1000.0) as u32;
     format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{ms:03}", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec)
+}
+
+pub fn sentence(mut text: String) -> String {
+    if !text.ends_with(['.', '!', '?', ':', '…']) {
+        text.push('.');
+    }
+    text
+}
+
+pub fn unended(text: &str) -> &str {
+    text.strip_suffix('.').unwrap_or(text)
 }
 
 pub fn duration(seconds: f64) -> String {
