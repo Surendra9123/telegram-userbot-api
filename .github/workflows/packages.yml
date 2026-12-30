@@ -59,7 +59,7 @@ jobs:
           docker run --rm -e RUST -e CARGO_NET_RETRY -v "$PWD:/work" -w /work/source "quay.io/pypa/${{ matrix.image }}" bash -ec '
             curl -fsSL --retry 5 https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-toolchain "$RUST"
             . "$HOME/.cargo/env"
-            cargo build --release --locked --target-dir target'
+            cargo build --release --locked --target-dir target' 2>&1 | tee build.log
           sudo chown -R "$USER" source/target
       - name: Build for macOS and Windows
         if: matrix.target
@@ -68,7 +68,17 @@ jobs:
           RUSTFLAGS: ${{ matrix.place == 'win32-x64' && '-C target-feature=+crt-static' || '' }}
         run: |
           rustup toolchain install "$RUST" --profile minimal --target ${{ matrix.target }} --no-self-update
-          cd source && cargo "+$RUST" build --release --locked --target-dir target
+          (cd source && cargo "+$RUST" build --release --locked --target-dir target) 2>&1 | tee build.log
+      - name: Show why the build failed
+        if: failure()
+        run: |
+          python - <<'END'
+          import pathlib
+          log = pathlib.Path("build.log")
+          text = log.read_text("utf-8", "replace")[-3000:] if log.exists() else "There is no build.log."
+          text = text.encode("ascii", "replace").decode()
+          print("::error title=Build::" + text.replace("%", "%25").replace("\r", "").replace("\n", "%0A"))
+          END
       - name: Make the packages
         run: |
           program=source/target/release/userbot_api
