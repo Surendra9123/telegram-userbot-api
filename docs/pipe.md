@@ -63,7 +63,7 @@ From your own program, start `userbot_api pipe my_data` and keep it running: req
 
 How to start them is in the [README](https://github.com/Surendra9123/telegram-userbot-api/blob/main/examples/README.md#without-a-server) of the examples. Any other language can do the same: start a program, write lines, read lines.
 
-Instead of `login`, your program can also ask for the login itself with the method `login`, see [below](#requests). `API_ID` and `API_HASH` can be environment variables too.
+Instead of `login`, your program can also ask for the login itself with the method `login`, see [below](#requests). `API_ID`, `API_HASH` and `LOG_LEVEL` can be environment variables too. What the `.env` of the folder says comes first for `LOG_LEVEL`.
 
 ## Requests
 

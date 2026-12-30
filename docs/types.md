@@ -8,7 +8,7 @@ generated: true
 
 # Types
 
-What a method answers is one of these types, a list of them, or simply `true`, a number or a text: [the answers of all methods](#what-every-method-answers). The updates are made of these types too. Where it can be, names and fields are those of the Bot API.
+What a method answers is one of these types, a list of them, or simply `true`, a number or a text: [the answers of all methods](#what-every-method-answers). Where `true` is written, `false` means that Telegram did nothing, for example since there was nothing to change. The updates are made of these types too. Where it can be, names and fields are those of the Bot API.
 
 The same fields are there in every language:
 
@@ -54,6 +54,7 @@ A date is a Unix time: the seconds since 1970.
 | [ReplyMarkup](types/buttons.md#replymarkup) | The buttons under a message |
 | [ReplyKeyboard](types/buttons.md#replykeyboard) | The keyboard of a bot |
 | [Button](types/buttons.md#button) | A button |
+| [ChosenChat](types/buttons.md#chosenchat) | Which chats can be chosen after a button was pressed |
 | [ButtonLink](types/buttons.md#buttonlink) | The address behind a button |
 | [ButtonText](types/buttons.md#buttontext) | The text a button copies |
 | [Clicked](types/buttons.md#clicked) | What happened after a button was pressed |
@@ -85,6 +86,7 @@ A date is a Unix time: the seconds since 1970.
 | [Contact](types/media.md#contact) | A phone number that was sent |
 | [Dice](types/media.md#dice) | An emoji with a random value |
 | [Poll](types/media.md#poll) | A poll or a quiz |
+| [PollAnswer](types/media.md#pollanswer) | Who has voted for what in a poll that is not anonymous |
 | [PollOption](types/media.md#polloption) | One answer of a poll |
 | [Checklist](types/media.md#checklist) | A list of tasks |
 | [ChecklistTask](types/media.md#checklisttask) | One task of a list |

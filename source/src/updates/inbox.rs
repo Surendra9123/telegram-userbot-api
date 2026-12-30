@@ -28,7 +28,7 @@ const USUAL_LENGTH: usize = 1024;
 const COMPLAIN_EVERY: f64 = 3600.0;
 const MARKS: usize = 5000;
 const USUAL: [&str; 4] = ["message", "edited_message", "channel_post", "edited_channel_post"];
-const USUAL_FOR_BOTS: [&str; 21] = [
+const USUAL_FOR_BOTS: [&str; 22] = [
     "callback_query",
     "inline_query",
     "chosen_inline_result",
@@ -38,6 +38,7 @@ const USUAL_FOR_BOTS: [&str; 21] = [
     "my_chat_member",
     "chat_join_request",
     "poll",
+    "poll_answer",
     "business_connection",
     "business_message",
     "edited_business_message",

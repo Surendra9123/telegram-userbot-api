@@ -165,7 +165,7 @@ class Proxy:
         self.path = path
         self.world, self.kind, self.port, self.exit, self.login, self.secret = world, kind, port, exit, login, secret
         self.domain, self.cert, self.host, self.delay = domain, cert, host, delay
-        self.seen, self.writers, self.sessions, self.hellos = collections.Counter(), set(), {}, []
+        self.seen, self.writers, self.sessions, self.hellos, self.astray = collections.Counter(), set(), {}, [], None
 
     async def start(self):
         context = None
@@ -184,6 +184,7 @@ class Proxy:
     async def onward(self, ip, port):
         await asyncio.sleep(self.delay)
         self.seen[ip] += 1
+        ip = self.astray or ip
         return await asyncio.open_connection(ip, port, local_addr=None if ":" in ip else (self.exit, 0))
 
     async def copy(self, reader, writer, change=lambda data: data):

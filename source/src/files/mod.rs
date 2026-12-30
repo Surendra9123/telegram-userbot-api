@@ -99,7 +99,7 @@ async fn door(me: &Rc<Account>, dc: i32) -> Result<Rc<Door>, Failure> {
     };
     let schema = &me.app.schema;
     let greeting = schema.method("help.getNearestDc").map_or(Vec::new(), |d| quiet(&d.id.to_le_bytes()));
-    let plan = Plan { who: me.id.to_string().into(), key: key.clone(), net: me.net(), dc, salt, hello: me.hello(), greeting, links: LINKS, bulk: true };
+    let plan = Plan { who: me.id.to_string().into(), key: key.clone(), net: me.net(), dc, salt, hello: me.hello(), greeting, links: LINKS, bulk: true, careful: false };
     let (events, _) = mpsc::unbounded_channel();
     let door = Rc::new(Door { dc, key: key.id, pool: Pool::start(plan, events), places: Semaphore::new(AT_ONCE), used: Cell::new(utils::now()), entered: Mutex::new(entered) });
     if entered == 0 {
@@ -160,8 +160,8 @@ async fn ask(me: &Rc<Account>, dc: i32, body: Rc<Vec<u8>>) -> Result<Vec<u8>, Fa
     let dc = beside(me.home(), dc);
     let (mut end, mut fails) = (utils::now() + GIVE_UP_AFTER, 0);
     loop {
-        if let Some((_, why)) = me.refusal() {
-            return Err(Failure::KeyLost(why));
+        if let Some(trouble) = me.trouble() {
+            return Err(trouble);
         }
         let (e, entered) = match door(me, dc).await {
             Err(e) => (e, None),
@@ -193,7 +193,7 @@ async fn ask(me: &Rc<Account>, dc: i32, body: Rc<Vec<u8>>) -> Result<Vec<u8>, Fa
             (Failure::KeyLost(_), Some((door, _))) => {
                 me.files.shut(&door);
                 if door.key == me.key().id {
-                    return Err(e);
+                    return Err(if me.net().is_direct() { e } else { Failure::down(e.to_string()) });
                 }
                 me.files.keys.borrow_mut().remove(&dc);
             }

@@ -75,6 +75,7 @@ message_thread_id:int? The topic or the thread of comments it belongs to
 is_topic_message:bool? It is in a topic of a forum
 -- State
 edit_date:int? When it was changed the last time
+edit_hidden:bool? Apps do not show that it was changed, usual for changes by bots
 views:int? How often the post was seen
 forwards:int? How often it was forwarded
 reactions:ReactionCount[]? The reactions to it
@@ -320,6 +321,7 @@ web_app:ButtonLink? Opens this web app, see `getWebAppUrl`
 login_url:ButtonLink? Opens this address and logs in there with Telegram
 switch_inline_query:str? Asks for a chat and puts the name of the bot and this text into it
 switch_inline_query_current_chat:str? The same in this chat
+switch_inline_query_chosen_chat:ChosenChat? The same, but only some kinds of chats can be chosen
 copy_text:ButtonText? Copies this text
 callback_game:Object? Starts a game. An empty object
 pay:bool? Pays
@@ -328,6 +330,13 @@ request_location:bool? Sends where you are
 style:str? Its colour: `primary`, `danger` or `success`
 icon_custom_emoji_id:str? The custom emoji in front of the text
 disabled:Object? It cannot be pressed. An empty object
+
+ChosenChat: Which chats can be chosen after a button was pressed
+query:str The text that is put there after the name of the bot
+allow_user_chats:bool? Chats with people
+allow_bot_chats:bool? Chats with bots
+allow_group_chats:bool? Groups
+allow_channel_chats:bool? Channels
 
 ButtonLink: The address behind a button
 url:str The address
@@ -528,6 +537,13 @@ explanation:str? The explanation of the right answer
 explanation_entities:MessageEntity[]? Bold words, links and so on in it
 open_period:int? How many seconds it stays open
 close_date:int? When it closes
+
+PollAnswer: Who has voted for what in a poll that is not anonymous. Telegram only says it to the bot that sent the poll
+poll_id:str Number of the poll
+user:User? Who, if it was a person
+voter_chat:Chat? Who, if it was a channel
+option_ids:int[] What they have chosen, counted from 0. Empty if the vote was taken back
+option_persistent_ids:str[] The same as `persistent_id` of each [answer](#polloption)
 
 PollOption: One answer of a poll
 persistent_id:str Number of the answer that never changes, also if answers are added
@@ -2462,6 +2478,7 @@ web_app:ButtonLink? Opens this web app
 login_url:ButtonLink? Opens this address and logs in there with Telegram
 switch_inline_query:str? Asks for a chat and puts the name of the bot and this text into it
 switch_inline_query_current_chat:str? The same in this chat
+switch_inline_query_chosen_chat:ChosenChat? The same, but only some kinds of chats can be chosen
 copy_text:ButtonText? Copies this text
 callback_game:Object? Starts a game
 pay:bool? Pays
@@ -2576,6 +2593,7 @@ message_views:MessageViews? A post was seen or forwarded more often
 messages_read:MessagesRead? Messages were read
 pinned_messages:PinnedMessages? Messages were pinned or unpinned
 poll:Poll? New votes in a poll
+poll_answer:PollAnswer? Somebody has voted in a poll of this bot, or taken the vote back
 story:Story? A new, changed or deleted story
 chat_action:ChatAction? Somebody is typing, recording or sending a file
 chat_join_request:ChatJoinRequest? Somebody wants to join a chat

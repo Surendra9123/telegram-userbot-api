@@ -9,7 +9,7 @@ nav_order: 1.2
 The package brings the finished program along. There is nothing to compile, no server to start and no other package to install. It works on Linux, Windows and macOS with Node.js 20.19 or newer. Types for TypeScript are included.
 
 ```bash
-npm install https://github.com/Surendra9123/telegram-userbot-api/releases/download/v0.4.0/telegram-userbot-api-0.4.0.tgz
+npm install https://github.com/Surendra9123/telegram-userbot-api/releases/download/v0.5.0/telegram-userbot-api-0.5.0.tgz
 ```
 
 ## The first program
@@ -140,6 +140,8 @@ try {
 ```
 
 If Telegram asks for a break of up to 60 seconds, the call waits and tries again by itself. Change this with `sleepThreshold`.
+
+One error is special: `OutcomeUnknown`, a kind of `ApiError`. The connection or the program inside broke off after the request was on its way, so nobody can say whether it was carried out. Look before you repeat it, or a message may be sent twice.
 
 An error in a handler is printed and the program goes on. After an outage it connects again by itself and fetches what was missed.
 

@@ -102,7 +102,7 @@ async fn begin(app: &Rc<App>, params: &Params) -> Result<Value, ApiError> {
     let (phone, session, qr) = (params.text("phone_number"), params.text("session"), params.flag("qr"));
     let session = session.map(|s| Session::read(&s)).transpose()?;
     let bot = params.text("bot_token").map(bot_token).transpose()?;
-    if let Some(account) = bot.as_ref().and_then(|token| app.accounts.borrow().get(token).cloned()).filter(|a| a.gone.borrow().is_none()) {
+    if let Some(account) = bot.as_ref().and_then(|token| app.accounts.borrow().get(token).cloned()).filter(|a| !a.is_refused()) {
         let user = account.peers.borrow().user(account.id);
         return Ok(json!({ "login": "", "state": "ready", "token": bot, "user": user }));
     }
@@ -390,7 +390,7 @@ impl Login {
     }
 
     async fn show_qr(&self) -> Result<(), ApiError> {
-        let known: Vec<i64> = self.app.accounts.borrow().values().filter(|a| a.gone.borrow().is_none()).map(|a| a.id).collect();
+        let known: Vec<i64> = self.app.accounts.borrow().values().filter(|a| !a.is_refused()).map(|a| a.id).collect();
         let mut answer = self.ask("auth.exportLoginToken", json!({ "api_id": self.api.0, "api_hash": self.api.1, "except_ids": known })).await;
         if let Ok(moved) = &answer {
             if moved["_"] == "auth.loginTokenMigrateTo" {
@@ -508,7 +508,7 @@ fn plain(e: Failure) -> ApiError {
     ];
     if let Failure::KeyLost(why) = &e {
         let twice = why.contains("AUTH_KEY_DUPLICATED");
-        return ApiError::bad(if twice { "two programs used this session at the same time, Telegram has ended it, log in again" } else { "Telegram does not know this session" });
+        return ApiError::bad(if twice { "two programs used this session at the same time, Telegram has ended it, log in again" } else { "Telegram does not know this session. If a proxy is used, it may lead to a wrong data center" });
     }
     let text = known.iter().find(|(name, _)| e.is(name)).map(|k| k.1);
     let e = ApiError::from(e);

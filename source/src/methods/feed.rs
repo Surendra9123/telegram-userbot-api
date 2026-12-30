@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 use super::params::Params;
-use super::table::{self, done, listed, picked, put_yes, Row};
+use super::table::{self, done, listed, noted, picked, put_yes, Row};
 use crate::accounts::peers::{chat_id_of, CHANNEL_BASE};
 use crate::accounts::{Account, ApiError};
 use crate::files::id::Place;
@@ -22,8 +22,8 @@ pub const ROWS: &[Row] = &[
     Row("setnewsfeedmessageinterest", "feed.likePost|feed.dislikePost", "is_interesting:pick chat_id>peer:chat message_id>msg_id:int", done),
     Row("getnewsfeedsponsoredmessages", "feed.getSponsoredMessages", "?for_recommendations>for_you:flag", ads),
     Row("getsponsoredmessages", "messages.getSponsoredMessages", "chat_id>peer:chat ?message_id>msg_id:int", ads),
-    Row("viewsponsoredmessage", "messages.viewSponsoredMessage", "sponsored_message_id>random_id:text", done),
-    Row("clicksponsoredmessage", "messages.clickSponsoredMessage", "sponsored_message_id>random_id:text ?is_media_click>media:flag ?from_fullscreen>fullscreen:flag", done),
+    Row("viewsponsoredmessage", "messages.viewSponsoredMessage", "sponsored_message_id>random_id:text", noted),
+    Row("clicksponsoredmessage", "messages.clickSponsoredMessage", "sponsored_message_id>random_id:text ?is_media_click>media:flag ?from_fullscreen>fullscreen:flag", noted),
     Row("reportsponsoredmessage", "messages.reportSponsoredMessage", "sponsored_message_id>random_id:text ?option_id>option:text=\"\"", reported),
 ];
 

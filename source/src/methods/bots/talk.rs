@@ -204,12 +204,23 @@ pub async fn send_result(me: &Rc<Account>, params: &Params) -> Result<Value, Api
     message_of(me, &answer, random_id).ok_or_else(unknown_number)
 }
 
+fn not_a_bot() -> ApiError {
+    ApiError::bad("this is not a bot")
+}
+
 pub async fn start_bot(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let bot = person(me, params, "chat_id").await?;
     let random_id = utils::random_id();
-    let ask = json!({ "bot": bot, "peer": bot, "random_id": random_id, "start_param": params.text("start_parameter").unwrap_or_default() });
+    let Some(start) = params.text("start_parameter") else {
+        if me.peers.borrow().user(bot)["is_bot"] != true {
+            return Err(not_a_bot());
+        }
+        let all = json!({ "chat_id": bot, "text": "/start" }).as_object().cloned().unwrap_or_default();
+        return send::message(me, &Params { all, files: Default::default() }).await;
+    };
+    let ask = json!({ "bot": bot, "peer": bot, "random_id": random_id, "start_param": start });
     let answer = me.call("messages.startBot", &ask).await.map_err(|e| match e.text.ends_with("BOT_INVALID") {
-        true => ApiError::bad("this is not a bot"),
+        true => not_a_bot(),
         false => plainly(e, ""),
     })?;
     message_of(me, &answer, random_id).ok_or_else(unknown_number)

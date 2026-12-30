@@ -39,7 +39,7 @@ VALUES = {
     "updates": 12, "updates_bytes": 4821, "requests_at_once": 1, "known_people": 860, "known_chats": 94, "disk_bytes": 1236992, "update_id": 512346, "user_chat_id": 1234567, "pending_count": 1, "action": "typing",
     "UserStatus.status": "offline", "last_online_date": 1798416000, "ChatUpdated.status": "member", "changed": "name", "call_id": "4152637485960718293", "state": "ringing", "is_active": True, "VideoChat.title": "Weekly call", "old_reaction": [],
     "media_group_id": "13874652839182736", "Album.message_ids": [42, 43], "Album.messages": [ALBUM | {"message_id": 42, "caption": "Good morning"}, ALBUM | {"message_id": 43}], "pinned_chats": [], "excluded_chats": [], "message_ids": [42], "is_pinned": True, "ChatInfo.is_pinned": False, "url": "https://example.com/updates", "allow_premium_users": False, "allow_bots": False,
-    "WebhookInfo.pending_update_count": 0, "max_connections": 40, "Poll.id": "5143298716253748596", "Poll.question": "Pizza or pasta?", "PollOption.text": "Pizza", "persistent_id": "MA==", "voter_count": 5, "total_voter_count": 8,
+    "WebhookInfo.pending_update_count": 0, "max_connections": 40, "Poll.id": "5143298716253748596", "Poll.question": "Pizza or pasta?", "PollOption.text": "Pizza", "persistent_id": "MA==", "voter_count": 5, "total_voter_count": 8, "poll_id": "5143298716253748596", "PollAnswer.option_ids": [0], "option_persistent_ids": ["MA=="],
     "is_anonymous": True, "Poll.type": "regular", "AvailableReaction.title": "Thumbs Up", "Transcription.text": "See you at eight", "is_final": True, "views": 1520, "forwards": 14, "reaction_count": 31, "is_connected": True, "is_video": False,
     "has_custom_certificate": False, "is_member": False, "is_shared": False, "needs_premium": False, "is_blocked": True, "is_premium": False, "is_marked_as_unread": False, "is_muted": False, "is_closed": False,
 }
@@ -176,7 +176,7 @@ class Docs:
     def overview(self):
         out = head("Types", "What the methods answer with: every type, every field, with examples", 6.5, "has_toc: false")
         out += [
-            "What a method answers is one of these types, a list of them, or simply `true`, a number or a text: [the answers of all methods](#what-every-method-answers). The updates are made of these types too. Where it can be, names and fields are those of the Bot API.", "",
+            "What a method answers is one of these types, a list of them, or simply `true`, a number or a text: [the answers of all methods](#what-every-method-answers). Where `true` is written, `false` means that Telegram did nothing, for example since there was nothing to change. The updates are made of these types too. Where it can be, names and fields are those of the Bot API.", "",
             "The same fields are there in every language:", "",
             "| | The name of the sender |", "|---|---|",
             "| HTTP and JSON | `answer[\"result\"][\"from\"][\"first_name\"]` |",

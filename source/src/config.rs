@@ -38,6 +38,8 @@ struct Rule {
 const MANY: u64 = 1_000_000_000;
 const ONLY_AT_START: [&str; 4] = ["API_ID", "API_HASH", "LISTEN", "PORT"];
 const SECRET: [&str; 4] = ["API_HASH", "PROXY", "ADMIN_KEY", "LOGIN_KEY"];
+const LOG_LEVEL: &str = "LOG_LEVEL";
+pub const LEVEL_NAMES: &str = "debug, info, notice, warning or error";
 const LEVELS: [(&str, u8); 5] = [("debug", log::DEBUG), ("info", log::INFO), ("notice", log::NOTICE), ("warning", log::WARNING), ("error", log::ERROR)];
 
 const fn number(name: &'static str, usual: &'static str, public: &'static str, range: (u64, u64), about: &'static str) -> Rule {
@@ -125,6 +127,7 @@ pub struct Config {
     pub address_connections: u64,
     pub min_free_disk: u64,
     pub log_level: u8,
+    pub odd_level: Option<String>,
     pub log_bytes: u64,
     pub log_backups: u32,
     pub log_screen: bool,
@@ -165,6 +168,15 @@ impl Given<'_> {
     }
 }
 
+fn level_of(text: &str) -> Option<u8> {
+    let name = match text.to_ascii_lowercase().as_str() {
+        "warn" => "warning".to_string(),
+        "critical" | "fatal" => "error".into(),
+        other => other.to_string(),
+    };
+    LEVELS.iter().find(|l| l.0 == name).map(|l| l.1)
+}
+
 pub fn load(path: &str, piped: bool) -> Result<Config, String> {
     let text = match std::fs::read_to_string(path) {
         Err(e) if piped && e.kind() == std::io::ErrorKind::NotFound => String::new(),
@@ -175,8 +187,14 @@ pub fn load(path: &str, piped: bool) -> Result<Config, String> {
         let (name, value) = line.split_once('=').ok_or_else(|| format!("{path}: a line without \"=\": {}", line.chars().take(20).collect::<String>()))?;
         found.insert(name.trim().to_string(), value.trim().trim_matches(['"', '\'']).to_string());
     }
-    if piped {
-        found.extend(["API_ID", "API_HASH"].into_iter().filter_map(|name| Some((name.to_string(), std::env::var(name).ok().filter(|v| !v.is_empty())?))));
+    let outside = |name: &str| std::env::var(name).ok().map(|v| v.trim().to_string()).filter(|v| piped && !v.is_empty());
+    found.extend(["API_ID", "API_HASH"].into_iter().filter_map(|name| Some((name.to_string(), outside(name)?))));
+    let mut odd_level = None;
+    if let Some(level) = outside(LOG_LEVEL).filter(|_| found.get(LOG_LEVEL).is_none_or(String::is_empty)) {
+        match level_of(&level) {
+            Some(_) => drop(found.insert(LOG_LEVEL.into(), level)),
+            None => odd_level = Some(level),
+        }
     }
     #[cfg(feature = "fake")]
     if let Ok(level) = std::env::var("TEST_LOG") {
@@ -194,7 +212,7 @@ pub fn load(path: &str, piped: bool) -> Result<Config, String> {
     if !listen.is_loopback() && !public {
         return Err(format!("{path}: LISTEN={listen} lets others reach this server, that needs PUBLIC=yes"));
     }
-    let level = given.text("LOG_LEVEL").0.to_ascii_lowercase();
+    let level = given.text(LOG_LEVEL).0;
     let mut limits = [0; LIMITS];
     for (place, rule) in limits.iter_mut().zip(&PER_ACCOUNT) {
         *place = given.number(rule.name)?;
@@ -220,7 +238,8 @@ pub fn load(path: &str, piped: bool) -> Result<Config, String> {
         http_connections: given.number("HTTP_CONNECTIONS")?,
         address_connections: given.number("ADDRESS_CONNECTIONS")?,
         min_free_disk: given.number("MIN_FREE_DISK_MB")? << 20,
-        log_level: LEVELS.iter().find(|l| l.0 == level).map(|l| l.1).ok_or_else(|| format!("{path}: LOG_LEVEL must be debug, info, notice, warning or error"))?,
+        log_level: level_of(&level).ok_or_else(|| format!("{path}: LOG_LEVEL must be {LEVEL_NAMES}"))?,
+        odd_level,
         log_bytes: given.number("LOG_MAX_MB")? << 20,
         log_backups: given.number("LOG_BACKUPS")? as u32,
         log_screen: given.yes("LOG_SCREEN")? && !piped,

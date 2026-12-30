@@ -102,6 +102,8 @@ export class ApiError extends Error {
   readonly retryAfter?: number;
 }
 
+export class OutcomeUnknown extends ApiError {}
+
 export class StopPropagation extends Error {}
 export class ContinuePropagation extends Error {}
 export class TimeoutError extends Error {}

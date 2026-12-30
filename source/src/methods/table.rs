@@ -3,7 +3,7 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
-use super::errors::{plainly, unchanged};
+use super::errors::{of_username, plainly, unchanged};
 use super::feed::peer_of;
 use super::messages::media;
 use super::money::gifts::owned;
@@ -68,7 +68,7 @@ async fn ask(me: &Rc<Account>, row: &Row, params: &Params) -> Result<Value, ApiE
         media::renewed(me, &mut given, &known).await?;
         answer = me.call(method, &given).await;
     }
-    unchanged(answer).map(|a| row.3(me, &a)).map_err(|e| plainly(e, ""))
+    unchanged(answer).map(|a| row.3(me, &a)).map_err(|e| if given["username"].is_string() { of_username(e) } else { plainly(e, "") })
 }
 
 pub fn text_of(me: &Account, params: &Params, name: &str, mode: &str, entities: &str) -> Result<Value, ApiError> {
@@ -179,7 +179,11 @@ async fn read(me: &Rc<Account>, params: &Params, name: &str, kind: &str, known: 
     })
 }
 
-pub fn done(_: &Rc<Account>, _: &Value) -> Value {
+pub fn done(_: &Rc<Account>, answer: &Value) -> Value {
+    (answer != false).into()
+}
+
+pub fn noted(_: &Rc<Account>, _: &Value) -> Value {
     true.into()
 }
 

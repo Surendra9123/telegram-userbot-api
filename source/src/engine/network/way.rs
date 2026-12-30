@@ -88,6 +88,15 @@ pub fn current(key: [u8; 8], net: &Rc<Network>) -> Option<usize> {
     WAYS.with_borrow(|ways| ways.get(&key).filter(|w| Rc::ptr_eq(&w.net.borrow(), net) && w.working.get() > 0).map(|w| w.road.get()))
 }
 
+pub fn road(key: [u8; 8], net: &Rc<Network>) -> usize {
+    of(key, net).road.get()
+}
+
+pub fn lead(key: [u8; 8], net: &Rc<Network>, road: usize) {
+    net.first.set(road);
+    of(key, net).take(road);
+}
+
 impl Way {
     fn take(&self, road: usize) {
         self.road.set(road);

@@ -21,8 +21,9 @@ from concurrent.futures import Future, InvalidStateError
 from concurrent.futures import TimeoutError as NotYet
 from pathlib import Path
 from queue import SimpleQueue
-from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple, Union
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple, Union
 
+from . import events
 from . import filters as tests
 from .engine import ApiError, Engine
 from .events import Actions, ConnectHandler, DisconnectHandler, ErrorHandler, Handler, Life, LifeHandler, StartHandler, StopHandler, plugins
@@ -219,7 +220,7 @@ class Client(Methods, Handlers):
             self._start()
         return self._engine.ask(method, params, lambda result: shaped(result, kind, self), self._account)
 
-    def _run(self, name: str, gives: str, more: Dict[str, Any], **params: Any) -> Any:
+    def _run(self, name: str, gives: str, more: Dict[str, Any], /, **params: Any) -> Any:
         return result_of(self._request(name, {**self._styled(params), **more}, gives))
 
     def _styled(self, params: Dict[str, Any]) -> Dict[str, Any]:
@@ -245,7 +246,7 @@ class Client(Methods, Handlers):
     def members(self, chat_id: Union[int, str], limit: int = 0, **more: Any) -> Pages:
         return self._pages("getChatMembers", "ChatMembers", limit, 200, by_count, chat_id=chat_id, **more)
 
-    def _pages(self, method: str, kind: str, limit: int, step: int, go_on: Callable[[Any, Dict[str, Any]], Tuple[Any, bool]], **params: Any) -> Pages:
+    def _pages(self, method: str, kind: str, limit: int, step: int, go_on: Callable[[Any, Dict[str, Any]], Tuple[Any, bool]], /, **params: Any) -> Pages:
         return Pages(lambda **given: self._request(method, given, kind), limit, step, params, go_on)
 
     def download(self, what: Any, path: Optional[Union[str, "os.PathLike[str]"]] = None) -> Any:
@@ -642,6 +643,9 @@ class Client(Methods, Handlers):
 
     async def __aexit__(self, *_: Any) -> None:
         await self.stop()
+
+
+events.Client = Client
 
 
 def asked(question: str, pattern: str) -> str:

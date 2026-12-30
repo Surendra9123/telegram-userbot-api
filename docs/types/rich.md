@@ -159,6 +159,7 @@ A button inside the text. What it does is said as in [Button](buttons.md#button)
 | `login_url`? | [ButtonLink](buttons.md#buttonlink) | Opens this address and logs in there with Telegram |
 | `switch_inline_query`? | text | Asks for a chat and puts the name of the bot and this text into it |
 | `switch_inline_query_current_chat`? | text | The same in this chat |
+| `switch_inline_query_chosen_chat`? | [ChosenChat](buttons.md#chosenchat) | The same, but only some kinds of chats can be chosen |
 | `copy_text`? | [ButtonText](buttons.md#buttontext) | Copies this text |
 | `callback_game`? | object | Starts a game |
 | `pay`? | true or false | Pays |

@@ -194,6 +194,9 @@ pub fn body_of(result: &Result<String, ApiError>) -> String {
             if e.wait > 0 {
                 body["parameters"] = json!({ "retry_after": e.wait });
             }
+            if e.unsure {
+                body["parameters"]["outcome_unknown"] = true.into();
+            }
             if !e.raw.is_empty() {
                 body["telegram_error"] = e.raw.as_str().into();
             }

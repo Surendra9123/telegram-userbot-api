@@ -6,7 +6,7 @@
 use super::admin;
 use super::http::{alone, body_of, Server};
 use crate::accounts::{signin, Account, ApiError};
-use crate::engine::pause;
+use crate::engine::{pause, HEARD_AT};
 use crate::files::download::{self, Found};
 use crate::files::source::Source;
 use crate::files::upload::upload;
@@ -37,6 +37,8 @@ const WAIT: f64 = 50.0;
 const FREE_TURNS: f64 = 8.0;
 const TURNS_A_SECOND: f64 = 500.0;
 const LOOK_EVERY: f64 = 0.1;
+const ALONE_FOR: f64 = if cfg!(feature = "fake") { 3.0 } else { 40.0 };
+const LAST_ANSWERS: f64 = 2.0;
 #[cfg(unix)]
 const SOCKET: &str = "engine.sock";
 #[cfg(unix)]
@@ -58,6 +60,7 @@ pub struct Pipe {
     is_shared: bool,
     is_broken: Cell<bool>,
     is_ending: Cell<bool>,
+    cut_at: Cell<Option<f64>>,
     broken: Notify,
     turns: Semaphore,
     reading: RefCell<HashMap<i64, Wanted>>,
@@ -214,7 +217,7 @@ impl Talk {
 impl Pipe {
     fn over(server: Rc<Server>, home: PathBuf, out: UnboundedSender<Line>, is_shared: bool) -> Rc<Self> {
         let turns = Semaphore::new(AT_ONCE as usize);
-        Rc::new(Pipe { server, home, out, is_shared, is_broken: Cell::new(false), is_ending: Cell::new(false), broken: Notify::new(), turns, reading: RefCell::default() })
+        Rc::new(Pipe { server, home, out, is_shared, is_broken: Cell::new(false), is_ending: Cell::new(false), cut_at: Cell::new(None), broken: Notify::new(), turns, reading: RefCell::default() })
     }
 
     pub fn new(server: Rc<Server>, home: PathBuf) -> Rc<Self> {
@@ -254,7 +257,18 @@ impl Pipe {
 
     pub async fn idle(&self) {
         self.is_ending.set(true);
+        let began = utils::now();
         loop {
+            let now = utils::now();
+            if !self.is_shared && self.cut_at.get().is_none() && now - HEARD_AT.get().max(began) > ALONE_FOR {
+                let left = AT_ONCE as usize - self.turns.available_permits();
+                crate::notice!("[Pipe] the input has ended and there is no connection to Telegram for {ALONE_FOR:.0} s, {left} requests are given up");
+                self.server.app.accounts.borrow().values().for_each(|a| a.close());
+                self.cut_at.set(Some(now));
+            }
+            if self.cut_at.get().is_some_and(|at| now - at > LAST_ANSWERS) {
+                return;
+            }
             let is_read = |id: &i64| self.reading.borrow().contains_key(id);
             self.server.app.accounts.borrow().values().filter(|a| !self.is_shared || is_read(&a.id)).for_each(|a| updates::end_reading(a));
             let nobody_reads = self.is_broken.get() || !self.is_shared && system::nobody_reads();

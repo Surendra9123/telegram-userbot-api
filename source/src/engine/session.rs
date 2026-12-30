@@ -7,9 +7,9 @@ use super::clock::Clock;
 use super::crypto::Key;
 use super::network::framing::{next, Unwrap, Wrap, ROOM};
 use super::network::way::{self, Open};
-use super::network::{Line, Network};
+use super::network::{Line, Network, AT_ONCE};
 use super::pool::hello_through;
-use super::{bytes_at, i32_at, i64_at, pause, u32_at, Answer, Failure};
+use super::{bytes_at, i32_at, i64_at, pause, u32_at, Answer, Failure, HEARD_AT};
 use crate::utils::{self, log, system};
 use bytes::{Buf, BytesMut};
 use grammers_tl_types as tl;
@@ -73,6 +73,11 @@ const YOUNG_KEY: f64 = 60.0;
 const FLOOD_RETRY: f64 = 3.0;
 const FLOOD_RETRY_MAX: f64 = 10.0;
 const FAILS_SHOWN: usize = 3;
+const FAILS_AT_ONCE: usize = 3;
+const REFUSED_WITHIN: f64 = 1.0;
+const TRY_EVERY: f64 = 1.0;
+const TRY_LATER: [(f64, f64); 2] = [(120.0, 4.0), (30.0, 2.0)];
+const UNEVEN: f64 = 0.25;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind {
@@ -84,7 +89,7 @@ pub enum Kind {
 pub enum Event {
     Updates(usize, Vec<u8>),
     Up,
-    KeyLost([u8; 8], String),
+    KeyLost([u8; 8], String, bool),
 }
 
 enum Reply {
@@ -179,6 +184,7 @@ pub struct Setup {
     pub phase: f64,
     pub index: usize,
     pub bulk: bool,
+    pub careful: bool,
 }
 
 pub struct Session {
@@ -188,6 +194,7 @@ pub struct Session {
     ready: Rc<Notify>,
     flush: Notify,
     stop: Notify,
+    wanted: Notify,
     closed: Cell<bool>,
     pub lost: RefCell<Option<String>>,
     busy_at: Cell<f64>,
@@ -303,6 +310,7 @@ impl Session {
             ready,
             flush: Notify::new(),
             stop: Notify::new(),
+            wanted: Notify::new(),
             closed: Cell::new(false),
             lost: RefCell::new(None),
             busy_at: Cell::new(utils::now()),
@@ -360,7 +368,7 @@ impl Session {
     }
 
     async fn run(self: Rc<Self>) {
-        let (mut fails, mut lost_keys, mut floods) = (0usize, 0u32, 0i32);
+        let (mut fails, mut lost_keys, mut floods, mut good_at, mut most) = (0usize, 0u32, 0i32, utils::now(), AT_ONCE);
         self.setup.net.settle(self.setup.dc).await;
         if self.closed.get() {
             return;
@@ -374,7 +382,7 @@ impl Session {
             self.began.set(began);
             *self.place.borrow_mut() = format!("data center {} over {}", self.setup.dc, route.net.name(route.road));
             crate::debug!("{} to {} begins, try {}, limit {limit:.1} s", self.name(), self.place.borrow(), fails + 1);
-            let why = match route.net.connect(route.road, self.setup.dc, self.setup.bulk, limit).await {
+            let why = match route.net.connect(route.road, self.setup.dc, self.setup.bulk, most, limit).await {
                 Ok((line, target)) => match way.enter(&route) {
                     Ok(open) => {
                         let (ip, port) = &target.address;
@@ -407,8 +415,11 @@ impl Session {
                     lost_keys += 1;
                     if lost_keys >= if utils::now() - self.born < YOUNG_KEY { YOUNG_LOST_KEYS } else { LOST_KEYS } {
                         crate::info!("{} gives up, Telegram did not know the login {lost_keys} times", self.name());
-                        *self.lost.borrow_mut() = Some(text.clone());
-                        let _ = self.events.send(Event::KeyLost(self.setup.key.id, text.clone()));
+                        let is_sure = route.is_direct() || !self.setup.careful;
+                        if is_sure {
+                            *self.lost.borrow_mut() = Some(text.clone());
+                        }
+                        let _ = self.events.send(Event::KeyLost(self.setup.key.id, text.clone(), is_sure));
                         break;
                     }
                     1.0
@@ -418,20 +429,46 @@ impl Session {
                     (FLOOD_RETRY * 1.5f64.powi(floods.min(5) - 1)).min(FLOOD_RETRY_MAX)
                 }
                 _ => {
+                    let now = utils::now();
                     if was_up {
-                        (fails, lost_keys, floods) = (0, 0, 0);
+                        (fails, lost_keys, floods, good_at) = (0, 0, 0, now);
                     } else {
                         fails += 1;
                     }
-                    if fails > 1 { (0.05 * 2f64.powi(fails.min(10) as i32)).min(1.0) } else { 0.0 }
+                    most = if fails >= FAILS_AT_ONCE && now - began < REFUSED_WITHIN { 1 } else { AT_ONCE };
+                    let usual = if fails > 1 { (0.05 * 2f64.powi(fails.min(10) as i32)).min(TRY_EVERY) } else { 0.0 };
+                    let every = TRY_LATER.iter().find(|(after, _)| self.load() == 0 && now - good_at > *after).map_or(0.0, |(_, every)| *every);
+                    usual.max(every - (now - began))
                 }
             };
-            pause(rest).await;
+            self.rest(rest, matches!(why, Failure::TooMany(_))).await;
         }
         let mut lane = self.lane.borrow_mut();
         let waiting: Vec<Ask> = std::mem::take(&mut lane.waiting).into_values().chain(std::mem::take(&mut lane.queue)).collect();
         drop(lane);
         waiting.into_iter().for_each(|a| a.answer(Err(Failure::down("the connection was closed"))));
+    }
+
+    async fn rest(&self, seconds: f64, is_told: bool) {
+        let uneven = if seconds < TRY_EVERY { 1.0 } else { 1.0 + UNEVEN * (f64::from(utils::random::<1>()[0]) / 127.5 - 1.0) };
+        let least = if is_told { seconds } else { seconds.min(TRY_EVERY) };
+        tokio::select! {
+            _ = pause(least * uneven) => {}
+            _ = self.stop.notified() => return,
+        }
+        if seconds > least {
+            tokio::select! {
+                _ = pause((seconds - least) * uneven) => {}
+                _ = self.wanted.notified() => {}
+                _ = self.stop.notified() => {}
+            }
+        }
+    }
+
+    pub fn hurry(&self) {
+        if !self.connecting() {
+            self.wanted.notify_one();
+        }
     }
 
     fn begin(&self, line: Line, hello: Rc<Vec<u8>>, fails: usize) -> Rc<TcpStream> {
@@ -702,6 +739,7 @@ impl Session {
         let (mut buf, frame) = {
             let mut lane = self.lane.borrow_mut();
             (lane.asked, lane.heard) = (0.0, utils::now());
+            HEARD_AT.set(lane.heard);
             let mut buf = std::mem::take(&mut lane.inbuf);
             lane.unwrap.take(data, &mut buf)?;
             (buf, lane.unwrap.frame)
@@ -927,7 +965,7 @@ impl Session {
             if let Some(why) = refusal.filter(Failure::login_gone) {
                 drop(lane);
                 *self.lost.borrow_mut() = Some(why.to_string());
-                let _ = self.events.send(Event::KeyLost(self.setup.key.id, why.to_string()));
+                let _ = self.events.send(Event::KeyLost(self.setup.key.id, why.to_string(), true));
                 self.close();
                 return Err(why);
             }

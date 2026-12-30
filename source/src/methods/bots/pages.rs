@@ -5,6 +5,7 @@
 
 use super::inline::{inline_id, query_id, result, say};
 use crate::accounts::{Account, ApiError};
+use crate::methods::agreed;
 use crate::methods::chats::members;
 use crate::methods::errors::{plainly, unchanged};
 use crate::methods::messages::markup;
@@ -42,7 +43,7 @@ pub async fn rights(me: &Rc<Account>, params: &Params, change: bool) -> Result<V
     let given = Params { all: params.whole("rights")?.and_then(|r| r.as_object().cloned()).unwrap_or_default(), ..Params::default() };
     let method = if channels { "bots.setBotBroadcastDefaultAdminRights" } else { "bots.setBotGroupDefaultAdminRights" };
     let answer = me.call(method, &json!({ "admin_rights": members::rights_given(&given) })).await;
-    unchanged(answer).map(|_| true.into()).map_err(|e| plainly(e, ""))
+    unchanged(answer).map(agreed).map_err(|e| plainly(e, ""))
 }
 
 pub async fn web_app(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {

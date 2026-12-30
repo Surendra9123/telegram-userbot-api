@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 use super::framing::{next, ROOM};
-use super::{Line, Network};
+use super::{Line, Network, AT_ONCE};
 use crate::engine::clock::first_id;
 use crate::engine::{i32_at, u32_at, within, Failure};
 use crate::utils;
@@ -24,7 +24,7 @@ pub struct Talk {
 
 impl Talk {
     pub async fn open(net: &Rc<Network>, road: usize, dc: i32) -> Result<Self, Failure> {
-        let (line, _) = net.connect(road, dc, false, PROBE_LIMIT).await?;
+        let (line, _) = net.connect(road, dc, false, AT_ONCE, PROBE_LIMIT).await?;
         Ok(Talk { line, got: Vec::new() })
     }
 

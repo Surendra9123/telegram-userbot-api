@@ -10,9 +10,14 @@ pub mod network;
 pub mod pool;
 pub mod session;
 
+use std::cell::Cell;
 use std::time::Duration;
 
 pub const TEST: i32 = 10_000;
+
+thread_local! {
+    pub static HEARD_AT: Cell<f64> = const { Cell::new(f64::NEG_INFINITY) };
+}
 
 pub type Answer = Result<Vec<u8>, Failure>;
 

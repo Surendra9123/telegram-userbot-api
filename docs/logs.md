@@ -23,6 +23,8 @@ Write this into the `.env` in the same folder. It is in use after 2 seconds, wit
 LOG_LEVEL=debug
 ```
 
+Without a server, `LOG_LEVEL=debug` can also be an environment variable of your own program. The `.env` comes first.
+
 | Level | What is written |
 |---|---|
 | `error` | something is broken: a damaged database, wrong settings, an error inside the program |

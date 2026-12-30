@@ -105,6 +105,8 @@ class Desk:
             return q["username"] not in self.taken
         if name == "channels.updateUsername":
             room = look("channel")
+            if q["username"] in ("telegram", "ben_b"):
+                raise Refusal(400, "USERNAME_INVALID" if q["username"] == "telegram" else "USERNAME_OCCUPIED")
             if room.username == q["username"]:
                 raise Refusal(400, "USERNAME_NOT_MODIFIED")
             room.username = q["username"]
@@ -185,6 +187,8 @@ class Desk:
             bot = look("bot")
             if not bot.more.get("bot"):
                 raise Refusal(400, "BOT_INVALID")
+            if not q["start_param"]:
+                raise Refusal(400, "START_PARAM_EMPTY")
             self.started.append(q["start_param"])
             return self.sent(session, person, bot, q, "/start")
         if name == "messages.getBotCallbackAnswer":

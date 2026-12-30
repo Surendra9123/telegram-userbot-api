@@ -30,7 +30,7 @@ const SAME: [(&str, &str); 15] = [
     ("code", "messageEntityCode"),
 ];
 
-const DATE_FLAGS: [(char, &str); 5] = [('t', "short_time"), ('T', "long_time"), ('d', "short_date"), ('D', "long_date"), ('w', "day_of_week")];
+const DATE_FLAGS: [(char, &str); 5] = [('w', "day_of_week"), ('d', "short_date"), ('D', "long_date"), ('t', "short_time"), ('T', "long_time")];
 const FOUND_BY_TELEGRAM: usize = 9;
 
 #[derive(Clone, PartialEq, Debug)]

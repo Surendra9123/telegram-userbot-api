@@ -64,6 +64,7 @@ pub async fn change(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError
     let mut ask = json!({ "new_settings": settings });
     match signed(me, params.whole_text("old_password"), "account.updatePasswordSettings", &mut ask).await {
         Err(e) if !named(&e).starts_with(NOT_CONFIRMED) => Err(plainly(e, "")),
+        Ok(Value::Bool(false)) => Err(ApiError::bad("Telegram did not change the password")),
         _ => state(me).await,
     }
 }

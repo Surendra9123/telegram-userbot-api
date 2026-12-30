@@ -30,6 +30,7 @@ What a message or a story can carry. A `file_id` can be sent again without uploa
 * [Contact](#contact)
 * [Dice](#dice)
 * [Poll](#poll)
+* [PollAnswer](#pollanswer)
 * [PollOption](#polloption)
 * [Checklist](#checklist)
 * [ChecklistTask](#checklisttask)
@@ -456,6 +457,29 @@ A poll or a quiz.
   "allows_multiple_answers": false,
   "allows_revoting": false,
   "members_only": false
+}
+```
+
+## PollAnswer
+
+Who has voted for what in a poll that is not anonymous. Telegram only says it to the bot that sent the poll.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `poll_id` | text | Number of the poll |
+| `user`? | [User](chats.md#user) | Who, if it was a person |
+| `voter_chat`? | [Chat](chats.md#chat) | Who, if it was a channel |
+| `option_ids` | list of numbers | What they have chosen, counted from 0. Empty if the vote was taken back |
+| `option_persistent_ids` | list of texts | The same as `persistent_id` of each [answer](#polloption) |
+{: .fields }
+
+**Update** `poll_answer`
+
+```json
+{
+  "poll_id": "5143298716253748596",
+  "option_ids": [0],
+  "option_persistent_ids": ["MA=="]
 }
 ```
 

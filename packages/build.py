@@ -266,7 +266,17 @@ def generate():
     write_raw()
 
 
+def check_installs():
+    number, wrong = version(), []
+    for name in ("README.md", "docs/python.md", "docs/javascript.md", "packages/python/README.md", "packages/javascript/README.md"):
+        lines = re.findall(r"(?:pip|npm) install [^`\n]*", text_of(os.path.join(ROOT, name)).decode())
+        wrong += [f"{name}: {line}" for line in lines if not re.search(rf"--find-links \S+/expanded_assets/v{re.escape(number)}$|/download/v{re.escape(number)}/telegram-userbot-api-{re.escape(number)}\.tgz$", line)] or ([] if lines else [f"{name}: no install command"])
+    if wrong:
+        sys.exit(f"these install commands do not lead to version {number}:\n" + "\n".join(wrong))
+
+
 def check():
+    check_installs()
     folder, code = os.path.join(ROOT, "source", "src"), ""
     for place, _, names in os.walk(folder):
         for name in names:

@@ -8,7 +8,7 @@ use super::errors::plainly;
 use super::messages::{forward, media, reactions};
 use super::params::{target, Params};
 use super::set;
-use super::table::{self, done, messages, picked, Row};
+use super::table::{self, done, messages, noted, picked, Row};
 use crate::accounts::peers::chat_id_of;
 use crate::accounts::{Account, ApiError};
 use crate::shapes::{self, story};
@@ -22,7 +22,7 @@ pub const ROWS: &[Row] = &[
     Row("getstorylimit", "stories.canSendStory", "?chat_id>peer:chat=\"me\"", |_, a| json!({ "remaining_count": a["count_remains"] })),
     Row("hidechatstories", "stories.togglePeerStoriesHidden", "chat_id>peer:chat hidden==true", done),
     Row("showchatstories", "stories.togglePeerStoriesHidden", "chat_id>peer:chat hidden==false", done),
-    Row("viewstories", "stories.incrementStoryViews", "chat_id>peer:chat story_ids>id:ints", done),
+    Row("viewstories", "stories.incrementStoryViews", "chat_id>peer:chat story_ids>id:ints", noted),
     Row("setstorystealthmode", "stories.activateStealthMode", "?past:flag ?future:flag", stealth),
 ];
 

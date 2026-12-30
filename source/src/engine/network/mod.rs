@@ -25,7 +25,7 @@ use std::rc::Rc;
 use tokio::net::TcpStream;
 use tokio::task::JoinSet;
 
-const AT_ONCE: usize = 3;
+pub const AT_ONCE: usize = 3;
 const NEXT_AFTER: f64 = 0.5;
 const NEXT_THROUGH_PROXY: f64 = 1.5;
 const FORGIVE_AFTER: f64 = 600.0;
@@ -135,8 +135,8 @@ impl Network {
         [first, first].into_iter().chain((0..self.roads.len()).filter(|r| *r != first)).collect()
     }
 
-    pub async fn connect(self: &Rc<Self>, road: usize, dc: i32, bulk: bool, limit: f64) -> Result<(Line, Target), Failure> {
-        let mut left = self.targets(road, dc, bulk).into_iter().take(AT_ONCE);
+    pub async fn connect(self: &Rc<Self>, road: usize, dc: i32, bulk: bool, most: usize, limit: f64) -> Result<(Line, Target), Failure> {
+        let mut left = self.targets(road, dc, bulk).into_iter().take(most);
         let mut newest = left.next().ok_or_else(|| Failure::down("no such data center"))?;
         let (mut tries, mut last) = (JoinSet::new(), Failure::Timeout);
         let step = if self.entry(road).is_some() { NEXT_THROUGH_PROXY } else { NEXT_AFTER };

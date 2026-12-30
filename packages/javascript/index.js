@@ -6,7 +6,7 @@
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
-import { ApiError, Engine, log } from "./engine.js";
+import { ApiError, Engine, OutcomeUnknown, log } from "./engine.js";
 import { Desk, TimeoutError, plugins } from "./events.js";
 import * as filters from "./filters.js";
 import { ContinuePropagation, StopPropagation, addMethods, wrap, withStyle } from "./objects.js";
@@ -341,4 +341,4 @@ export class Client {
 
 addMethods(Client);
 
-export { ApiError, ContinuePropagation, StopPropagation, TimeoutError, filters };
+export { ApiError, ContinuePropagation, OutcomeUnknown, StopPropagation, TimeoutError, filters };

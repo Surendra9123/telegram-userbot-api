@@ -9,7 +9,7 @@ use crate::methods::chats::list::on;
 use crate::methods::errors::{self, unchanged};
 use crate::methods::messages::media;
 use crate::methods::params::{target, Params};
-use crate::methods::set;
+use crate::methods::{agreed, set};
 use crate::schema::encode::number;
 use serde_json::{json, Value};
 use std::rc::Rc;
@@ -33,8 +33,7 @@ pub async fn set_name(me: &Rc<Account>, params: &Params) -> Result<Value, ApiErr
     if let Some(first) = params.text("first_name").or(params.text("name")) {
         ask["first_name"] = first.into();
     }
-    let last = params.all.get("last_name").and_then(Value::as_str);
-    if let Some(last) = last.or(params.text("name").map(|_| "")) {
+    if let Some(last) = params.all.get("last_name").and_then(Value::as_str) {
         ask["last_name"] = last.into();
     }
     if ask.as_object().is_some_and(|a| a.is_empty()) {
@@ -52,7 +51,7 @@ pub async fn set_about(me: &Rc<Account>, params: &Params) -> Result<Value, ApiEr
 
 pub async fn set_username(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let name = params.text("username").unwrap_or_default();
-    unchanged(me.call("account.updateUsername", &json!({ "username": name.trim_start_matches('@') })).await)?;
+    unchanged(me.call("account.updateUsername", &json!({ "username": name.trim_start_matches('@') })).await).map_err(errors::of_username)?;
     Ok(true.into())
 }
 
@@ -92,11 +91,20 @@ pub async fn add_audio(me: &Rc<Account>, params: &Params) -> Result<Value, ApiEr
         media::renewed(me, &mut ask, &known).await?;
         answer = me.call("account.saveMusic", &ask).await;
     }
-    answer.map_err(|e| errors::plainly(e, "audio"))?;
-    Ok(true.into())
+    answer.map_err(|e| errors::plainly(e, "audio")).map(agreed)
 }
 
-pub async fn remove_photo(me: &Rc<Account>) -> Result<Value, ApiError> {
+pub async fn remove_photo(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
+    let mut ask = json!({ "id": { "_": "inputPhotoEmpty" } });
+    if params.get("bot_user_id").is_some() {
+        ask["bot"] = target(me, params, "bot_user_id").await?.into();
+    }
+    if params.flag("is_public") {
+        ask["fallback"] = true.into();
+    }
+    if me.is_bot || ask["bot"].is_i64() || ask["fallback"] == true {
+        return set(me, "photos.updateProfilePhoto", ask).await;
+    }
     let found = me.call("photos.getUserPhotos", &json!({ "user_id": "me", "offset": 0, "max_id": 0, "limit": 1 })).await?;
     if let Some(photo) = found["photos"].as_array().and_then(|p| p.first()).filter(|p| number(&p["access_hash"]).is_some()) {
         let id = json!({ "_": "inputPhoto", "id": photo["id"], "access_hash": photo["access_hash"], "file_reference": photo["file_reference"] });
@@ -153,5 +161,6 @@ pub async fn personal_channel(me: &Rc<Account>, params: &Params) -> Result<Value
 }
 
 pub async fn online(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
-    set(me, "account.updateStatus", json!({ "offline": !on(params, "online") })).await
+    me.call("account.updateStatus", &json!({ "offline": !on(params, "online") })).await.map_err(|e| errors::plainly(e, ""))?;
+    Ok(true.into())
 }

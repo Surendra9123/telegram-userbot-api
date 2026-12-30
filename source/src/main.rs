@@ -231,6 +231,9 @@ async fn run(how: How, home: Option<PathBuf>) -> Result<(), String> {
     let given = cfg.changes(&Default::default());
     let given = if given.is_empty() { "all as usual" } else { &given };
     info!("Userbot API {} starts on {} with process id {}, settings: {given}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::process::id());
+    if let Some(odd) = &cfg.odd_level {
+        warning!("The environment has LOG_LEVEL={}, that is not used, it must be {}", log::short(odd), config::LEVEL_NAMES);
+    }
     let (listen, port) = (cfg.listen, cfg.port);
     let listener = match home {
         None => Some(tokio::net::TcpListener::bind((listen, port)).await.map_err(|e| format!("{listen}, port {port} cannot be used: {e}"))?),

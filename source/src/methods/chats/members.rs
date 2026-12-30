@@ -8,7 +8,7 @@ use crate::accounts::peers::{channel_id, chat_id_of, Peers};
 use crate::accounts::{Account, ApiError};
 use crate::methods::errors::{plainly, unchanged};
 use crate::methods::params::{people, person, target, Params};
-use crate::methods::repeat;
+use crate::methods::{agreed, repeat};
 use crate::schema::encode::truth;
 use serde_json::{json, Map, Value};
 use std::rc::Rc;
@@ -382,8 +382,7 @@ pub async fn promote(me: &Rc<Account>, params: &Params) -> Result<Value, ApiErro
     } else {
         return Err(ApiError::bad("can't promote members in private chats"));
     };
-    unchanged(answer).map_err(|e| plainly(e, ""))?;
-    Ok(true.into())
+    unchanged(answer).map_err(|e| plainly(e, "")).map(agreed)
 }
 
 pub async fn title(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {

@@ -26,6 +26,7 @@ const LOOK_AGAIN: f64 = 0.05;
 pub struct Pool {
     sessions: Vec<Rc<Session>>,
     ready: Rc<Notify>,
+    why: RefCell<Option<String>>,
 }
 
 pub fn hello(layer: i32, api_id: i32) -> Vec<u8> {
@@ -61,6 +62,7 @@ pub struct Plan {
     pub greeting: Vec<u8>,
     pub links: usize,
     pub bulk: bool,
+    pub careful: bool,
 }
 
 impl Pool {
@@ -81,15 +83,21 @@ impl Pool {
                     phase: i as f64 / plan.links as f64,
                     index: i,
                     bulk: plan.bulk,
+                    careful: plan.careful,
                 };
                 Session::start(setup, events.clone(), ready.clone())
             })
             .collect();
-        Pool { sessions, ready }
+        Pool { sessions, ready, why: RefCell::default() }
     }
 
     pub fn close(&self) {
         self.sessions.iter().for_each(|s| s.close());
+    }
+
+    pub fn close_because(&self, why: &str) {
+        *self.why.borrow_mut() = Some(why.to_string());
+        self.close();
     }
 
     pub fn first_up(&self) -> Option<usize> {
@@ -117,11 +125,12 @@ impl Pool {
                 return Err(Failure::KeyLost(why));
             }
             if self.sessions.iter().all(|s| s.is_closed()) {
-                return Err(Failure::down("the connection was closed"));
+                return Err(Failure::down(self.why.borrow().as_deref().unwrap_or("the connection was closed")));
             }
             if utils::now() > end {
                 return Err(Failure::down("no connection to Telegram"));
             }
+            self.sessions.iter().for_each(|s| s.hurry());
             let _ = tokio::time::timeout(Duration::from_secs_f64(LOOK_AGAIN), self.ready.notified()).await;
         }
     }

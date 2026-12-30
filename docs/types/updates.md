@@ -55,6 +55,7 @@ One update. Beside `update_id` it has exactly one more field, and the name of th
 | `messages_read`? | [MessagesRead](#messagesread) | Messages were read |
 | `pinned_messages`? | [PinnedMessages](#pinnedmessages) | Messages were pinned or unpinned |
 | `poll`? | [Poll](media.md#poll) | New votes in a poll |
+| `poll_answer`? | [PollAnswer](media.md#pollanswer) | Somebody has voted in a poll of this bot, or taken the vote back |
 | `story`? | [Story](stories.md#story) | A new, changed or deleted story |
 | `chat_action`? | [ChatAction](#chataction) | Somebody is typing, recording or sending a file |
 | `chat_join_request`? | [ChatJoinRequest](#chatjoinrequest) | Somebody wants to join a chat |

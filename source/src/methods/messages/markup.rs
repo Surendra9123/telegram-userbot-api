@@ -10,11 +10,13 @@ use crate::schema::encode::{number, truth};
 use serde_json::{json, Map, Value};
 
 const STYLES: [(&str, &str); 3] = [("primary", "bg_primary"), ("danger", "bg_danger"), ("success", "bg_success")];
-const PLACES: [(&str, &str); 4] = [
+pub const PLACES: [(&str, &str); 6] = [
     ("allow_user_chats", "inlineQueryPeerTypePM"),
     ("allow_bot_chats", "inlineQueryPeerTypeBotPM"),
     ("allow_group_chats", "inlineQueryPeerTypeChat"),
     ("allow_channel_chats", "inlineQueryPeerTypeBroadcast"),
+    ("allow_bot_chats", "inlineQueryPeerTypeSameBotPM"),
+    ("allow_group_chats", "inlineQueryPeerTypeMegagroup"),
 ];
 
 fn text(value: &Value) -> Option<String> {
@@ -70,12 +72,7 @@ pub fn action(given: &Value) -> Result<Value, ApiError> {
         json!({ "_": "inlineButtonTypeSwitchInline", "query": query, "same_peer": true })
     } else if given["switch_inline_query_chosen_chat"].is_object() {
         let chosen = &given["switch_inline_query_chosen_chat"];
-        let mut places: Vec<Value> = PLACES.iter().filter(|p| yes(&chosen[p.0])).map(|p| json!({ "_": p.1 })).collect();
-        for (name, kind) in [("allow_bot_chats", "inlineQueryPeerTypeSameBotPM"), ("allow_group_chats", "inlineQueryPeerTypeMegagroup")] {
-            if yes(&chosen[name]) {
-                places.push(json!({ "_": kind }));
-            }
-        }
+        let places: Vec<Value> = PLACES.iter().filter(|p| yes(&chosen[p.0])).map(|p| json!({ "_": p.1 })).collect();
         json!({ "_": "inlineButtonTypeSwitchInline", "query": text(&chosen["query"]).unwrap_or_default(), "peer_types": places })
     } else if let Some(copy) = text(&given["copy_text"]["text"]) {
         json!({ "_": "inlineButtonTypeCopy", "copy_text": copy })

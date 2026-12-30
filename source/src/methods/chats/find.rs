@@ -73,9 +73,13 @@ pub async fn peer(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> 
         }
         None => target(me, params, "chat_id").await?,
     };
-    if id < 0 && channel_id(id).is_none() && !me.peers.borrow().knows(id) {
-        me.call("messages.getChats", &json!({ "id": [-id] })).await.map_err(|e| plainly(e, ""))?;
-        if !me.peers.borrow().knows(id) {
+    let is_known = || {
+        let peers = me.peers.borrow();
+        id == me.id || if id < 0 && channel_id(id).is_none() { peers.knows(id) } else { !me.is_bot || peers.hash(id).is_some() }
+    };
+    if !is_known() {
+        me.look_up(id).await?;
+        if !is_known() {
             return Err(ApiError::bad("chat not found"));
         }
     }

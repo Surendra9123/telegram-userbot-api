@@ -68,12 +68,12 @@ async fn one(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
 
 async fn save(me: &Rc<Account>, folder: Value) -> Result<Value, ApiError> {
     let answer = me.call("messages.updateDialogFilter", &json!({ "id": folder["id"], "filter": folder })).await;
-    answer.map_err(|e| match e.text.rsplit(": ").next() {
+    let answer = answer.map_err(|e| match e.text.rsplit(": ").next() {
         Some("FILTER_INCLUDE_EMPTY") => ApiError::bad("a folder needs at least one chat or one include_… option"),
         Some("FILTER_TITLE_EMPTY") => ApiError::bad("name is empty"),
         _ => plainly(e, ""),
     })?;
-    Ok(shown(me, &folder))
+    if answer == false { Err(ApiError::bad("Telegram did not save the folder")) } else { Ok(shown(me, &folder)) }
 }
 
 pub async fn list(me: &Rc<Account>) -> Result<Value, ApiError> {

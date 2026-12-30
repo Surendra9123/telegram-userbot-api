@@ -104,7 +104,7 @@ pub async fn run(me: &Rc<Account>, method: &str, p: &Params) -> Result<Option<Va
         "setmydescription" | "setmyshortdescription" => profile::set_about(me, p).await?,
         "setmyusername" => profile::set_username(me, p).await?,
         "setmyprofilephoto" => profile::set_photo(me, p).await?,
-        "removemyprofilephoto" => profile::remove_photo(me).await?,
+        "removemyprofilephoto" => profile::remove_photo(me, p).await?,
         "getmydescription" => json!({ "description": profile::about(me).await? }),
         "getmyshortdescription" => json!({ "short_description": profile::about(me).await? }),
         _ => return table::run(me, ROWS, method, p).await,

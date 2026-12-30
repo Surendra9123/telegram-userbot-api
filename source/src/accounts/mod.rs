@@ -14,7 +14,8 @@ use crate::accounts::limits::{Meter, Rate};
 use crate::config::{Config, Limit};
 use crate::engine::{beside, Failure, TEST};
 use crate::engine::crypto::Key;
-use crate::engine::network::{book, Network};
+use crate::engine::network::proxy::name;
+use crate::engine::network::{book, way, Network};
 use crate::engine::pool::{hello, Plan, Pool};
 use crate::engine::session::{Event, Kind as Way};
 use crate::files::{self, Files};
@@ -75,7 +76,7 @@ pub struct Account {
     pub peers: RefCell<Peers>,
     pub inbox: RefCell<Inbox>,
     pub files: Files,
-    pub gone: RefCell<Option<String>>,
+    pub gone: RefCell<Option<Gone>>,
     pub closed: Cell<bool>,
     events: mpsc::UnboundedSender<Event>,
     pub meter: Meter,
@@ -83,9 +84,16 @@ pub struct Account {
     refused_at: Cell<f64>,
     refused_last: Cell<f64>,
     reminded: Cell<f64>,
-    resting: Cell<Option<[u8; 8]>>,
+    resting: Cell<bool>,
+    turn: Cell<u32>,
     dates_at: Cell<f64>,
     pub links: RefCell<HashMap<String, Link>>,
+}
+
+#[derive(Clone)]
+pub struct Gone {
+    why: String,
+    of_way: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -95,11 +103,12 @@ pub struct ApiError {
     pub wait: u32,
     pub raw: String,
     pub told: bool,
+    pub unsure: bool,
 }
 
 impl ApiError {
     pub fn new(code: u16, text: impl Into<String>) -> Self {
-        ApiError { code, text: text.into(), wait: 0, raw: String::new(), told: false }
+        ApiError { code, text: text.into(), wait: 0, raw: String::new(), told: false, unsure: false }
     }
 
     pub fn after(wait: u32, why: &str) -> Self {
@@ -118,7 +127,7 @@ impl ApiError {
 impl From<Failure> for ApiError {
     fn from(e: Failure) -> Self {
         let raw = if let Failure::Refused(code, text) = &e { format!("{code} {text}") } else { String::new() };
-        ApiError { raw, ..ApiError::in_words(e) }
+        ApiError { raw, unsure: matches!(e, Failure::Unsure), ..ApiError::in_words(e) }
     }
 }
 
@@ -144,6 +153,10 @@ impl ApiError {
 fn login_command() -> String {
     let data = std::env::current_dir().unwrap_or_default();
     data.parent().unwrap_or(&data).join("login").display().to_string()
+}
+
+fn found(answer: Result<Value, ApiError>) -> Result<(), ApiError> {
+    answer.map(|_| ()).map_err(|e| if e.code == 400 { ApiError::bad("chat not found").like(&e) } else { e })
 }
 
 fn result_of(schema: &Schema, def: &Def, params: &Value) -> Kind {
@@ -175,13 +188,13 @@ impl App {
     pub fn with_key(&self, key: &[u8; 256]) -> Option<Rc<Account>> {
         let key = Key::new(*key);
         let same = |own: &Key| own.id == key.id && own.bytes() == key.bytes();
-        self.accounts.borrow().values().find(|a| a.gone.borrow().is_none() && same(&a.key.borrow())).cloned()
+        self.accounts.borrow().values().find(|a| !a.is_refused() && same(&a.key.borrow())).cloned()
     }
 
     #[allow(clippy::too_many_arguments)]
     pub fn plan(&self, who: String, net: Rc<Network>, hello: Rc<Vec<u8>>, dc: i32, key: Rc<Key>, salt: i64, greeting: &str, links: usize) -> Plan {
         let greeting = self.schema.method(greeting).map_or(Vec::new(), |d| d.id.to_le_bytes().to_vec());
-        Plan { who: who.into(), key, net, dc, salt, hello, greeting, links, bulk: false }
+        Plan { who: who.into(), key, net, dc, salt, hello, greeting, links, bulk: false, careful: false }
     }
 
     pub fn add_account(self: &Rc<Self>, saved: Saved, store: Store) -> Option<Rc<Account>> {
@@ -193,7 +206,8 @@ impl App {
         book::learn(saved.dc > TEST, &saved.addresses);
         let net = self.network(&own_net);
         let (known, waiting) = (saved.peers.len(), saved.updates.len());
-        let pool = Pool::start(self.plan(saved.id.to_string(), net.clone(), self.hello(saved.api_id), saved.dc, key.clone(), 0, "updates.getState", self.cfg().connections), tx.clone());
+        let plan = self.plan(saved.id.to_string(), net.clone(), self.hello(saved.api_id), saved.dc, key.clone(), 0, "updates.getState", self.cfg().connections);
+        let pool = Pool::start(Plan { careful: true, ..plan }, tx.clone());
         let account = Rc::new(Account {
             app: self.clone(),
             id: saved.id,
@@ -217,7 +231,8 @@ impl App {
             refused_at: Cell::new(0.0),
             refused_last: Cell::new(f64::NEG_INFINITY),
             reminded: Cell::new(f64::NEG_INFINITY),
-            resting: Cell::new(None),
+            resting: Cell::new(false),
+            turn: Cell::new(0),
             links: RefCell::default(),
             dates_at: Cell::new(utils::now() + DATES_EVERY * f64::from(utils::random::<1>()[0]) / 256.0),
         });
@@ -262,17 +277,83 @@ impl Account {
         self.inbox.borrow().wake.notify_waiters();
     }
 
-    pub fn key_lost(self: &Rc<Self>, key: [u8; 8], why: String) {
-        if self.closed.get() || self.key.borrow().id != key || self.resting.get() == Some(key) {
+    pub fn key_lost(self: &Rc<Self>, key: [u8; 8], why: String, is_sure: bool) {
+        if self.closed.get() || self.key.borrow().id != key || self.resting.get() {
             return;
         }
-        let now = utils::now();
-        let first = self.gone.borrow().is_none();
-        if first {
-            self.refused_at.set(now);
+        if is_sure {
+            return self.refused(why);
         }
-        if first || now - self.reminded.get() > REMIND_EVERY {
+        let net = self.net();
+        let way = name(net.entry(way::road(key, &net)));
+        self.stop_trying(Gone { why: format!("Telegram does not know this login over {way}, the way is being checked"), of_way: true });
+        let (me, turn) = (self.clone(), self.turn.get());
+        tokio::task::spawn_local(async move {
+            let found = me.look_at_way(&net).await;
+            if me.turn.get() != turn || me.closed.get() {
+                return;
+            }
+            match found {
+                Ok(None) => {
+                    me.resting.set(false);
+                    me.refused(why);
+                }
+                Ok(Some(road)) => {
+                    crate::warning!("[{}] the login is used over {} now, Telegram does not know it over {way}", me.id, name(net.entry(road)));
+                    way::lead(key, &net, road);
+                    me.connect();
+                }
+                Err(e) => {
+                    let text = format!("this login cannot be used over {way}: {e}");
+                    if me.is_time_to_remind() {
+                        crate::warning!("[{}] {text}. The login itself may be good, it is tried every {:.0} s. Another way can be chosen with setProxy, deleteProxy or PROXY", me.id, REFUSED_PAUSE.1);
+                    }
+                    me.stop_trying(Gone { why: text, of_way: true });
+                    me.try_later();
+                }
+            }
+        });
+    }
+
+    fn is_time_to_remind(&self) -> bool {
+        let now = utils::now();
+        let is_time = now - self.reminded.get() > REMIND_EVERY;
+        if is_time {
             self.reminded.set(now);
+        }
+        is_time
+    }
+
+    fn stop_trying(&self, gone: Gone) {
+        self.pool().close_because(&gone.why);
+        self.files.close();
+        let first = self.gone.borrow_mut().replace(gone).is_none();
+        if first {
+            self.refused_at.set(utils::now());
+        }
+        self.resting.set(true);
+        self.turn.set(self.turn.get() + 1);
+    }
+
+    fn try_later(self: &Rc<Self>) {
+        let now = utils::now();
+        let rest = if now - self.refused_last.replace(now) > REMIND_EVERY { REFUSED_PAUSE.0 } else { REFUSED_PAUSE.1 };
+        let (me, turn) = (self.clone(), self.turn.get());
+        tokio::task::spawn_local(async move {
+            crate::engine::pause(rest).await;
+            if me.turn.get() == turn && !me.closed.get() {
+                crate::debug!("[{}] the login is tried again", me.id);
+                me.resting.set(false);
+                me.start_pool(1);
+            }
+        });
+    }
+
+    fn refused(self: &Rc<Self>, why: String) {
+        if !self.is_refused() {
+            self.reminded.set(f64::NEG_INFINITY);
+        }
+        if self.is_time_to_remind() {
             crate::warning!(
                 "[{}] Telegram refuses this login ({why}). No requests and updates until it works again, it is tried every {:.0}s. To log in again: bash {}",
                 self.id,
@@ -280,30 +361,28 @@ impl Account {
                 login_command()
             );
         }
-        let rest = if now - self.refused_last.replace(now) > REMIND_EVERY { REFUSED_PAUSE.0 } else { REFUSED_PAUSE.1 };
-        *self.gone.borrow_mut() = Some(why);
-        self.pool().close();
-        self.files.close();
-        self.resting.set(Some(key));
-        let me = self.clone();
-        tokio::task::spawn_local(async move {
-            crate::engine::pause(rest).await;
-            if me.resting.get() == Some(key) && !me.closed.get() {
-                crate::debug!("[{}] the refused login is tried again", me.id);
-                me.resting.set(None);
-                me.start_pool(1);
-            }
-        });
+        self.stop_trying(Gone { why, of_way: false });
+        self.try_later();
+    }
+
+    pub fn is_refused(&self) -> bool {
+        self.gone.borrow().as_ref().is_some_and(|gone| !gone.of_way)
+    }
+
+    pub fn trouble(&self) -> Option<Failure> {
+        let gone = self.gone.borrow().clone()?;
+        Some(if gone.of_way { Failure::down(gone.why) } else { Failure::KeyLost(self.refusal()?.1) })
     }
 
     fn start_pool(&self, links: usize) {
         crate::debug!("[{}] {links} connections to data center {} begin", self.id, self.dc.get());
         let plan = self.app.plan(self.id.to_string(), self.net(), self.hello(), self.dc.get(), self.key.borrow().clone(), 0, "updates.getState", links);
-        *self.pool.borrow_mut() = Rc::new(Pool::start(plan, self.events.clone()));
+        *self.pool.borrow_mut() = Rc::new(Pool::start(Plan { careful: true, ..plan }, self.events.clone()));
     }
 
     fn connect(&self) {
-        self.resting.set(None);
+        self.resting.set(false);
+        self.turn.set(self.turn.get() + 1);
         self.start_pool(self.app.cfg().connections);
         if self.gone.borrow_mut().take().is_some() {
             self.inbox.borrow_mut().hurry();
@@ -311,8 +390,12 @@ impl Account {
     }
 
     pub fn reconnect(&self) {
-        if self.gone.borrow().is_none() && !self.closed.get() {
+        if !self.closed.get() {
             crate::info!("[{}] all connections are made anew", self.id);
+            if self.gone.borrow().is_some() {
+                self.refused_last.set(f64::NEG_INFINITY);
+                self.reminded.set(f64::NEG_INFINITY);
+            }
             self.pool().close();
             self.files.close();
             self.connect();
@@ -321,8 +404,9 @@ impl Account {
     }
 
     pub fn refusal(&self) -> Option<(f64, String)> {
-        let why = self.gone.borrow().clone()?;
-        Some((utils::now() - self.refused_at.get(), format!("{why}, log in again with /login, the token stays the same")))
+        let Gone { why, of_way } = self.gone.borrow().clone()?;
+        let text = if of_way { why } else { format!("Telegram refuses the login of this account: {why}, log in again with /login, the token stays the same") };
+        Some((utils::now() - self.refused_at.get(), text))
     }
 
     pub fn hello(&self) -> Rc<Vec<u8>> {
@@ -380,7 +464,7 @@ impl Account {
     }
 
     pub fn is_up(&self) {
-        if self.resting.get().is_some() {
+        if self.resting.get() {
             return;
         }
         if let Some((time, _)) = self.refusal() {
@@ -459,8 +543,8 @@ impl Account {
     }
 
     async fn carry(&self, method: &str, params: &Value, limit: f64) -> Result<Value, ApiError> {
-        if let Some((_, why)) = self.refusal() {
-            return Err(ApiError::new(401, format!("Unauthorized: {why}")));
+        if let Some(e) = self.trouble() {
+            return Err(e.into());
         }
         let (def, body) = self.with_names(|book| self.app.schema.write_method(method, params, book)).await?;
         self.meter.messages(method, params)?;
@@ -513,7 +597,7 @@ impl Account {
 
     fn look_at(&self, key: [u8; 8], e: &Failure) {
         if e.login_gone() {
-            let _ = self.events.send(Event::KeyLost(key, e.to_string()));
+            let _ = self.events.send(Event::KeyLost(key, e.to_string(), true));
         }
     }
 
@@ -537,13 +621,20 @@ impl Account {
     }
 
     async fn look_for(&self, name: &str) -> Result<(), ApiError> {
-        if name.parse::<i64>().is_err() {
-            return match self.plain("contacts.resolveUsername", json!({ "username": name })).await {
-                Err(e) if e.code == 400 => Err(ApiError::bad("chat not found").like(&e)),
-                other => other.map(|_| ()),
-            };
+        match name.parse() {
+            Ok(id) if self.is_bot => self.look_up(id).await,
+            Ok(_) => self.load_dialogs().await,
+            Err(_) => found(self.plain("contacts.resolveUsername", json!({ "username": name })).await),
         }
-        self.load_dialogs().await
+    }
+
+    pub async fn look_up(&self, id: i64) -> Result<(), ApiError> {
+        let (method, one) = match peers::channel_id(id) {
+            Some(channel) => ("channels.getChannels", json!({ "_": "inputChannel", "channel_id": channel, "access_hash": 0 })),
+            None if id < 0 => ("messages.getChats", json!(-id)),
+            None => ("users.getUsers", json!({ "_": "inputUser", "user_id": id, "access_hash": 0 })),
+        };
+        found(self.plain(method, json!({ "id": [one] })).await)
     }
 
     pub async fn load_dialogs(&self) -> Result<(), ApiError> {

@@ -142,7 +142,7 @@ pub async fn run(me: &Rc<Account>, method: &str, params: &Params) -> Result<Opti
                 true.into()
             }
             "setbusinessaccountusername" => {
-                errors::unchanged(me.call("account.updateUsername", &json!({ "username": params.text("username").unwrap_or_default() })).await).map_err(|e| plainly(e, ""))?;
+                errors::unchanged(me.call("account.updateUsername", &json!({ "username": params.text("username").unwrap_or_default() })).await).map_err(errors::of_username)?;
                 true.into()
             }
             "setbusinessaccountprofilephoto" => profile::set_photo(me, params).await?,

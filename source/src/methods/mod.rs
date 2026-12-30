@@ -53,8 +53,12 @@ const SLOW: f64 = 10.0;
 const WAITING: [&str; 5] = ["getUpdates", "receiveUpdates", "downloadFile", "uploadFile", "runHandler"];
 const SHOWN: [&str; 12] = ["chat_id", "from_chat_id", "user_id", "message_id", "message_ids", "message_thread_id", "business_connection_id", "offset", "limit", "timeout", "handler", "drop_pending_updates"];
 
+pub fn agreed(answer: Value) -> Value {
+    (answer != false).into()
+}
+
 pub async fn set(me: &Rc<Account>, method: &str, ask: Value) -> Result<Value, ApiError> {
-    errors::unchanged(me.call(method, &ask).await).map_err(|e| errors::plainly(e, "")).map(|_| true.into())
+    errors::unchanged(me.call(method, &ask).await).map_err(|e| errors::plainly(e, "")).map(agreed)
 }
 
 pub async fn repeat(me: &Rc<Account>, method: &str, ask: Value) -> Result<Value, ApiError> {
@@ -221,7 +225,7 @@ async fn get_updates(me: &Rc<Account>, params: &Params) -> Result<String, ApiErr
 }
 
 pub async fn log_out(me: &Rc<Account>) -> Result<Value, ApiError> {
-    if me.gone.borrow().is_none() {
+    if !me.is_refused() {
         me.call("auth.logOut", &json!({})).await?;
     }
     remove(me).await;
@@ -233,8 +237,8 @@ async fn export(me: &Rc<Account>, and_remove: bool) -> Result<Value, ApiError> {
     if !me.app.cfg().session_strings {
         return Err(ApiError::new(403, "Forbidden: this server gives out no session strings"));
     }
-    if let Some((_, why)) = me.refusal() {
-        return Err(ApiError::new(401, format!("Unauthorized: Telegram refuses the login of this account: {why}")));
+    if let Some((_, why)) = me.refusal().filter(|_| me.is_refused()) {
+        return Err(ApiError::new(401, format!("Unauthorized: {why}")));
     }
     let text = me.session().text();
     if and_remove {

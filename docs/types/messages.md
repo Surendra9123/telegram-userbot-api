@@ -133,6 +133,7 @@ A message in a chat. Also one Telegram writes itself, such as "Anna has joined t
 | Field | Type | Meaning |
 |---|---|---|
 | `edit_date`? | number | When it was changed the last time |
+| `edit_hidden`? | true or false | Apps do not show that it was changed, usual for changes by bots |
 | `views`? | number | How often the post was seen |
 | `forwards`? | number | How often it was forwarded |
 | `reactions`? | list of [ReactionCount](#reactioncount) | The reactions to it |

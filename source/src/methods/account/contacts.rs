@@ -6,6 +6,7 @@
 use crate::accounts::peers::chat_id_of;
 use crate::accounts::{Account, ApiError};
 use crate::methods::chats::find::user;
+use crate::methods::agreed;
 use crate::methods::errors::plainly;
 use crate::methods::params::{people, person, Params};
 use crate::methods::table::text_of;
@@ -48,8 +49,7 @@ pub async fn delete_contacts(me: &Rc<Account>, params: &Params) -> Result<Value,
 
 pub async fn block(me: &Rc<Account>, params: &Params, on: bool) -> Result<Value, ApiError> {
     let who = person(me, params, "user_id").await?;
-    me.call(if on { "contacts.block" } else { "contacts.unblock" }, &json!({ "id": who })).await.map_err(|e| plainly(e, ""))?;
-    Ok(true.into())
+    me.call(if on { "contacts.block" } else { "contacts.unblock" }, &json!({ "id": who })).await.map_err(|e| plainly(e, "")).map(agreed)
 }
 
 pub async fn blocked(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {

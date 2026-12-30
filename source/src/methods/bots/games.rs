@@ -6,6 +6,7 @@
 use super::inline::read_inline_id;
 use crate::accounts::{Account, ApiError};
 use crate::files::elsewhere;
+use crate::methods::agreed;
 use crate::methods::errors::plainly;
 use crate::methods::messages::{edit, media};
 use crate::methods::params::{person, target, Params};
@@ -29,7 +30,7 @@ pub async fn score(me: &Rc<Account>, params: &Params, change: bool) -> Result<Va
         let (dc, id) = read_inline_id(&id)?;
         ask["id"] = id;
         let answer = elsewhere(me, dc, if change { "messages.setInlineGameScore" } else { "messages.getInlineGameHighScores" }, &ask).await.map_err(|e| plainly(e, ""))?;
-        return Ok(if change { true.into() } else { scores(me, &answer) });
+        return Ok(if change { agreed(answer) } else { scores(me, &answer) });
     }
     let (chat, id) = (target(me, params, "chat_id").await?, params.message_id()?);
     ask["peer"] = chat.into();

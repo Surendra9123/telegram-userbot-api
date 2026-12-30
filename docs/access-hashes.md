@@ -13,3 +13,4 @@ Telegram wants an access hash with every person and channel. This API looks afte
 * A hash is kept for `KNOWN_PEOPLE_DAYS` (90) days after the person or chat was last seen in an update or used by a request.
 * The date is written at most once in 24 hours for each of them, together for all of them, so the disk has little to do.
 * What was forgotten is found again by its `@username`, in the list of the last 500 chats, or as soon as a message comes from there.
+* A bot has no list of chats, but it may ask Telegram by number: every group and channel it is a member of works at once, also right after its login.

@@ -92,8 +92,9 @@ impl Writer {
 
     fn formatted(&mut self, given: &Value) -> Result<Value, ApiError> {
         let kind = given["type"].as_str().ok_or_else(|| wrong("the type of a text is empty"))?;
-        if let Some((_, name, _)) = TEXTS.iter().find(|t| t.0 == kind) {
-            return Ok(json!({ "_": name, "text": self.text(&given["text"])? }));
+        if let Some((_, name, found_by_telegram)) = TEXTS.iter().find(|t| t.0 == kind) {
+            let text = self.text(&given["text"])?;
+            return Ok(if found_by_telegram.is_empty() { json!({ "_": name, "text": text }) } else { text });
         }
         if let Some((_, name, there, _)) = LINKS.iter().find(|l| l.0 == kind) {
             let mut out = json!({ "_": name, "text": self.text(&given["text"])? });

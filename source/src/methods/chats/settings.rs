@@ -6,11 +6,11 @@
 use super::list::on;
 use crate::accounts::peers::{channel_id, id_in};
 use crate::accounts::{Account, ApiError};
-use crate::methods::errors::{plainly, unchanged};
+use crate::methods::errors::{of_username, plainly, unchanged};
 use crate::methods::messages::media;
 use crate::methods::messages::reactions::{reactions_in, who};
 use crate::methods::params::{people, target, target_of, Params};
-use crate::methods::set;
+use crate::methods::{agreed, set};
 use crate::methods::table::told;
 use serde_json::{json, Value};
 use std::rc::Rc;
@@ -85,8 +85,7 @@ pub async fn set_title(me: &Rc<Account>, params: &Params) -> Result<Value, ApiEr
 pub async fn set_description(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let chat = target(me, params, "chat_id").await?;
     no_private(chat, "description")?;
-    me.call("messages.editChatAbout", &json!({ "peer": chat, "about": params.whole_text("description").unwrap_or_default() })).await.map_err(|e| plainly(e, ""))?;
-    Ok(true.into())
+    me.call("messages.editChatAbout", &json!({ "peer": chat, "about": params.whole_text("description").unwrap_or_default() })).await.map_err(|e| plainly(e, "")).map(agreed)
 }
 
 pub async fn set_photo(me: &Rc<Account>, params: &Params, remove: bool) -> Result<Value, ApiError> {
@@ -110,8 +109,7 @@ pub async fn set_stickers(me: &Rc<Account>, params: &Params, remove: bool) -> Re
         true => json!({ "_": "inputStickerSetEmpty" }),
         false => json!({ "_": "inputStickerSetShortName", "short_name": params.text("sticker_set_name").ok_or_else(|| ApiError::bad("sticker_set_name is empty"))? }),
     };
-    unchanged(me.call("channels.setStickers", &json!({ "channel": chat, "stickerset": set })).await).map_err(|e| plainly(e, ""))?;
-    Ok(true.into())
+    unchanged(me.call("channels.setStickers", &json!({ "channel": chat, "stickerset": set })).await).map_err(|e| plainly(e, "")).map(agreed)
 }
 
 pub async fn slow_mode(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
@@ -125,7 +123,8 @@ pub async fn slow_mode(me: &Rc<Account>, params: &Params) -> Result<Value, ApiEr
 
 pub async fn username(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
     let name = params.text("username").unwrap_or_default();
-    set(me, "channels.updateUsername", json!({ "channel": target(me, params, "chat_id").await?, "username": name.trim_start_matches('@') })).await
+    let ask = json!({ "channel": target(me, params, "chat_id").await?, "username": name.trim_start_matches('@') });
+    unchanged(me.call("channels.updateUsername", &ask).await).map_err(of_username).map(agreed)
 }
 
 pub async fn protect(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {

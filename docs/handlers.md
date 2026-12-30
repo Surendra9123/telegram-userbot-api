@@ -44,6 +44,7 @@ app.onUserStatus(filters.user("@friend"), (update) => console.log(update.user.fu
 | `on_messages_read` | `onMessagesRead` | the other side has read your messages (`outgoing`), or you have read theirs on another device |
 | `on_pinned_messages` | `onPinnedMessages` | messages were pinned or unpinned |
 | `on_poll` | `onPoll` | new votes in a poll |
+| `on_poll_answer` | `onPollAnswer` | who has voted for what in a poll of the bot that is not anonymous |
 | `on_story` | `onStory` | a new, changed or deleted story |
 | `on_chat_action` | `onChatAction` | somebody is typing, recording, sending a file |
 | `on_chat_join_request` | `onChatJoinRequest` | somebody wants to join a chat you manage |

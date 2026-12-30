@@ -18,7 +18,7 @@ pub fn may_enter(app: &App, key: &str) -> bool {
 }
 
 fn state(account: &Account) -> &'static str {
-    match (account.meter.blocked.get(), account.gone.borrow().is_some()) {
+    match (account.meter.blocked.get(), account.is_refused()) {
         (true, _) => "blocked",
         (_, true) => "refused",
         _ => "ready",

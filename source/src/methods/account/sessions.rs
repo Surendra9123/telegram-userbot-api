@@ -4,10 +4,13 @@
 // SPDX-License-Identifier: MIT
 
 use crate::accounts::{Account, ApiError};
+use crate::methods::errors::plainly;
 use crate::methods::params::Params;
 use crate::methods::set;
 use serde_json::{json, Value};
 use std::rc::Rc;
+
+const UNKNOWN: &str = "session not found";
 
 pub async fn sessions(me: &Rc<Account>) -> Result<Value, ApiError> {
     let answer = me.call("account.getAuthorizations", &json!({})).await?;
@@ -31,8 +34,16 @@ fn session(params: &Params) -> Result<i64, ApiError> {
     params.int("session_id").filter(|id| *id != 0).ok_or_else(|| ApiError::bad("session_id must be one of getMySessions, but not the current session"))
 }
 
+async fn change(me: &Rc<Account>, method: &str, ask: Value) -> Result<Value, ApiError> {
+    match me.call(method, &ask).await {
+        Ok(Value::Bool(false)) => Err(ApiError::bad(UNKNOWN)),
+        Err(e) if e.text.ends_with("HASH_INVALID") => Err(ApiError::bad(UNKNOWN).like(&e)),
+        done => done.map_err(|e| plainly(e, "")).map(|_| true.into()),
+    }
+}
+
 pub async fn end_session(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
-    set(me, "account.resetAuthorization", json!({ "hash": session(params)? })).await
+    change(me, "account.resetAuthorization", json!({ "hash": session(params)? })).await
 }
 
 pub async fn end_others(me: &Rc<Account>) -> Result<Value, ApiError> {
@@ -40,5 +51,5 @@ pub async fn end_others(me: &Rc<Account>) -> Result<Value, ApiError> {
 }
 
 pub async fn confirm_session(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
-    set(me, "account.changeAuthorizationSettings", json!({ "hash": session(params)?, "confirmed": true })).await
+    change(me, "account.changeAuthorizationSettings", json!({ "hash": session(params)?, "confirmed": true })).await
 }

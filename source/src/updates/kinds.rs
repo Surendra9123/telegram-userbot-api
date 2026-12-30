@@ -24,12 +24,13 @@ const MOST_IN_ALBUM: usize = 10;
 const ALBUM_WAIT: f64 = 0.25;
 const AWAY_TOLD_AFTER: f64 = if cfg!(feature = "fake") { 2.0 } else { 10.0 };
 
-const KINDS: [(&str, &str); 77] = [
+const KINDS: [(&str, &str); 78] = [
     ("updateDeleteMessages", "deleted_messages"),
     ("updateDeleteChannelMessages", "deleted_messages"),
     ("updateMessageReactions", "message_reaction_count"),
     ("updateMessageReactions", "message_reaction"),
     ("updateMessagePoll", "poll"),
+    ("updateMessagePollVote", "poll_answer"),
     ("updateUserStatus", "user_status"),
     ("updateUserTyping", "chat_action"),
     ("updateChatUserTyping", "chat_action"),
@@ -319,6 +320,11 @@ fn shaped(me: &Account, kind: &str, name: &str, update: &Value, state: &Value) -
         "poll" => {
             let whole = me.inbox.borrow_mut().recent.poll(update);
             poll::poll(&whole, &me.peers.borrow())
+        }
+        "poll_answer" => {
+            let mut out = json!({ "poll_id": update["poll_id"].to_string(), "option_ids": update["positions"], "option_persistent_ids": update["options"] });
+            shapes::who(&mut out, chat_id_of(&update["peer"]).unwrap_or(0), &me.peers.borrow(), ["user", "voter_chat"]);
+            out
         }
         "user_status" => {
             let mut out = json!({ "user": me.peers.borrow().user(place(update)) });

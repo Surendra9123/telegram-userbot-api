@@ -1,6 +1,6 @@
 ---
 title: Buttons and bots
-description: "Buttons under messages, and what the bots behind them answer: ReplyMarkup, ReplyKeyboard, Button, ButtonLink, ButtonText, Clicked, …"
+description: "Buttons under messages, and what the bots behind them answer: ReplyMarkup, ReplyKeyboard, Button, ChosenChat, ButtonLink, ButtonText, …"
 parent: Types
 nav_order: 2
 generated: true
@@ -13,6 +13,7 @@ Buttons under messages, and what the bots behind them answer. A `?` means: the f
 * [ReplyMarkup](#replymarkup)
 * [ReplyKeyboard](#replykeyboard)
 * [Button](#button)
+* [ChosenChat](#chosenchat)
 * [ButtonLink](#buttonlink)
 * [ButtonText](#buttontext)
 * [Clicked](#clicked)
@@ -64,6 +65,7 @@ A button. Beside `text` it has one more field that says what it does. [clickButt
 | `login_url`? | [ButtonLink](#buttonlink) | Opens this address and logs in there with Telegram |
 | `switch_inline_query`? | text | Asks for a chat and puts the name of the bot and this text into it |
 | `switch_inline_query_current_chat`? | text | The same in this chat |
+| `switch_inline_query_chosen_chat`? | [ChosenChat](#chosenchat) | The same, but only some kinds of chats can be chosen |
 | `copy_text`? | [ButtonText](#buttontext) | Copies this text |
 | `callback_game`? | object | Starts a game. An empty object |
 | `pay`? | true or false | Pays |
@@ -75,6 +77,21 @@ A button. Beside `text` it has one more field that says what it does. [clickButt
 {: .fields }
 
 **Part of** [ReplyMarkup](#replymarkup), [ReplyKeyboard](#replykeyboard), [Clicked](#clicked)
+
+## ChosenChat
+
+Which chats can be chosen after a button was pressed.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `query` | text | The text that is put there after the name of the bot |
+| `allow_user_chats`? | true or false | Chats with people |
+| `allow_bot_chats`? | true or false | Chats with bots |
+| `allow_group_chats`? | true or false | Groups |
+| `allow_channel_chats`? | true or false | Channels |
+{: .fields }
+
+**Part of** [Button](#button), [RichButton](rich.md#richbutton)
 
 ## ButtonLink
 

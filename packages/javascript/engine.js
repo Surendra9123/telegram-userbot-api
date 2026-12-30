@@ -29,6 +29,15 @@ export class ApiError extends Error {
   }
 }
 
+export class OutcomeUnknown extends ApiError {
+  constructor(description, code = 0) {
+    super(description, code);
+    this.name = "OutcomeUnknown";
+  }
+}
+
+const problemOf = ({ description, error_code: code, parameters }) => (parameters?.outcome_unknown ? new OutcomeUnknown(description, code) : new ApiError(description, code, parameters?.retry_after));
+
 export function programPath() {
   const own = process.env.USERBOT_API_PROGRAM;
   if (own) return own;
@@ -121,13 +130,13 @@ export class Engine {
       if (this.lastUpdates.size > LAST_UPDATES) this.lastUpdates.delete(this.lastUpdates.values().next().value);
       if (log.enabled) log("update %s for account %s: %s, for handlers %s", line.update.update_id, line.account, Object.keys(line.update).filter((name) => name !== "update_id"), line.for);
       this.onUpdate(line.update, line.for ?? []);
-    } else if (!asked) this.onProblem(new ApiError(line.description, line.error_code, line.parameters?.retry_after));
+    } else if (!asked) this.onProblem(problemOf(line));
     else {
       this.answers.delete(line.id);
       const wait = line.parameters?.retry_after;
       if (line.ok) asked.done(line.result);
       else if (wait && wait <= this.patience) setTimeout(() => this.send(asked), wait * 1000);
-      else asked.fail(new ApiError(line.description, line.error_code, wait));
+      else asked.fail(problemOf(line));
     }
   }
 
@@ -135,7 +144,7 @@ export class Engine {
     const lost = [...this.answers.values()];
     this.answers.clear();
     const why = this.lastWords || "the program has ended";
-    for (const asked of lost) asked.fail(new ApiError(why));
+    for (const asked of lost) asked.fail(this.worked ? new OutcomeUnknown(`${why}, it is unknown whether this request was carried out`) : new ApiError(why));
     if (this.ending || !this.worked) return;
     console.error(`Telegram Userbot API: ${why}, starting it again`);
     setTimeout(() => {

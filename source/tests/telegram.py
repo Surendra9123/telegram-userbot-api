@@ -176,7 +176,7 @@ class World:
         self.servers, self.told_proxies, self.homes = [], set(), HOMES
         self.parts, self.files, self.tickets, self.photo_dc, self.trouble = {}, {}, {}, None, {}
         self.next_file, self.next_album = 5000, 900
-        self.places, self.config_for, self.twice, self.media_knows = [], 3600, 0.0, True
+        self.places, self.config_for, self.twice, self.media_knows, self.strays = [], 3600, 0.0, True, None
         from office import Office
         self.office, self.counter = Office(self), None
 
@@ -242,7 +242,7 @@ class World:
         kind = peer["_"]
         if kind in ("inputPeerSelf", "inputUserSelf"):
             return viewer
-        fits = lambda known: peer["access_hash"] == known["access_hash"] or viewer.token and not peer["access_hash"]
+        fits = lambda known: peer["access_hash"] == known["access_hash"] or viewer.token and not peer["access_hash"] and known["_"] == "user"
         if kind in ("inputPeerUser", "inputUser") and (p := self.people.get(peer["user_id"])) and fits(p.user(viewer)):
             return p
         if kind in ("inputPeerChannel", "inputChannel") and (r := self.rooms.get(peer["channel_id"])) and fits(r.chat(viewer)):
@@ -742,8 +742,8 @@ class World:
             for owner, m, update in pair:
                 self.push(owner, self.wrap(owner, [update], [person, to]), session)
             _, m, update = pair[0]
-            if set(more) <= {"entities"}:
-                out = {"_": "updateShortSentMessage", "out": True, "id": m["id"], "pts": update["pts"], "pts_count": 1, "date": m["date"], **more}
+            if set(more) <= {"entities", "reply_markup"}:
+                out = {"_": "updateShortSentMessage", "out": True, "id": m["id"], "pts": update["pts"], "pts_count": 1, "date": m["date"], **{n: v for n, v in more.items() if n == "entities"}}
             else:
                 out = self.wrap(person, [dict(named, id=m["id"]), update], [person, to])
         self.seen[(person.id, q["random_id"])] = out
@@ -903,7 +903,9 @@ class Conn(asyncio.Protocol):
             data = both[:192][::-1]
             assert sha256(pad + data).digest() == both[192:]
             inner = SCHEMA.read_object(tl.Reader(data))
-            assert inner["dc"] == self.dc and inner["nonce"] == nonce
+            assert inner["nonce"] == nonce and (inner["dc"] == self.dc or self.world.strays)
+            if inner["dc"] != self.dc and self.world.strays == "refused":
+                return self.write(struct.pack("<i", -444))
             state[1], state[2] = un64(inner["new_nonce"]), int.from_bytes(os.urandom(255), "big")
             answer = SCHEMA.write({"_": "server_DH_inner_data", "nonce": nonce, "server_nonce": q["server_nonce"], "g": 3, "dh_prime": b64(PRIME.to_bytes(256, "big")),
                                    "g_a": b64(pow(3, state[2], PRIME).to_bytes(256, "big")), "server_time": int(self.world.time())})

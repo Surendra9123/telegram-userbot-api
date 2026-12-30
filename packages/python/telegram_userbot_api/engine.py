@@ -23,11 +23,12 @@ from typing import Any, Callable, Dict, List, Optional
 
 from .methods import FILES, LISTS
 from .objects import Object
-from .program import ApiError, FloodWait, program_path, quiet_start
+from .program import ApiError, FloodWait, OutcomeUnknown, program_path, quiet_start
 
 PATHS = FILES | {"media"}
 USUAL_NAMES = {"photo": "photo.jpg", "video": "video.mp4", "audio": "audio.mp3", "voice": "voice.ogg", "animation": "animation.mp4", "video_note": "video.mp4", "sticker": "sticker.webp", "thumbnail": "photo.jpg", "cover": "photo.jpg"}
 LAST_WORDS = 20
+UNKNOWN = ", it is unknown whether this request was carried out"
 LAST_UPDATES = 500
 log = logging.getLogger("telegram_userbot_api")
 
@@ -41,8 +42,9 @@ def watched(method: str, names: List[str], began: float, future: "Future[Any]") 
 
 
 def error_of(answer: Dict[str, Any]) -> ApiError:
-    wait = answer.get("parameters", {}).get("retry_after")
-    kind = FloodWait if wait else ApiError
+    about = answer.get("parameters", {})
+    wait = about.get("retry_after")
+    kind = FloodWait if wait else OutcomeUnknown if about.get("outcome_unknown") else ApiError
     return kind(answer["description"], answer.get("error_code", 0), wait)
 
 
@@ -135,7 +137,7 @@ class Engine:
         with self.lock:
             lost, self.answers = list(self.answers.values()), {}
         for _, future, _ in lost:
-            future.set_exception(ApiError(why))
+            future.set_exception(OutcomeUnknown(why + UNKNOWN) if self.worked else ApiError(why))
         if self.ending or not self.worked:
             return
         log.error("%s, starting it again", why)

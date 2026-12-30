@@ -72,6 +72,15 @@ class Special(Extras):
         return self.me
 
     @both
+    async def reset_session(self, id: int) -> bool:
+        try:
+            return await self.run_method("terminateSession", {"session_id": id})
+        except errors.BadRequest as problem:
+            if problem.is_unknown:
+                return False
+            raise
+
+    @both
     async def get_users(self, user_ids: Any) -> Any:
         wanted = [await self._id(one) for one in listed(user_ids)]
         found = await self.request("getUsers", {"user_ids": wanted}) if wanted else []
@@ -544,7 +553,7 @@ class Special(Extras):
     async def set_game_score(self, user_id: Any, score: int, force: Any = None, disable_edit_message: Any = None, chat_id: Any = None, message_id: Any = None, inline_message_id: Any = None) -> Any:
         given = dict(locals())
         answer = await self.run_method("setGameScore", given)
-        return True if answer is True else types.Message._of(answer, self)
+        return answer if isinstance(answer, bool) else types.Message._of(answer, self)
 
     @both
     async def pin_chat_message(self, chat_id: Any, message_id: int, disable_notification: bool = False, both_sides: bool = False, business_connection_id: Any = None) -> Any:

@@ -19,6 +19,7 @@ class Office:
     def __init__(self, world):
         self.w = world
         self.pins, self.staff, self.links, self.asking, self.gone, self.reacted = {}, {}, {}, {}, set(), {}
+        self.emptied = []
         self.topics, self.photos, self.sets, self.next_poll, self.friends, self.blocked, self.typed, self.about, self.seen_up_to = {}, {}, {}, 7000, set(), set(), [], {}, {}
         self.polls, self.default, self.unpin_rounds, self.look = {}, {}, 0, {}
         self.desk = Desk(self)
@@ -215,7 +216,8 @@ class Office:
             m["media"]["results"] = {"_": "pollResults", "results": rows, "total_voters": 1}
             return w.wrap(person, [{"_": "updateMessagePoll", "poll_id": m["media"]["poll"]["id"], "poll": m["media"]["poll"], "results": m["media"]["results"]}])
         if name == "channels.getChannels":
-            return {"_": "messages.chats", "chats": [w.find(one, person).chat(person) for one in q["id"]]}
+            is_guess = lambda one: person.token and one["_"] == "inputChannel" and not one["access_hash"] and one["channel_id"] in person.rooms
+            return {"_": "messages.chats", "chats": [(w.rooms[one["channel_id"]] if is_guess(one) else w.find(one, person)).chat(person) for one in q["id"]]}
         if name in ("channels.getFullChannel", "messages.getFullChat"):
             thing = w.find(q["channel"], person) if "channel" in q else w.groups[q["chat_id"]]
             pin = self.pins.get(id(thing), [])[-1:]
@@ -424,11 +426,24 @@ class Office:
                 return {"_": "photos.photos", "photos": [f.show(person) for f in files], "users": []}
             page = files[q["offset"]:q["offset"] + q["limit"]]
             return {"_": "photos.photosSlice", "count": len(files), "photos": [f.show(person) for f in page], "users": []}
+        if name in ("photos.uploadProfilePhoto", "photos.updateProfilePhoto") and "bot" in q:
+            owner = w.find(q["bot"], person)
+            if getattr(owner, "owner", None) is not person:
+                raise Refusal(400, "BOT_INVALID")
+            self.photos[owner.id] = []
+            return {"_": "photos.photo", "photo": {"_": "photoEmpty", "id": 0}, "users": []}
+        if name == "photos.updateProfilePhoto" and q["id"]["_"] == "inputPhotoEmpty":
+            self.emptied.append((person.id, q.get("fallback", False)))
+            if not q.get("fallback"):
+                self.photos[person.id] = []
+            return {"_": "photos.photo", "photo": {"_": "photoEmpty", "id": 0}, "users": []}
         if name in ("photos.uploadProfilePhoto", "photos.updateProfilePhoto"):
             file = w.keep("photo", w.uploaded(person, q["file"]), person.dc) if "file" in q else w.known(person, q["id"])
             self.photos.setdefault(person.id, []).insert(0, file)
             return {"_": "photos.photo", "photo": file.show(person), "users": []}
         if name == "photos.deletePhotos":
+            if person.token:
+                raise Refusal(400, "BOT_METHOD_INVALID")
             gone = [w.known(person, i) for i in q["id"]]
             self.photos[person.id] = [f for f in self.photos[person.id] if f not in gone]
             return [f.id for f in gone]

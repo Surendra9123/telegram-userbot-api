@@ -250,6 +250,9 @@ fn short(me: &Account, chat: &Value, ask: &Value, answer: &Value) -> Option<Valu
     whole["from_id"] = json!({ "_": "peerUser", "user_id": me.id });
     whole["peer_id"] = peer;
     whole["message"] = ask["message"].clone();
+    if ask["reply_markup"]["_"] == "replyInlineMarkup" {
+        whole["reply_markup"] = ask["reply_markup"].clone();
+    }
     if ask["reply_to"].is_object() {
         let mut header = ask["reply_to"].clone();
         header["_"] = "messageReplyHeader".into();

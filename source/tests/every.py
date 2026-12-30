@@ -22,6 +22,7 @@ OWN = {"auth.sendCode", "auth.signIn", "auth.importBotAuthorization", "auth.chec
 class Everything:
     def __init__(self, world, room):
         self.world, self.room, self.old, self.round, self.sent = world, room, world.answer, 0, []
+        self.says_no, self.denied = False, []
         world.answer = self.answer
 
     def answer(self, session, q):
@@ -29,6 +30,9 @@ class Everything:
         if person is None or name in OWN or name.split(".")[0] in OWN:
             return self.old(session, q)
         self.sent.append(name)
+        if self.says_no and SCHEMA.by_name[name][3] == "Bool":
+            self.denied.append(name)
+            return False
         if name == "invokeWithBusinessConnection":
             return self.answer(session, q["query"])
         if name in ("stories.sendStory", "stories.editStory"):
@@ -159,6 +163,9 @@ SPECIAL |= {
 SPECIAL |= {name: {"price": {"currency": "XTR", "amount": 1}} for name in ("buyResaleGift",)}
 
 
+ALWAYS = {"editMessageText": ["text"]}
+
+
 def value_of(kinds, name):
     if name in VALUES:
         return VALUES[name]
@@ -170,7 +177,7 @@ def value_of(kinds, name):
 def params(kinds, method, about, files, with_all):
     needed, loose, others, _ = about
     out = {}
-    for name in needed + (loose + others if with_all else []):
+    for name in needed + (loose + others if with_all else ALWAYS.get(method, [])):
         value = SPECIAL.get(method, {}).get(name, value_of(kinds, name))
         if value is None and name in needed:
             value = {"message_thread_id": 1, "inline_message_id": inline_id(), "business_connection_id": "biz1", "hashtag": "cats", "thumbnail": "{photo}"}[name]

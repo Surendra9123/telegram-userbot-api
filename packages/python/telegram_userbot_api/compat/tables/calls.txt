@@ -7,7 +7,6 @@ set_global_privacy_settings archive_and_mute_new_chats? keep_unmuted_chats_archi
 set_inactive_session_ttl inactive_session_ttl_days | setSessionLifetime inactive_session_ttl_days>days | bool
 set_profile_audio_position file_id after_file_id? | setProfileAudioPosition file_id>audio after_file_id>after_audio | bool
 get_app_config | getAppConfig | dict
-reset_session id | terminateSession id>session_id | bool
 reset_sessions | terminateOtherSessions | bool
 answer_callback_query callback_query_id text? show_alert? url? cache_time=0 | answerCallbackQuery | bool
 answer_chat_join_request_query chat_join_request_query_id result | answerChatJoinRequestQuery | bool

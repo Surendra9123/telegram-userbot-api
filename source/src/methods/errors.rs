@@ -36,6 +36,18 @@ pub fn plainly(e: ApiError, what: &str) -> ApiError {
     ApiError::bad(text).like(&e)
 }
 
+pub fn of_username(e: ApiError) -> ApiError {
+    let text = match name_in(&e) {
+        "USERNAME_INVALID" => "this username cannot be used",
+        "USERNAME_OCCUPIED" => "this username is taken",
+        "USERNAME_PURCHASE_AVAILABLE" => "this username is for sale on fragment.com",
+        "USERNAMES_ACTIVE_TOO_MUCH" => "too many usernames are active",
+        "CHANNELS_ADMIN_PUBLIC_TOO_MUCH" => "this account has too many public chats, make one of them private first",
+        _ => return plainly(e, ""),
+    };
+    ApiError::bad(text).like(&e)
+}
+
 pub fn unchanged(result: Result<Value, ApiError>) -> Result<Value, ApiError> {
     match result {
         Err(e) if name_in(&e).ends_with("_NOT_MODIFIED") => Ok(true.into()),

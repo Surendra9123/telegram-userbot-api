@@ -12,11 +12,11 @@ if TYPE_CHECKING:
     from . import filters, handlers, types
     from .client import Client, compose
     from .objects import ContinuePropagation, StopPropagation
-    from .program import ApiError, FloodWait
+    from .program import ApiError, FloodWait, OutcomeUnknown
     from .types import Chat, Message, User
 
-HOMES = {"Client": "client", "compose": "client", "ApiError": "program", "FloodWait": "program", "ContinuePropagation": "objects", "StopPropagation": "objects", "Chat": "types", "Message": "types", "User": "types"}
-__all__ = ["ApiError", "Chat", "Client", "ContinuePropagation", "FloodWait", "Message", "StopPropagation", "User", "compose", "filters", "handlers", "types"]
+HOMES = {"Client": "client", "compose": "client", "ApiError": "program", "FloodWait": "program", "OutcomeUnknown": "program", "ContinuePropagation": "objects", "StopPropagation": "objects", "Chat": "types", "Message": "types", "User": "types"}
+__all__ = ["ApiError", "Chat", "Client", "ContinuePropagation", "FloodWait", "Message", "OutcomeUnknown", "StopPropagation", "User", "compose", "filters", "handlers", "types"]
 
 
 def __getattr__(name: str) -> Any:

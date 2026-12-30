@@ -136,7 +136,7 @@ def result(kind: str, answer: Any, client: Any) -> Any:
         return None if answer is None else PLAIN[kind](answer)
     if kind.startswith("["):
         return List(result(kind[1:-1], item, client) for item in ([answer] if isinstance(answer, dict) else answer or []))
-    return None if answer is None or answer is True else getattr(types, kind)._of(answer, client)
+    return None if answer is None or isinstance(answer, bool) else getattr(types, kind)._of(answer, client)
 
 
 def found_in(answer: Any, path: str) -> Any:

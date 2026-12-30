@@ -17,6 +17,7 @@ use crate::engine::network::book;
 use crate::engine::session::Event;
 use crate::engine::{pause, TEST};
 use crate::methods::params::{Files, Params};
+use crate::shapes::message::says_the_same;
 use crate::storage::Change;
 use crate::utils::{self, log};
 use crate::methods;
@@ -58,7 +59,7 @@ fn on_event(me: &Rc<Account>, event: Event) {
             me.is_up();
             me.inbox.borrow_mut().line(COMMON).wanted = true;
         }
-        Event::KeyLost(key, why) => me.key_lost(key, why),
+        Event::KeyLost(key, why, is_sure) => me.key_lost(key, why, is_sure),
         Event::Updates(session, data) => {
             me.inbox.borrow_mut().heard = utils::now();
             match me.app.schema.read_object(&data) {
@@ -273,15 +274,20 @@ fn tell(me: &Account, place: i64, pts: Option<i64>, mut update: Value, held: boo
     let kind = match name.as_str() {
         "updateNewMessage" | "updateNewChannelMessage" if message["post"] == true => "channel_post",
         "updateNewMessage" | "updateNewChannelMessage" => "message",
-        "updateEditMessage" | "updateEditChannelMessage" if message["edit_hide"] == true || !message["edit_date"].is_i64() => return,
+        "updateEditMessage" | "updateEditChannelMessage" if !me.is_bot && !message["edit_date"].is_i64() => return,
         "updateEditMessage" | "updateEditChannelMessage" if message["post"] == true => "edited_channel_post",
         "updateEditMessage" | "updateEditChannelMessage" => "edited_message",
         name => return kinds::others(me, name, &update, state),
     };
+    let before = (!me.is_bot && message["edit_hide"] == true).then(|| me.inbox.borrow().recent.message(chat_id_of(&message["peer_id"])?, message["id"].as_i64()?)).flatten();
     let Some(body) = me.message(message) else {
         crate::debug!("[{}] {name} has no message that can be shown", me.id);
         return;
     };
+    if before.is_some_and(|old| says_the_same(&old, &body)) {
+        crate::debug!("[{}] {name} changes nothing in the message and is not reported", me.id);
+        return;
+    }
     if kind == "message" || kind == "channel_post" {
         kinds::collect(me, &body);
     }
@@ -736,7 +742,7 @@ pub async fn next(me: &Account, offset: i64, limit: usize, timeout: f64, allowed
         let left = end - utils::now();
         let refused = me.refusal().filter(|(time, _)| count == 0 && left <= 0.0 && *time > SHOW_REFUSED_AFTER);
         if let Some((_, why)) = refused {
-            return Err(ApiError::new(503, format!("Service Unavailable: Telegram refuses the login of this account: {why}")));
+            return Err(ApiError::new(503, format!("Service Unavailable: {why}")));
         }
         if count > 0 || left <= 0.0 {
             let last = found.last().map_or(offset - 1, |w| w.0);

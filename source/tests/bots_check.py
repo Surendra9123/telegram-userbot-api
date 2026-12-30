@@ -121,8 +121,27 @@ def with_plugins():
     note("over", sorted(app.dispatcher.groups))
 
 
+async def fresh():
+    chats = {"channel": -1000000000501, "group": -77, "person": 1002, "me": "me", "no channel": -1000000999999, "no group": -999, "no person": 999999}
+    async with bot(tokens[0]) as app:
+        sent = await app.send_message(chats["channel"], "after a new login")
+        note("sent", [sent.chat.title, sent.text])
+        note("chat", (await app.get_chat(-1000000000502)).title)
+    for name, chat in chats.items():
+        async with Client(f"fresh {name}", bot_token=tokens[0], in_memory=True, **about) as app:
+            try:
+                peer = await app.resolve_peer(chat)
+                note(name, [type(peer).__name__, getattr(peer, "access_hash", None)])
+            except RPCError as problem:
+                note(name, [type(problem).__name__])
+    async with Client("somebody", session_string=tokens[1], in_memory=True, **about) as app:
+        note("reset", await app.reset_session(5))
+
+
 if way in ("many", "names"):
     asyncio.run(many())
+elif way == "fresh":
+    asyncio.run(fresh())
 elif way == "errors":
     asyncio.run(errors())
 elif way == "compose":

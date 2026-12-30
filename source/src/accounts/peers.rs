@@ -405,13 +405,15 @@ impl Book for Peers {
         if let Some(found) = Some(id).filter(|id| !self.is_open(*id)).and_then(|id| self.through_message(id, side)) {
             return Ok(found);
         }
-        let hash = || self.hash(id).or(self.is_bot.then_some(0)).ok_or_else(|| Trouble::Unknown(id.to_string()));
+        let unknown = || Trouble::Unknown(id.to_string());
+        let hash = || self.hash(id).ok_or_else(unknown);
+        let of_user = || self.hash(id).or(self.is_bot.then_some(0)).ok_or_else(unknown);
         match (side, channel_id(id)) {
             (Side::Peer, Some(channel)) => Ok(json!({ "_": "inputPeerChannel", "channel_id": channel, "access_hash": hash()? })),
             (Side::Channel, Some(channel)) => Ok(json!({ "_": "inputChannel", "channel_id": channel, "access_hash": hash()? })),
             (Side::Peer, None) if id < 0 => Ok(json!({ "_": "inputPeerChat", "chat_id": -id })),
-            (Side::Peer, None) if id > 0 => Ok(json!({ "_": "inputPeerUser", "user_id": id, "access_hash": hash()? })),
-            (Side::User, None) if id > 0 => Ok(json!({ "_": "inputUser", "user_id": id, "access_hash": hash()? })),
+            (Side::Peer, None) if id > 0 => Ok(json!({ "_": "inputPeerUser", "user_id": id, "access_hash": of_user()? })),
+            (Side::User, None) if id > 0 => Ok(json!({ "_": "inputUser", "user_id": id, "access_hash": of_user()? })),
             (Side::User, _) => Err(Trouble::Wrong("a user is needed here".into())),
             (Side::Channel, _) => Err(Trouble::Wrong("a channel or supergroup is needed here".into())),
             _ => Err(Trouble::Wrong("chat_id is empty".into())),

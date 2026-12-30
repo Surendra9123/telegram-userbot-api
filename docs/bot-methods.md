@@ -72,6 +72,8 @@ A few of them can do more here:
 * `setMessageReaction`: `reaction` may simply be an emoji
 * `forwardMessages`, `copyMessages`, `copyMediaGroup`: `return_messages=true` answers with the whole messages
 * `editChatInviteLink`: `keep_unchanged=true` leaves everything alone that you do not name
+* `setMyName`: `last_name` for a user account. Without it the last name stays
+* `removeMyProfilePhoto`: `is_public=true` removes the photo that is shown to people who may not see the real one
 * every method that sends, forwards or copies: `schedule_date` (Unix time), see [Later](user-methods.md#later)
 
 And a few work differently, because Telegram treats users differently:

@@ -44,7 +44,7 @@ sendChecklist chat_id checklist | *send > Message
 sendRichMessage chat_id rich_message | *send > Message
 sendCachedMedia chat_id file_id | *caption show_caption_above_media has_spoiler *send > Message
 sendChatAction chat_id action | message_thread_id business_connection_id > bool
-editMessageText chat_id message_id text | parse_mode entities link_preview_options reply_markup *inline rich_message schedule_date > Message
+editMessageText chat_id message_id text? | parse_mode entities link_preview_options reply_markup *inline rich_message schedule_date > Message
 editMessageCaption chat_id message_id caption? | parse_mode caption_entities show_caption_above_media reply_markup *inline schedule_date > Message
 editMessageMedia chat_id message_id media | reply_markup *inline schedule_date > Message
 editMessageLiveLocation chat_id message_id latitude longitude | horizontal_accuracy live_period heading proximity_alert_radius reply_markup *inline > Message
@@ -317,7 +317,7 @@ setStickerMaskPosition sticker mask_position? > bool
 setStickerSetOrder sticker_set_ids | sticker_type > bool
 getSuggestedStickerSetName title > StickerSetName
 getMyName | language_code bot_user_id > MyName
-setMyName name | language_code bot_user_id > bool
+setMyName name | language_code bot_user_id last_name > bool
 getMyDescription | language_code bot_user_id > MyDescription
 setMyDescription | description language_code bot_user_id > bool
 getMyShortDescription | language_code bot_user_id > MyShortDescription
@@ -660,6 +660,7 @@ message_views: message_views > MessageViews
 messages_read: messages_read > MessagesRead
 pinned_messages: pinned_messages > PinnedMessages
 poll: poll > Poll
+poll_answer: poll_answer > PollAnswer
 story: story > Story
 chat_action: chat_action > ChatAction
 chat_join_request: chat_join_request > ChatJoinRequest

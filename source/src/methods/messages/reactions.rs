@@ -6,6 +6,7 @@
 use super::edit::place;
 use crate::accounts::peers::chat_id_of;
 use crate::accounts::{Account, ApiError};
+use crate::methods::agreed;
 use crate::methods::errors::{plainly, unchanged};
 use crate::methods::params::{person, target, Params};
 use crate::schema::encode::number;
@@ -50,8 +51,8 @@ pub async fn remove_reactions(me: &Rc<Account>, params: &Params, all: bool) -> R
     } else {
         me.call("messages.deleteParticipantReaction", &json!({ "peer": chat, "msg_id": params.message_id()?, "participant": who })).await
     }
-    .map_err(|e| plainly(e, "delete reactions"))?;
-    Ok(true.into())
+    .map_err(|e| plainly(e, "delete reactions"))
+    .map(agreed)
 }
 
 pub fn who(me: &Account, peer: &Value) -> (&'static str, Value) {

@@ -17,7 +17,7 @@ GET or POST; parameters as query, form, multipart or JSON. The answers look like
 {"ok":false,"error_code":429,"description":"Too Many Requests: retry after 17","parameters":{"retry_after":17}}
 ```
 
-What `result` is depends on the method: [Types](types.md) explains every field. Without HTTP the same requests go [directly to the program](pipe.md). All methods are under [Methods](methods.md), programs in nine languages under [Examples](examples.md).
+What `result` is depends on the method: [Types](types.md) explains every field. A method that answers `true` answers `false` when Telegram took the request but says that nothing was done. Without HTTP the same requests go [directly to the program](pipe.md). All methods are under [Methods](methods.md), programs in nine languages under [Examples](examples.md).
 
 ## Parameters
 
@@ -41,7 +41,7 @@ What `result` is depends on the method: [Types](types.md) explains every field. 
 | 409 | `getUpdates` while a webhook is set, or two programs collect updates at the same time |
 | 413 | the file is bigger than this server allows |
 | 429 | too many requests: wait as many seconds as `parameters.retry_after` says, then repeat |
-| 500 | Telegram or this server had a problem, `description` says which |
+| 500 | Telegram or this server had a problem, `description` says which. With `"parameters":{"outcome_unknown":true}` the connection broke off and nobody can say whether the request was carried out: look before you repeat it |
 | 503, 504 | Telegram cannot be reached at the moment, or a bot did not answer in time |
 | 507 | the disk of the server is full |
 

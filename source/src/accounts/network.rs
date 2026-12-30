@@ -3,20 +3,28 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
+use super::peers::Peers;
 use super::{Account, ApiError, App};
+use crate::engine::crypto::Key;
+use crate::engine::keys::new_key;
 use crate::engine::network::framing::Shape;
 use crate::engine::network::proxy::{about, link, name, read, Entry};
 use crate::engine::network::talk::probe;
 use crate::engine::network::{book, way, Network};
+use crate::engine::pool::Pool;
+use crate::engine::session::Kind;
 use crate::engine::TEST;
 use crate::methods::params::Params;
 use crate::utils::web::Trust;
 use crate::storage::Change;
 use serde_json::{json, Map, Value};
 use std::rc::Rc;
+use tokio::sync::mpsc;
 
 const USUAL: &str = "default";
 const MOST: usize = 20;
+const CHECK_LIMIT: f64 = 10.0;
+const WRONG_HOME: &str = "code -444";
 
 fn is_usual(value: &Value) -> bool {
     value.as_str().is_some_and(|t| t.trim().eq_ignore_ascii_case(USUAL))
@@ -67,6 +75,25 @@ pub async fn check(entries: &[Entry], shape: Shape, trust: &Rc<Trust>, dc: i32) 
     out.into()
 }
 
+async fn leads_home(app: &Rc<App>, who: String, entry: Entry, like: &Network, home: i32) -> Result<(), String> {
+    let net = Network::new(vec![entry], like.shape, like.trust.clone());
+    let made = new_key(&who, &net, home).await.map_err(|e| match e.to_string() {
+        text if text.ends_with(WRONG_HOME) => format!("it leads to another data center than {}", home % TEST),
+        text => format!("no connection to data center {home} can be made ({text})"),
+    })?;
+    let unclear = |e: String| format!("it does not lead to data center {home} ({e})");
+    let (def, body) = app.schema.write_method("help.getConfig", &json!({}), &Peers::default()).map_err(|e| unclear(format!("{e:?}")))?;
+    let plan = app.plan(who, net, app.hello(0), home, Rc::new(Key::new(made.key)), made.salt, "help.getNearestDc", 1);
+    let pool = Pool::start(plan, mpsc::unbounded_channel().0);
+    let answer = pool.ask(body, Kind::Read, CHECK_LIMIT).await;
+    pool.close();
+    let config = app.schema.read(&def.gives, &answer.map_err(|e| unclear(e.to_string()))?).map_err(|e| unclear(e.to_string()))?;
+    match config["this_dc"].as_i64() {
+        Some(there) if there != i64::from(home % TEST) => Err(format!("it leads to data center {there} instead of {}", home % TEST)),
+        _ => Ok(()),
+    }
+}
+
 impl App {
     pub fn network(&self, own: &Value) -> Rc<Network> {
         if own.is_null() {
@@ -111,6 +138,24 @@ impl Account {
                 Err(e) => crate::info!("[{}] Telegram's addresses cannot be fetched: {}", me.id, e.text),
             }
         });
+    }
+
+    pub(super) async fn look_at_way(&self, net: &Rc<Network>) -> Result<Option<usize>, String> {
+        let used = net.entry(way::road(self.key().id, net));
+        let now = net.entries.iter().position(|entry| entry == used).unwrap_or(0);
+        let work = |road: usize| {
+            let (app, entry, net, who, home) = (self.app.clone(), net.entries[road].clone(), net.clone(), format!("{} check", self.id), self.home());
+            tokio::task::spawn_local(async move { leads_home(&app, who, entry, &net, home).await })
+        };
+        let failed = |_| Err("it cannot be checked".to_string());
+        let Err(e) = work(now).await.unwrap_or_else(failed) else { return Ok(None) };
+        let others: Vec<_> = (0..net.entries.len()).filter(|road| *road != now).map(|road| (road, work(road))).collect();
+        for (road, check) in others {
+            if check.await.unwrap_or_else(failed).is_ok() {
+                return Ok(Some(road));
+            }
+        }
+        Err(e)
     }
 
     pub fn net(&self) -> Rc<Network> {

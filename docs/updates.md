@@ -46,6 +46,7 @@ And for [bots](bots.md), as in the Bot API. They also get `poll` and `chat_join_
 | `chosen_inline_result` | somebody has sent a result of the inline mode | [ChosenInlineResult](types/bots.md#choseninlineresult) |
 | `my_chat_member` | the bot was added, removed, promoted or blocked | [ChatMemberUpdated](types/updates.md#chatmemberupdated) |
 | `chat_member` | on request: the same for another member | [ChatMemberUpdated](types/updates.md#chatmemberupdated) |
+| `poll_answer` | somebody has voted in a poll of the bot that is not anonymous, or taken the vote back | [PollAnswer](types/media.md#pollanswer) |
 | `pre_checkout_query` | somebody wants to pay | [PreCheckoutQuery](types/bots.md#precheckoutquery) |
 | `shipping_query` | somebody has entered an address | [ShippingQuery](types/bots.md#shippingquery) |
 | `purchased_paid_media` | somebody has bought photos or videos | [PurchasedPaidMedia](types/bots.md#purchasedpaidmedia) |
@@ -84,6 +85,7 @@ Telegram does not tell user accounts everything it tells bots:
 * `media_type` names the kind of media, also for kinds this API has no details for.
 * `service_type` names the kind of a service message.
 * `reply_to_message` is complete if the message was seen since the start, otherwise it has only `message_id`, `chat` and `date: 0`.
+* `edit_hidden` marks an edit that Telegram's apps do not show as one, such as most edits by bots. If only views or reactions changed, there is no `edited_message` for a user account.
 
 ## Missed and waiting updates
 

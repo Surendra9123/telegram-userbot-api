@@ -13,6 +13,27 @@ use crate::shapes;
 use crate::text::from_telegram;
 use serde_json::{json, Map, Value};
 
+const VOLATILE: [&str; 3] = ["file_id", "voter_count", "total_voter_count"];
+const AROUND: [&str; 17] = [
+    "chat",
+    "from",
+    "sender_chat",
+    "sender_business_bot",
+    "sender_tag",
+    "via_bot",
+    "date",
+    "edit_date",
+    "edit_hidden",
+    "reactions",
+    "views",
+    "forwards",
+    "reply_to_message",
+    "forward_origin",
+    "author_signature",
+    "sender_boost_count",
+    "is_mentioned",
+];
+
 pub fn origin(from: &Value, peers: &Peers) -> Value {
     let mut out = Out(Map::new());
     let source = chat_id_of(&from["from_id"]);
@@ -239,6 +260,26 @@ fn suggested(out: &mut Out, message: &Value) {
     }
 }
 
+fn without(value: &mut Value, names: &[&str]) {
+    match value {
+        Value::Object(all) => {
+            all.retain(|name, _| !names.contains(&name.as_str()));
+            all.values_mut().for_each(|v| without(v, &VOLATILE));
+        }
+        Value::Array(all) => all.iter_mut().for_each(|v| without(v, names)),
+        _ => {}
+    }
+}
+
+pub fn says_the_same(old: &Value, new: &Value) -> bool {
+    let [old, new] = [old, new].map(|message| {
+        let mut content = message.clone();
+        without(&mut content, &AROUND);
+        content
+    });
+    old == new
+}
+
 pub fn convert(message: &Value, peers: &Peers, recent: &mut Recent) -> Option<Value> {
     let chat = chat_id_of(&message["peer_id"])?;
     if message["_"] != "message" && message["_"] != "messageService" {
@@ -291,8 +332,9 @@ pub fn convert(message: &Value, peers: &Peers, recent: &mut Recent) -> Option<Va
         }
         suggested(&mut out, message);
         out.copy("sender_tag", message, "from_rank");
-        if message["edit_hide"] != true {
-            out.copy("edit_date", message, "edit_date");
+        out.copy("edit_date", message, "edit_date");
+        if message["edit_hide"] == true && message["edit_date"].is_i64() {
+            out.put("edit_hidden", true);
         }
         if message["noforwards"] == true {
             out.put("has_protected_content", true);

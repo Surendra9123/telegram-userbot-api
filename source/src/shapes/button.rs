@@ -3,6 +3,7 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
+use crate::methods::messages::markup::PLACES;
 use crate::schema::encode::from_base64;
 use serde_json::{json, Value};
 
@@ -38,6 +39,13 @@ pub fn action(about: &Value, out: &mut Value) {
         },
         "inlineButtonTypeGame" => out["callback_game"] = json!({}),
         "inlineButtonTypeBuy" => out["pay"] = true.into(),
+        "inlineButtonTypeSwitchInline" if about["peer_types"].is_array() => {
+            let mut chosen = json!({ "query": about["query"] });
+            for (name, _) in PLACES.iter().filter(|p| about["peer_types"].as_array().is_some_and(|all| all.iter().any(|t| t["_"] == p.1))) {
+                chosen[*name] = true.into();
+            }
+            out["switch_inline_query_chosen_chat"] = chosen;
+        }
         "inlineButtonTypeSwitchInline" => out[if about["same_peer"] == true { "switch_inline_query_current_chat" } else { "switch_inline_query" }] = about["query"].clone(),
         "inlineButtonTypeUserProfile" => out["url"] = format!("tg://user?id={}", about["user_id"]).into(),
         "inlineButtonTypeCopy" => out["copy_text"] = json!({ "text": about["copy_text"] }),

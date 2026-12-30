@@ -189,7 +189,7 @@ Without `chat_id` they are about your own stories, with it about those of a chan
 | Method | Parameters | Answer |
 |---|---|---|
 | `getMySessions` | | list of [Session](types/account.md#session): every device and program that is logged in |
-| `terminateSession`, `confirmSession` | `session_id` | `true` |
+| `terminateSession`, `confirmSession` | `session_id` | `true`, or error 400 "session not found" |
 | `terminateOtherSessions` | logs out everything except this program | `true` |
 | `getPrivacy` | `setting` | [Privacy](types/account.md#privacy): who may see or do it |
 | `setPrivacy` | `setting`, `privacy`: `everybody`, `contacts`, `close_friends`, `nobody`; exceptions: `allowed_chat_ids`, `forbidden_chat_ids`, `allow_premium_users`, `allow_bots` | [Privacy](types/account.md#privacy), as it is now |
@@ -277,7 +277,7 @@ A channel can let people write to it. Its direct messages are a chat of their ow
 
 | Method | Parameters | Answer |
 |---|---|---|
-| `startBot` | `chat_id` of the bot, `start_parameter` | [Message](types/messages.md#message), the one that was sent |
+| `startBot` | `chat_id` of the bot, `start_parameter`: without it, an ordinary `/start` is sent | [Message](types/messages.md#message), the one that was sent |
 | `clickButton` | `chat_id`, `message_id`, and the button: `text`, or `row` and `column` from 0, or `callback_data`. A button of a reply keyboard sends its text | [Clicked](types/buttons.md#clicked): the button and what the bot answers |
 | `getInlineBotResults` | `bot`, `query`, `offset`, `chat_id` | [InlineResults](types/buttons.md#inlineresults) |
 | `sendInlineBotResult` | `chat_id`, `query_id`, `result_id`, `hide_via_bot`, `reply_parameters`, `schedule_date` | [Message](types/messages.md#message), the one that was sent |

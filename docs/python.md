@@ -9,7 +9,7 @@ nav_order: 1.1
 The package brings the finished program along. There is nothing to compile, no server to start and nothing else to install. It works on Linux, Windows and macOS with Python 3.9 or newer.
 
 ```bash
-pip install telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.4.0
+pip install telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.5.0
 ```
 
 ## The first program
@@ -167,6 +167,8 @@ except ApiError as problem:
 ```
 
 If Telegram asks for a break of up to 60 seconds, the call waits and tries again by itself. Change this with `sleep_threshold`.
+
+One error is special: `OutcomeUnknown`, a kind of `ApiError`. The connection or the program inside broke off after the request was on its way, so nobody can say whether it was carried out. Look before you repeat it, or a message may be sent twice.
 
 An error in a handler is printed and the program goes on. After an outage it connects again by itself and fetches what was missed.
 

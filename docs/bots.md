@@ -77,7 +77,7 @@ First the update `pre_checkout_query` comes and wants an answer, then a message 
 
 ## Commands and profile
 
-`getMyName`, `setMyName` and the methods for the description take a `language_code` here, and `bot_user_id` for a bot this account manages.
+`getMyName`, `setMyName` and the methods for the description take a `language_code` here, and `bot_user_id` for a bot this account manages. `setMyProfilePhoto` and `removeMyProfilePhoto` take `bot_user_id` too.
 
 | Method | Parameters | Answer |
 |---|---|---|
