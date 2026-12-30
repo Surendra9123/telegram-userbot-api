@@ -1,6 +1,23 @@
 # Telegram Userbot API
 
-Programs for Telegram **user accounts and bots**, in a few lines and very fast.
+Programs for Telegram **user accounts and bots**, in a few lines and very fast. For Python, JavaScript and every other language, on Linux, Windows and macOS. Nothing has to be compiled.
+
+**[Documentation][docs]** · [Python][python] · [JavaScript][javascript] · [Other languages][languages] · [Telegram's own methods][raw] · [Examples](examples/README.md)
+
+| You write | You need | Start here |
+|---|---|---|
+| Python | one package | [Python](#python) |
+| JavaScript or TypeScript | one package | [JavaScript](#javascript) |
+| PHP, Ruby, Go, Java, C#, Rust, Bash or anything else | one file, **no server** | [Every other language](#every-other-language) |
+| Several programs that share accounts, or a Bot API library | a server like the Bot API | [HTTP server](#http-server) |
+
+The methods are the same everywhere: over 500, named like those of the Bot API.
+
+## Python
+
+```bash
+pip install telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.7.1
+```
 
 ```python
 from telegram_userbot_api import Client, filters
@@ -14,7 +31,7 @@ def ping(message):
 app.run()
 ```
 
-The first start asks for your phone number and the code. Then write `.ping` in any chat.
+The first start asks for your `api_id` and `api_hash` from [my.telegram.org](https://my.telegram.org), your phone number and the code. Then write `.ping` in any chat.
 
 Simple things need no function. This runs completely inside the program, written in Rust, and never visits Python:
 
@@ -23,35 +40,43 @@ app.on_message(filters.chat("@news") & filters.contains("sale")).forward("me")
 app.on_call().decline().send("I cannot talk now, please write to me.")
 ```
 
-**Documentation: https://surendra9123.github.io/telegram-userbot-api/**
+[Quick start][python] · [Methods][python-methods] · [Handlers][python-handlers] · [Types][python-types]
 
-There are four ways to use it, all with the same methods. **Only the last one needs a running server:**
+### Coming from Pyrogram or Kurigram
 
-| | Install | For |
-|---|---|---|
-| [Python](https://surendra9123.github.io/telegram-userbot-api/python/) | `pip install telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.7.0` | the easiest start, works like Pyrogram |
-| [JavaScript](https://surendra9123.github.io/telegram-userbot-api/javascript/) | `npm install https://github.com/Surendra9123/telegram-userbot-api/releases/download/v0.7.0/telegram-userbot-api-0.7.0.tgz` | the same for Node.js, with types |
-| [The program itself](https://surendra9123.github.io/telegram-userbot-api/languages/) | unpack one [file](https://github.com/Surendra9123/telegram-userbot-api/releases/latest) | every other language, **without a server**: your program starts it, and shell scripts call it |
-| [Server](https://surendra9123.github.io/telegram-userbot-api/languages/server/) | `git clone`, then `bash start` | many programs or computers, Bot API libraries: an HTTP server like the Bot API |
+Your program can stay as it is. Only the import is another one:
 
-Everything is finished for Linux, Windows and macOS. Nothing has to be compiled.
+```python
+from telegram_userbot_api.compat import Client, filters
+```
 
-* Speaks Telegram's own protocol (MTProto) itself, with Telegram's types from [grammers](https://codeberg.org/Lonami/grammers)
-* Works with every language: those that can start a program need no server, and the server works with all that can send an HTTP request, also with Bot API libraries such as aiogram and grammY
-* [Handlers](https://surendra9123.github.io/telegram-userbot-api/python/handlers/) for messages, albums, reactions, stories, calls, join requests and more. Filters and simple actions run in Rust, so what you do not want never reaches Python or JavaScript
-* Reads chats and their history, searches, joins, presses the buttons of bots, schedules messages, posts stories, manages folders and privacy
-* [Bots](https://surendra9123.github.io/telegram-userbot-api/python/bots/) log in with their token and need no Bot API server: buttons, inline mode, payments, business accounts
-* [Programs written for Pyrogram or Kurigram](https://surendra9123.github.io/telegram-userbot-api/python/pyrogram/) run with another import. All bots on a computer share one small program
-* Knows what is new in Telegram: [rich messages](https://surendra9123.github.io/telegram-userbot-api/languages/rich/) with tables and headings, [gifts, Telegram Stars and the wallet](https://surendra9123.github.io/telegram-userbot-api/languages/money/), newsfeed
-* Goes through SOCKS, HTTP, MTProto and web [proxies](https://surendra9123.github.io/telegram-userbot-api/languages/proxies/), and changes to the quickest one that works
-* Reaches every method of the Telegram API directly, [with an example for each](https://surendra9123.github.io/telegram-userbot-api/raw/)
-* Sends and downloads files up to 2 GB, with Telegram Premium 4 GB
-* Loses no update in a crash, and fetches what was missed after an outage
-* Every account has its own encrypted database and its own limits
+All bots on a computer then share one small program, which saves most of the memory. [What to know about it][pyrogram]
 
-## Every language, without a server
+## JavaScript
 
-One file, nothing to install and nothing to keep running. This logs in, which asks for phone number, code and password or for the token of a bot, and sends a message from the shell:
+```bash
+npm install https://github.com/Surendra9123/telegram-userbot-api/releases/download/v0.7.1/telegram-userbot-api-0.7.1.tgz
+```
+
+```js
+import { Client, filters } from "telegram-userbot-api";
+
+const app = new Client("my_account");
+
+app.onMessage(filters.me, filters.command("ping"), async (message) => {
+  await message.reply("pong");
+});
+
+await app.run();
+```
+
+Save it as `bot.mjs` and start it with `node bot.mjs`. Types for TypeScript are included.
+
+[Quick start][javascript] · [Methods][javascript-methods] · [Handlers][javascript-handlers] · [Types][javascript-types]
+
+## Every other language
+
+One file, nothing to install and no server to keep running. Log in once, then call any method from the shell:
 
 ```bash
 curl -L https://github.com/Surendra9123/telegram-userbot-api/releases/latest/download/userbot_api-linux-x64.tar.gz | tar xz
@@ -70,23 +95,51 @@ Your own program starts it with `pipe` and exchanges lines of JSON with it, the 
 ← {"account":1001,"update":{"update_id":7,"message":{…}}}
 ```
 
-Ready to copy, each a complete program: [Bash](examples/bash/solo.sh), [C#](examples/csharp/solo.cs), [Go](examples/go/solo.go), [Java](examples/java/Solo.java), [JavaScript](examples/javascript/solo.mjs), [PHP](examples/php/solo.php), [Python](examples/python/solo.py), [Ruby](examples/ruby/solo.rb), [Rust](examples/rust/src/bin/solo.rs). [More about it](https://surendra9123.github.io/telegram-userbot-api/languages/protocol/)
+| Language | Documentation | Complete program |
+|---|---|---|
+| PHP | [First program][php] | [solo.php](examples/php/solo.php) |
+| Ruby | [First program][ruby] | [solo.rb](examples/ruby/solo.rb) |
+| Go | [First program][go] | [solo.go](examples/go/solo.go) |
+| Java | [First program][java] | [Solo.java](examples/java/Solo.java) |
+| C# | [First program][csharp] | [solo.cs](examples/csharp/solo.cs) |
+| Rust | [First program][rust] | [solo.rs](examples/rust/src/bin/solo.rs) |
+| Bash | [First program][bash] | [solo.sh](examples/bash/solo.sh) |
+| Shell | [Command line][shell] | |
+| Any other | [Requests and answers][protocol] | |
 
-## Start the server
+The files for ARM, macOS and Windows are in the [latest release](https://github.com/Surendra9123/telegram-userbot-api/releases/latest).
 
-You only need it if several programs or computers share the accounts, or for a Bot API library. You need Linux. For another system take the finished program from the [releases](https://github.com/Surendra9123/telegram-userbot-api/releases).
+## HTTP server
 
-    git clone https://github.com/Surendra9123/telegram-userbot-api.git
-    cd telegram-userbot-api
-    bash start
+You only need it if several programs or computers share the accounts, or for a Bot API library such as aiogram or grammY. On Linux:
 
-The first start builds the program (about 2 minutes; a missing Rust compiler is downloaded) and creates `data/.env` with every setting explained in it, the same as [.env.example](.env.example). Fill in `API_ID` and `API_HASH` from [my.telegram.org](https://my.telegram.org), start it again, and log in from a second terminal:
+```bash
+git clone https://github.com/Surendra9123/telegram-userbot-api.git
+cd telegram-userbot-api
+bash start
+```
 
-    bash login
+The first start builds the program, which takes about 2 minutes, and creates `data/.env` with [every setting](.env.example) explained in it. Fill in `API_ID` and `API_HASH`, start it again, and log in from a second terminal:
 
-It shows the token of the account. **A token gives full control of the account. Keep it like a password.**
+```bash
+bash login
+```
 
-The server listens on `http://127.0.0.1:8090` and can only be reached from this computer, until you [open it to others](https://surendra9123.github.io/telegram-userbot-api/languages/public/).
+It shows the token of the account. **A token gives full control of the account. Keep it like a password.** The server can only be reached from this computer, until you [open it to others][public].
+
+[Start the server][server] · [Requests][http] · [Webhooks][webhooks] · [Bot API libraries][libraries]
+
+## What it can do
+
+* **Everything an account can do.** Read chats and their history, search, join, react, post stories, schedule messages, press the buttons of bots, manage folders and privacy.
+* **Bots too.** They [log in with their token][bots] and need no Bot API server: buttons, inline mode, payments, business accounts.
+* **Handlers in Rust.** What fits none of your filters never reaches your own program, so a busy account costs almost nothing.
+* **What is new in Telegram.** [Rich messages][rich] with tables and headings, [gifts, Telegram Stars and the wallet][money], newsfeed.
+* **All of Telegram.** Every method of the Telegram API can be [called directly][raw], with an example for each.
+* **Big files.** Up to 2 GB, with Telegram Premium 4 GB.
+* **Through firewalls.** SOCKS, HTTP, MTProto and web [proxies][proxies]. Of several, the quickest that works is used.
+* **Nothing gets lost.** Updates survive a crash, and what was missed in an outage is [fetched afterwards][behaviour].
+* **Many accounts.** Each has its own encrypted database and its own limits.
 
 ## Speed
 
@@ -95,27 +148,15 @@ The server listens on `http://127.0.0.1:8090` and can only be reached from this 
   <img src="https://surendra9123.github.io/telegram-userbot-api/speed-light.svg" alt="Processor time, memory and start compared with the Python libraries Kurigram and Telethon">
 </picture>
 
-GitHub measures this again whenever the program changes. [All numbers and how they are measured](https://surendra9123.github.io/telegram-userbot-api/languages/speed/)
+GitHub measures this again whenever the program changes. [All numbers and how they are measured][speed]
 
-## Documentation
+## Careful
 
-Every language has its own documentation. Choose yours, or change to the same page in another language at the top of every page:
+Telegram bans user accounts that send in bulk or write to many strangers, much sooner than bots. See [Limits][limits].
 
-**[Python](https://surendra9123.github.io/telegram-userbot-api/python/)** · **[JavaScript](https://surendra9123.github.io/telegram-userbot-api/javascript/)** · [PHP](https://surendra9123.github.io/telegram-userbot-api/languages/php/) · [Ruby](https://surendra9123.github.io/telegram-userbot-api/languages/ruby/) · [Go](https://surendra9123.github.io/telegram-userbot-api/languages/go/) · [Java](https://surendra9123.github.io/telegram-userbot-api/languages/java/) · [C#](https://surendra9123.github.io/telegram-userbot-api/languages/csharp/) · [Rust](https://surendra9123.github.io/telegram-userbot-api/languages/rust/) · [Bash](https://surendra9123.github.io/telegram-userbot-api/languages/bash/) · [Shell](https://surendra9123.github.io/telegram-userbot-api/languages/shell/) · [HTTP](https://surendra9123.github.io/telegram-userbot-api/languages/server/?lang=http) · [any other](https://surendra9123.github.io/telegram-userbot-api/languages/protocol/)
+## Take part
 
-| | Python | JavaScript | Other languages |
-|---|---|---|---|
-| Quick start | [Python](https://surendra9123.github.io/telegram-userbot-api/python/) | [JavaScript](https://surendra9123.github.io/telegram-userbot-api/javascript/) | [all](https://surendra9123.github.io/telegram-userbot-api/languages/) |
-| Every method, with an example | [Python](https://surendra9123.github.io/telegram-userbot-api/python/methods/) | [JavaScript](https://surendra9123.github.io/telegram-userbot-api/javascript/methods/) | [all](https://surendra9123.github.io/telegram-userbot-api/languages/methods/) |
-| Types, every field explained | [Python](https://surendra9123.github.io/telegram-userbot-api/python/types/) | [JavaScript](https://surendra9123.github.io/telegram-userbot-api/javascript/types/) | [all](https://surendra9123.github.io/telegram-userbot-api/languages/types/) |
-| Messages and other updates | [handlers](https://surendra9123.github.io/telegram-userbot-api/python/handlers/) | [handlers](https://surendra9123.github.io/telegram-userbot-api/javascript/handlers/) | [updates](https://surendra9123.github.io/telegram-userbot-api/languages/updates/) |
-| Settings | [Python](https://surendra9123.github.io/telegram-userbot-api/python/settings/) | [JavaScript](https://surendra9123.github.io/telegram-userbot-api/javascript/settings/) | [all](https://surendra9123.github.io/telegram-userbot-api/languages/settings/) |
-
-For all of them: [the methods of Telegram itself](https://surendra9123.github.io/telegram-userbot-api/raw/), [speed](https://surendra9123.github.io/telegram-userbot-api/languages/speed/), [what it takes care of](https://surendra9123.github.io/telegram-userbot-api/languages/behaviour/), [the inside](https://surendra9123.github.io/telegram-userbot-api/languages/inside/), and complete [examples](examples/README.md).
-
-The pages are made from the guides in [docs](docs), the lists in [packages](packages) and the code: `bash source/setup docs`.
-
-Telegram bans user accounts that send in bulk or write to many strangers, much sooner than bots.
+[Inside][inside] explains the folders, the databases and the tests. `bash source/setup test` runs all tests against a fake Telegram, and `bash source/setup docs` builds the documentation from the guides in [docs](docs), the lists in [packages](packages) and the code.
 
 ## Licence
 
@@ -128,3 +169,38 @@ Thanks to [grammers](https://codeberg.org/Lonami/grammers) by Lonami, the Telegr
 * `grammers-tl-parser`, which reads the list, so that every method can be called by its name
 
 grammers itself is licensed under MIT or Apache 2.0, at your choice. The copy of its licence is in `source/schema/LICENSE-MIT`.
+
+[docs]: https://surendra9123.github.io/telegram-userbot-api/
+[raw]: https://surendra9123.github.io/telegram-userbot-api/raw/
+[python]: https://surendra9123.github.io/telegram-userbot-api/python/
+[python-methods]: https://surendra9123.github.io/telegram-userbot-api/python/methods/
+[python-handlers]: https://surendra9123.github.io/telegram-userbot-api/python/handlers/
+[python-types]: https://surendra9123.github.io/telegram-userbot-api/python/types/
+[pyrogram]: https://surendra9123.github.io/telegram-userbot-api/python/pyrogram/
+[bots]: https://surendra9123.github.io/telegram-userbot-api/python/bots/
+[javascript]: https://surendra9123.github.io/telegram-userbot-api/javascript/
+[javascript-methods]: https://surendra9123.github.io/telegram-userbot-api/javascript/methods/
+[javascript-handlers]: https://surendra9123.github.io/telegram-userbot-api/javascript/handlers/
+[javascript-types]: https://surendra9123.github.io/telegram-userbot-api/javascript/types/
+[languages]: https://surendra9123.github.io/telegram-userbot-api/languages/
+[php]: https://surendra9123.github.io/telegram-userbot-api/languages/php/
+[ruby]: https://surendra9123.github.io/telegram-userbot-api/languages/ruby/
+[go]: https://surendra9123.github.io/telegram-userbot-api/languages/go/
+[java]: https://surendra9123.github.io/telegram-userbot-api/languages/java/
+[csharp]: https://surendra9123.github.io/telegram-userbot-api/languages/csharp/
+[rust]: https://surendra9123.github.io/telegram-userbot-api/languages/rust/
+[bash]: https://surendra9123.github.io/telegram-userbot-api/languages/bash/
+[shell]: https://surendra9123.github.io/telegram-userbot-api/languages/shell/
+[protocol]: https://surendra9123.github.io/telegram-userbot-api/languages/protocol/
+[server]: https://surendra9123.github.io/telegram-userbot-api/languages/server/
+[http]: https://surendra9123.github.io/telegram-userbot-api/languages/http/
+[webhooks]: https://surendra9123.github.io/telegram-userbot-api/languages/webhooks/
+[libraries]: https://surendra9123.github.io/telegram-userbot-api/languages/libraries/
+[public]: https://surendra9123.github.io/telegram-userbot-api/languages/public/
+[rich]: https://surendra9123.github.io/telegram-userbot-api/languages/rich/
+[money]: https://surendra9123.github.io/telegram-userbot-api/languages/money/
+[proxies]: https://surendra9123.github.io/telegram-userbot-api/languages/proxies/
+[behaviour]: https://surendra9123.github.io/telegram-userbot-api/languages/behaviour/
+[limits]: https://surendra9123.github.io/telegram-userbot-api/languages/limits/
+[speed]: https://surendra9123.github.io/telegram-userbot-api/languages/speed/
+[inside]: https://surendra9123.github.io/telegram-userbot-api/languages/inside/
