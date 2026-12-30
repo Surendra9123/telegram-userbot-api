@@ -62,7 +62,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.publish.outputs.page_url }}
+      url: ${{ steps.publish.outputs.page_url || steps.again.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
       - run: python3 source/raw_docs.py docs/raw
@@ -79,4 +79,10 @@ jobs:
           destination: _site
       - uses: actions/upload-pages-artifact@v5
       - id: publish
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+      - if: steps.publish.outcome == 'failure'
+        run: sleep 60
+      - id: again
+        if: steps.publish.outcome == 'failure'
         uses: actions/deploy-pages@v5

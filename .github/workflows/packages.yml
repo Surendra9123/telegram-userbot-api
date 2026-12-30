@@ -27,6 +27,7 @@ concurrency:
 
 env:
   RUST: 1.101.0
+  CARGO_NET_RETRY: 20
 
 jobs:
   build:
@@ -55,7 +56,7 @@ jobs:
       - name: Build for Linux
         if: matrix.image
         run: |
-          docker run --rm -e RUST -v "$PWD:/work" -w /work/source "quay.io/pypa/${{ matrix.image }}" bash -ec '
+          docker run --rm -e RUST -e CARGO_NET_RETRY -v "$PWD:/work" -w /work/source "quay.io/pypa/${{ matrix.image }}" bash -ec '
             curl -fsSL --retry 5 https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-toolchain "$RUST"
             . "$HOME/.cargo/env"
             cargo build --release --locked --target-dir target'
