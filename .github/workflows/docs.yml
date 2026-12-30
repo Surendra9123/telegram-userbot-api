@@ -11,6 +11,7 @@ on:
     paths:
       - docs/**
       - source/schema/**
+      - source/grammers/**
       - source/src/**
       - source/bench/**
       - packages/**

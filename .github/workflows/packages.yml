@@ -13,6 +13,7 @@ on:
       - packages/**
       - source/src/**
       - source/schema/**
+      - source/grammers/**
       - source/Cargo.*
       - .github/workflows/packages.yml
   pull_request:

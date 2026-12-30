@@ -36,6 +36,7 @@ about: Folders, databases, connections, tests and licence, for everybody who wan
 | `source/docs` | Makes this documentation from the guides, the lists in `packages` and the code. |
 | `source/bench` | Compares the speed with Python libraries. GitHub runs it for this documentation. |
 | `source/schema` | `api.tl`, the list of Telegram's types, `methods.txt`, the descriptions of its methods, and `pack.words`, common pieces of updates for the compression. Never change `pack.words`: stored updates could no longer be read. |
+| `source/grammers` | The parts of [grammers](https://codeberg.org/Lonami/grammers) this program is built with. |
 
 ## Databases
 
@@ -82,4 +83,4 @@ Thanks to [grammers](https://codeberg.org/Lonami/grammers) by Lonami, the Telegr
 
 How connections, sessions and logins behave in unusual cases was learned from [TDLib](https://github.com/tdlib/td), Telegram's own library. The names of the layer for Pyrogram programs are those of [Kurigram](https://github.com/kurigram-org/kurigram). No code comes from either of them.
 
-grammers itself is licensed under MIT or Apache 2.0, at your choice. The copy of its licence is in `source/schema/LICENSE-MIT`.
+grammers itself is licensed under MIT or Apache 2.0, at your choice. Its parts and its licence are in `source/grammers`, so the build needs nothing from its website.

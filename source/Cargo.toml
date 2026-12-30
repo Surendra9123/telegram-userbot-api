@@ -13,8 +13,8 @@ license = "MIT"
 fake = []
 
 [dependencies]
-grammers-tl-types = { git = "https://codeberg.org/Lonami/grammers", rev = "b2840bdc1db78047a874ea9dab8996b566097bc4", default-features = false, features = ["tl-mtproto"] }
-grammers-tl-parser = { git = "https://codeberg.org/Lonami/grammers", rev = "b2840bdc1db78047a874ea9dab8996b566097bc4" }
+grammers-tl-types = { path = "grammers/grammers-tl-types", default-features = false, features = ["tl-mtproto"] }
+grammers-tl-parser = { path = "grammers/grammers-tl-parser" }
 tokio = { version = "1", features = ["rt", "net", "time", "sync", "macros", "signal", "io-util"] }
 hyper = { version = "1", features = ["http1", "server", "client"] }
 hyper-util = { version = "0.1", features = ["tokio"] }

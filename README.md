@@ -168,7 +168,7 @@ Thanks to [grammers](https://codeberg.org/Lonami/grammers) by Lonami, the Telegr
 * `grammers-tl-types`, the messages of the MTProto protocol itself
 * `grammers-tl-parser`, which reads the list, so that every method can be called by its name
 
-grammers itself is licensed under MIT or Apache 2.0, at your choice. The copy of its licence is in `source/schema/LICENSE-MIT`.
+grammers itself is licensed under MIT or Apache 2.0, at your choice. Its parts and its licence are in `source/grammers`.
 
 [docs]: https://surendra9123.github.io/telegram-userbot-api/
 [raw]: https://surendra9123.github.io/telegram-userbot-api/raw/
