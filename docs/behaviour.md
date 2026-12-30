@@ -6,7 +6,7 @@ nav_order: 11
 
 # What it takes care of
 
-* Lost connections, outages, wrong clocks and changed servers: it connects again by itself.
+* Lost connections, outages, wrong clocks and changed servers: it connects again by itself. The first tries follow within a second. The longer an outage lasts, the longer the breaks between them: a tenth of the time that has passed, 8 seconds at most, or 2 seconds while a request is waiting.
 * An account is never used over IPv4 and IPv6 at the same time, because Telegram cancels such a login for good. If one of the two is dead, all connections change to the other one after about 45 seconds.
 * Missed updates: every gap in Telegram's numbering is noticed and fetched, also after a restart or a crash.
 * No update is lost in a crash. The server stores every update before it hands it out. [Without a server](pipe.md) it hands them out at once and stores them at the same time, what was not stored yet comes again from Telegram.

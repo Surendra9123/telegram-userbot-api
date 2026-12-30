@@ -3,7 +3,7 @@
 # Licensed under the MIT License, see the file LICENSE
 # SPDX-License-Identifier: MIT
 
-import asyncio, collections, contextlib, json, os, re, shutil, signal, sqlite3, struct, subprocess, sys, time
+import asyncio, collections, contextlib, itertools, json, os, re, shutil, signal, sqlite3, struct, subprocess, sys, time
 import base64
 import httpx
 import proxies, shapes
@@ -3340,7 +3340,7 @@ async def example(world, me, a, b, name, command):
     saved = lambda: [u["message"] for u in a.log if u.get("message", {}).get("peer_id", {}).get("user_id") == a.id]
     pongs = lambda: [(to, q) for to, q in world.sent if q.get("message") == "pong"]
     hellos, answers = len(saved()), len(pongs())
-    out = open(os.path.join(HERE, "out", "example.log"), "w+")
+    out = open(os.path.join(RUNS, "example.log"), "w+")
     process = subprocess.Popen(command, cwd=EXAMPLES, stdout=out, stderr=out, env={**os.environ, "TOKEN": me.token, "PYTHONUNBUFFERED": "1", "CARGO_HOME": os.environ.get("EXAMPLES_CARGO_HOME", "")}, start_new_session=True, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
     said = lambda: open(out.name).read()
 
@@ -3377,11 +3377,12 @@ async def example(world, me, a, b, name, command):
             await until(lambda: len(pongs()) > answers + 2, "does not repeat after a flood wait")
         assert me.token not in said(), f"{name} prints the token"
         assert "Problem" not in said() and "rror" not in said(), said()
+        await asyncio.sleep(0.3)
         os.killpg(process.pid, signal.SIGINT)
         end = time.time() + 8
         while process.poll() is None and time.time() < end:
             await asyncio.sleep(0.02)
-        assert process.poll() is not None, f"{name} does not end"
+        assert process.poll() is not None, f"{name} does not end: {said()[-1500:]}"
         same((await me("getWebhookInfo"))["url"], "", name)
         if rest := await me("getUpdates", timeout=0):
             await me("getUpdates", offset=rest[-1]["update_id"] + 1, timeout=0)
@@ -4520,10 +4521,10 @@ class Piped:
     def write(self, text):
         self.process.stdin.write(text.encode() + b"\n")
 
-    async def ask(self, method, good=True, /, account=None, **params):
+    async def ask(self, method, good=True, /, account=None, dc=None, **params):
         self.number += 1
         self.answers[self.number] = answer = asyncio.get_running_loop().create_future()
-        self.write(json.dumps({"id": self.number, "account": account or self.account, "method": method, "params": params}))
+        self.write(json.dumps({"id": self.number, "account": account or self.account, "method": method, "params": params, **({} if dc is None else {"dc": dc})}))
         answer = await asyncio.wait_for(answer, 60)
         if good and not answer["ok"]:
             raise Wrong(f"{method} {params}: {answer}")
@@ -5359,6 +5360,8 @@ async def bot_like_kurigram():
     counter.invoices[bot.id, 0] = {**counter.invoices[bot.id, pay], "payload": telegram.b64(b"bad")}
     refused = counter.pay(a, bot, 0)
     await talk.until("agreed", 2)
+    for stopped in (True, False):
+        counter.count(bot, _="updateBotStopped", user_id=1002, stopped=stopped)
     other = world.add(Room(503, "Fresh"))
     a.rooms.add(503)
     counter.seat(other, bot, a, "channelParticipantAdmin")
@@ -5395,6 +5398,7 @@ def as_in_kurigram(notes):
     same([notes[n] for n in ("where", "inline text", "inline markup", "query edit")], [[True]] * 4)
     same([[q["invoice_payload"], q["currency"], q["total_amount"], q["from_user"]["id"]] for q in notes["checkout"]], [["pack-100", "XTR", 50, 1001], ["bad", "XTR", 50, 1001]])
     same([[p["invoice_payload"], p["telegram_payment_charge_id"], p["total_amount"]] for p in notes["paid"]], [["pack-100", "charge-1", 50]])
+    same([one["chat"]["id"] for one in notes["member"] if one["_"] == "ChatMemberUpdated"], [-BASE - 503] * 2, "a user who blocks the bot is no change of a member")
     joined, left = notes["member"][-2:]
     same([joined["chat"]["id"], joined["new_chat_member"]["status"], joined["new_chat_member"]["user"]["id"], left["new_chat_member"]["status"]], [-1000000000503, "ChatMemberStatus.ADMINISTRATOR", 7001, "ChatMemberStatus.BANNED"])
     same(notes["admins"], [[[7001, "ChatMemberStatus.ADMINISTRATOR"]]])
@@ -6068,7 +6072,7 @@ async def direct_example(name, command, world, a, b, program):
     saved = lambda: [u["message"] for u in a.log if u.get("message", {}).get("peer_id", {}).get("user_id") == a.id]
     before = len(saved())
     about = {"FOLDER": os.path.join(program.folder, "home"), "PROGRAM": os.path.join(HERE, "userbot_api"), "TRUST_KEY": telegram.TRUST, "PYTHONUNBUFFERED": "1", "CARGO_HOME": os.environ.get("EXAMPLES_CARGO_HOME", "")}
-    out = open(os.path.join(HERE, "out", "direct.log"), "w+")
+    out = open(os.path.join(RUNS, "direct.log"), "w+")
     process = subprocess.Popen(command, cwd=EXAMPLES, stdin=subprocess.DEVNULL, stdout=out, stderr=out, env={**os.environ, **about}, start_new_session=True, preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
     said = lambda: open(out.name).read()
 
@@ -6253,17 +6257,57 @@ async def hidden_edits():
     world.edit(room, n, "changed in the room", hidden=True)
     has((await me.updates(1))[0]["edited_message"], {"message_id": n, "text": "changed in the room"})
     same(await me.updates(1, 1), [], "the same text again is no edit")
+    for number in range(500):
+        world.post(room, b, f"{number} " + "x" * 900)
+    await me.updates(500)
+    world.edit(room, n, "changed in the room", hidden=True)
+    same(await me.updates(1, 1), [], "remembered after half a megabyte of other messages")
     await program.stop()
     await program.start()
     world.edit(room, n, "after a restart", hidden=True)
-    has((await me.updates(1))[0]["edited_message"], {"message_id": n, "text": "after a restart"})
+    has((await me.updates(1))[0]["edited_message"], {"message_id": n, "text": "after a restart", "edit_unconfirmed": True})
+    world.edit(room, n, "after a restart", hidden=True)
+    world.edit(room, n, "and again", hidden=True)
+    found = (await me.updates(1))[0]["edited_message"]
+    same((found["text"], "edit_unconfirmed" in found), ("and again", False))
+    world.edit(room, n, "for all to see")
+    found = (await me.updates(1))[0]["edited_message"]
+    same((found["text"], "edit_hidden" in found, "edit_unconfirmed" in found), ("for all to see", False, False))
     while await robot.updates(1, 1):
         pass
+
+    def react(number, sender, text, **more):
+        m = {"_": "message", "id": number, "peer_id": {"_": "peerChannel", "channel_id": room.id}, "from_id": {"_": "peerUser", "user_id": sender.id}, "date": int(world.time()), "edit_date": int(world.time()), "edit_hide": True, "message": text, "reactions": fire, **more}
+        world.tell_room(room, world.record(room, {"_": "updateEditChannelMessage", "message": m}))
+
+    page = {"_": "messageMediaWebPage", "webpage": {"_": "webPage", "id": 5, "url": "https://x.example/", "display_url": "x.example", "hash": 0, "title": "X"}}
+    sent = await robot("sendMessage", chat_id=TEAM, text="never edited")
+    linked = await robot("sendMessage", chat_id=TEAM, text="look: https://x.example")
+    keys = await robot("sendMessage", chat_id=TEAM, text="with keys", reply_markup={"inline_keyboard": [[{"text": "x", "callback_data": "x"}]]})
+    said, _ = world.post(room, b, "said by Ben")
+    has((await robot.updates(1))[0]["message"], {"message_id": said})
+    react(sent["message_id"], bot, "never edited")
+    react(linked["message_id"], bot, "look: https://x.example", media=page)
+    react(keys["message_id"], bot, "with keys", reply_markup=keyboard)
+    react(said, b, "said by Ben")
+    react(3, b, "older than the bot's login")
+    react(4, bot, "sent by the bot long ago")
+    same(await robot.updates(1, 2), [], "a reaction is no edit")
+    react(5, bots[1], "by another bot")
+    has((await robot.updates(1))[0]["edited_message"], {"message_id": 5, "text": "by another bot", "edit_hidden": True, "edit_unconfirmed": True})
+    react(5, bots[1], "by another bot")
+    react(5, bots[1], "changed by another bot")
+    found = (await robot.updates(1))[0]["edited_message"]
+    same((found["text"], "edit_unconfirmed" in found), ("changed by another bot", False))
+    react(said, b, "really edited", edit_hide=False)
+    found = (await robot.updates(1))[0]["edited_message"]
+    same((found["text"], "edit_hidden" in found), ("really edited", False))
     world.say(a, bot, "to the bot")
     number = (await robot.updates(1))[0]["message"]["message_id"]
-    for text in ("a new text", "a new text"):
-        edit(bot, number, a, a, text)
-        has((await robot.updates(1))[0]["edited_message"], {"message_id": number, "text": text}, "bots get every edit")
+    edit(bot, number, a, a, "to the bot")
+    edit(bot, number, a, a, "a new text")
+    has((await robot.updates(1))[0]["edited_message"], {"message_id": number, "text": "a new text"})
+    same(await robot.updates(1, 1), [])
     return world, program
 
 
@@ -6358,7 +6402,7 @@ async def calm_retries():
         counts.append(now - before)
         before = now
     print(f"      tries in every 5 seconds without a network: {counts}")
-    assert counts[0] <= 30 and max(counts[1:]) <= 12 and counts[-1] <= 6, counts
+    assert counts[0] <= 30 and max(counts[1:]) <= 12 and sum(counts[-3:]) <= 18 and sum(counts[5:]) < sum(counts[2:5]) < sum(counts[:2]), counts
     await world.start()
     began = time.time()
     has(await me("sendMessage", chat_id="me", text="here again"), {"text": "here again"})
@@ -6487,8 +6531,372 @@ async def unknown_outcome():
         found = await talk.until("cut", seconds=30)
         same(found[:2] if isinstance(found, list) else found, [True, True], found)
         await talk.process.wait()
+        await talk.reader
+        same([line for line in talk.said if "Pipe" in line or "ignored" in line], [], "printed at the end")
         for key in [k for k in world.keys.values() if k.person is a]:
             key.dead = True
+    return world, None
+
+
+@test
+async def one_after_the_other():
+    a, b, c = anna(), ben(), Person(1003, "15550001003", name="Cleo", username="cleo_c")
+    world = World(1)
+    [world.add(p) for p in (a, b, c)]
+    await world.start()
+    home = os.path.join(RUNS, "one_after_the_other")
+    shutil.rmtree(home, ignore_errors=True)
+    for script, way in [("order_check.py", way) for way in ("usual", "threads", "later", "closed")] + [("order_check.mjs", way) for way in ("usual", "later")] * bool(shutil.which(NODE)):
+        folder = f"{home}/{script[-2:]}_{way}"
+        os.makedirs(folder)
+        key, text = logged_in(world, a)
+        talk = Talk(folder, script, text, way, API_ID="12345", API_HASH="0123456789abcdef" * 2)
+        if script.endswith(".mjs"):
+            os.makedirs(folder + "/node_modules")
+            os.symlink(os.path.join(EXAMPLES, "../packages/javascript"), folder + "/node_modules/telegram-userbot-api")
+            talk.command[:2] = [NODE, shutil.copy(os.path.join(HERE, script), folder)]
+        await talk.start()
+        await talk.until("up")
+        for who, word in ((b, "slow"), (b, "after"), (c, "quick")):
+            world.say(who, a, word)
+        await talk.until("got", 3)
+        got = [word for _, word in talk.notes["got"]]
+        same(got.index("quick") < got.index("slow"), True, "other chats do not wait")
+        same(got.index("after") < got.index("slow"), way == "usual", f"{script} {way}: {got}")
+        if way != "usual":
+            world.say(b, a, "order")
+            world.say(b, a, "not a size")
+            for _ in range(200):
+                if any(q.get("message") == "Which size?" for _, q in world.sent):
+                    break
+                await asyncio.sleep(0.05)
+            world.say(b, a, "M")
+            same(await talk.until("asked"), "M", "the answer does not wait behind the question")
+            same((await talk.until("got", 4))[1], "not a size")
+            world.sent.clear()
+            for number in range(60):
+                for who in (b, c):
+                    world.say(who, a, str(number))
+            await talk.until("got", 124, 30)
+            for who in (b, c):
+                same([word for chat, word in talk.notes["got"][4:] if chat == who.id], [str(n) for n in range(60)], f"{script} {way}: the order of {who.name}")
+            before = len(talk.notes["got"])
+            world.say(b, a, "long")
+            for number in range(1500):
+                world.say(b, a, f"left {number}")
+            await asyncio.sleep(0.7)
+        same(await talk.end(), 0, "\n".join(talk.said[-20:]))
+        if way != "usual":
+            same([word for _, word in talk.notes["got"][before:] if word != "long"], [], f"{script} {way}: nothing begins after the end")
+        same([line for line in talk.said if any(word in line for word in ("rror", "xception", "destroyed", "failed"))], [], f"{script} {way}: nothing is complained about: {talk.said[-20:]}")
+        same(len(talk.notes["down"]), 1)
+        key.dead = True
+    return world, None
+
+
+GOING = {"_": "groupCall", "id": 2 ** 55, "access_hash": 9, "participants_count": 1, "unmuted_video_limit": 1, "version": 1}
+CALL = {"_": "inputGroupCall", "id": 2 ** 55, "access_hash": 9}
+RIGHTS = {"_": "chatBannedRights", "until_date": 0}
+
+
+@test
+async def raw_updates_whole():
+    world, program, solo, a, b, room, news = await piped("raw_updates_whole")
+    trio = world.add(Group(301, "Trio", [a, b]))
+    shown = lambda body: [body["update"]["_"], [u["id"] for u in body["users"]], [c["id"] for c in body["chats"]]]
+    found = lambda kind: [u[kind] for _, u in solo.updates if kind in u]
+    here = {"_": "peerChannel", "channel_id": 501}
+
+    async def comes(*wanted):
+        await solo.until(lambda: len(found("raw_update")) >= len(wanted), f"only {[shown(u) for u in found('raw_update')]}")
+        await asyncio.sleep(0.1)
+        same([shown(u) for u in found("raw_update")], [list(one) for one in wanted])
+        same(found("raw"), [u["update"] for u in found("raw_update")], "the usual kind")
+        solo.updates.clear()
+
+    await solo.ask("receiveUpdates", allowed_updates=["raw", "raw_update"], skip_waiting=True)
+    world.tell(a, {"_": "updateChannel", "channel_id": 501})
+    await comes(("updateChannel", [], [501]))
+    world.tell(a, {"_": "updateChat", "chat_id": 301}, {"_": "updateUserStatus", "user_id": 1002, "status": {"_": "userStatusRecently"}}, {"_": "updateGroupCall", "peer": here, "call": GOING})
+    await comes(("updateChat", [], [301]), ("updateUserStatus", [1002], []), ("updateGroupCall", [], [501]))
+    world.post(room, b, "hi")
+    await comes(("updateNewChannelMessage", [1002], [501]))
+    world.post(room, b, "", service={"_": "messageActionChatDeleteUser", "user_id": 1001})
+    await solo.until(lambda: found("raw_update"), "no service message")
+    same([shown(u)[2] for u in found("raw_update")], [[501]])
+    solo.updates.clear()
+    world.say(b, a, "short", short=True)
+    await comes(("updateNewMessage", [], []))
+    world.post(room, b, "lost", quiet=True)
+    world.post(room, b, "", quiet=True, service={"_": "messageActionChatDeleteUser", "user_id": 1003})
+    world.post(room, b, "found")
+    await comes(*[("updateNewChannelMessage", [1002], [501]), ("updateNewChannelMessage", [1002, 1003], [501]), ("updateNewChannelMessage", [1002], [501])])
+    world.lost_pushes = 1.0
+    world.in_group(trio, b, "lost too")
+    world.lost_pushes = 0.0
+    world.say(b, a, "found too")
+    await comes(("updateNewMessage", [1002], [301]), ("updateNewMessage", [1002], []))
+    world.rtt = 0.6
+    call = asyncio.create_task(solo.ask("sendMessage", chat_id="@ben_b", text="slow"))
+    await asyncio.sleep(0.2)
+    world.post(room, a, "from my phone")
+    await asyncio.sleep(0.2)
+    same([call.done(), solo.updates], [False, []], "it waits for the end of the request")
+    await call
+    await comes(("updateNewChannelMessage", [1001], [501]))
+    world.rtt = 0.002
+    await asyncio.sleep(1)
+
+    few = ["updateGroupCall", "messageService"]
+    await solo.ask("receiveUpdates", handlers=[{"id": 1, "kinds": ["connection", "message"]}, {"id": 2, "kinds": ["raw_update"], "filter": ["or", ["in", "update._", *few], ["in", "update.message._", *few]]}])
+    solo.updates.clear()
+    world.tell(a, {"_": "updateUserStatus", "user_id": 1002, "status": {"_": "userStatusRecently"}}, {"_": "updateGroupCall", "peer": here, "call": GOING})
+    world.post(room, b, "text")
+    world.post(room, b, "", service={"_": "messageActionChatEditTitle", "title": "New"})
+    await solo.until(lambda: len(found("message")) >= 2 and len(found("raw_update")) >= 2, "not everything came")
+    await asyncio.sleep(0.2)
+    same(sorted(shown(u)[0] for u in found("raw_update")), ["updateGroupCall", "updateNewChannelMessage"])
+    same([u["message"].get("text") for _, u in solo.updates if "message" in u], ["text", None])
+    await solo.end()
+    return world, program
+
+
+@test
+async def other_data_center():
+    world, program, solo, a, b, room, news = await piped("other_data_center")
+    cleo, asked = world.people[1003], []
+
+    def only_at(dc, code, text, give):
+        def given(key, person, q):
+            asked.append(key.dc)
+            if key.dc != dc:
+                raise telegram.Refusal(code, text)
+            return give(q)
+        return given
+
+    def part(q):
+        return {"_": "upload.file", "type": {"_": "storage.fileUnknown"}, "mtime": 0, "bytes": telegram.b64(b"part %d" % q["location"]["time_ms"])}
+
+    def people(q):
+        same([one["user_id"] for one in q["id"]], [cleo.id])
+        return [cleo.user(a)]
+
+    world.anywhere = {"upload.getFile": only_at(4, 303, "FILE_MIGRATE_4", part), "users.getUsers": only_at(5, 400, "NOTHING", people), "help.getAppConfig": only_at(2, 400, "NOTHING", lambda q: {"_": "help.appConfigNotModified"})}
+    stream = dict(location={"_": "inputGroupCallStream", "call": CALL, "time_ms": 7, "scale": 0}, offset=0, limit=1024)
+    has(await solo.ask("raw/upload.getFile", False, **stream), {"ok": False, "telegram_error": "303 FILE_MIGRATE_4"})
+    for _ in range(3):
+        same(telegram.un64((await solo.ask("raw/upload.getFile", dc=4, **stream))["bytes"]), b"part 7")
+    same(asked, [2, 4, 4, 4])
+    has(await solo.ask("raw/upload.getFile", False, dc=5, **stream), {"ok": False, "telegram_error": "303 FILE_MIGRATE_4"})
+    same((await solo.ask("raw/users.getUsers", dc=5, id=["@cleo_c"]))[0]["id"], cleo.id)
+    same((await solo.ask("raw/help.getAppConfig", dc=2, hash=0))["_"], "help.appConfigNotModified")
+    same(asked[4:], [5, 5, 2])
+    for wrong in (0, -4, 9, 10004, 4.5, "four", [4]):
+        has(await solo.ask("raw/upload.getFile", False, dc=wrong, **stream), {"error_code": 400, "description": f"Bad Request: there is no data center {json.dumps(wrong)}"})
+    has(await solo.ask("getMe", False, dc=4), {"error_code": 400, "description": "Bad Request: only raw methods can go to a data center of your choice"})
+    same(len(asked), 7)
+    await solo.end()
+    return world, program
+
+
+@test
+async def cancelled_downloads():
+    world, program, solo, a, b, room, news = await piped("cancelled_downloads")
+    long = world.keep("document", os.urandom(90 << 20), 2, "", [])
+    await solo.ask("receiveUpdates")
+    world.say(b, a, "", media=telegram.Shown(long))
+    await solo.until(lambda: solo.updates, "no file")
+    file_id = solo.updates[0][1]["message"]["document"]["file_id"]
+    parts = lambda: sorted(name for name in os.listdir(solo.home) if name.endswith(".part"))
+    asked = lambda: world.calls["upload.getFile"]
+    world.rtt = 0.1
+
+    async def calm(what):
+        await asyncio.sleep(0.3)
+        before = asked()
+        await asyncio.sleep(0.7)
+        same(asked(), before, what)
+
+    async def begin(path):
+        task = asyncio.create_task(solo.ask("downloadFile", False, file_id=file_id, path=path))
+        await asyncio.sleep(0)
+        return task, solo.number
+
+    first, number = await begin("one.bin")
+    await solo.until(parts, "the download does not begin")
+    same(await solo.ask("cancelDownload", id=number), True)
+    same(parts(), [], "the unfinished file is gone with the answer")
+    has(await first, {"ok": False, "error_code": 400, "description": "Bad Request: the download was cancelled"})
+    await calm("a cancelled download goes on")
+    assert asked() < 60, asked()
+    same([await solo.ask("cancelDownload", id=one) for one in (number, 99999)], [False, False])
+    has(await solo.ask("cancelDownload", False), {"error_code": 400, "description": "Bad Request: id not specified"})
+
+    (first, _), (second, number), (third, _) = [await begin("same.bin") for _ in range(3)]
+    await solo.until(lambda: len(parts()) == 3, "three downloads of one file do not run beside each other")
+    same(parts(), ["same.bin.2.part", "same.bin.3.part", "same.bin.part"])
+    same(await solo.ask("cancelDownload", id=number), True)
+    has(await second, {"ok": False})
+    for one in (first, third):
+        has(await one, {"ok": True, "result": {"file_size": len(long.data)}})
+    same([open(solo.home + "/same.bin", "rb").read() == long.data, parts()], [True, []])
+    await solo.end()
+
+    key, text = logged_in(world, a)
+    for lib, names in (("telegram_userbot_api.compat", ["cancel", "limit", "stop", "watched", "memory"]), ("telegram_userbot_api", ["cancel", "limit"])):
+        folder = f"{solo.home}/{lib}"
+        os.makedirs(folder)
+        talk = await Talk(folder, "cancel_check.py", lib, text, API_ID="12345", API_HASH="0123456789abcdef" * 2).start()
+        await talk.until("up")
+        before = asked()
+        world.say(b, a, "", media=telegram.Shown(long))
+        for name in names:
+            got = await talk.until(name, seconds=30)
+            same(got, [None if name == "stop" else "CancelledError" if name in ("cancel", "watched") else "TimeoutError", [], True], f"{lib} {name}")
+            before = asked()
+            await asyncio.sleep(0.6)
+            same(asked(), before, f"{lib} {name}: the download goes on")
+        same(await talk.until("whole", seconds=30), len(long.data))
+        same(await talk.end(), 0, "\n".join(talk.said[-20:]))
+        for pid in engines(folder):
+            os.kill(pid, signal.SIGTERM)
+        await until(lambda: not any(s.conn for s in world.sessions.values() if s.key is key), "still connected")
+    return world, program
+
+
+@test
+async def denied_rights():
+    world, program, solo, a, b, room, news = await piped("denied_rights")
+    trio = world.add(Group(301, "Trio", [a, b]))
+    await solo.ask("receiveUpdates")
+    here = {501: {"_": "peerChannel", "channel_id": 501}, 301: {"_": "peerChat", "chat_id": 301}, 502: {"_": "peerChannel", "channel_id": 502}}
+    every = {"can_" + name for name in ("send_messages", "send_audios", "send_documents", "send_photos", "send_videos", "send_video_notes", "send_voice_notes", "send_polls", "send_other_messages", "add_web_page_previews", "react_to_messages", "edit_tag", "change_info", "invite_users", "pin_messages", "manage_topics")}
+
+    async def denied(where):
+        solo.updates.clear()
+        world.in_group(where, b, "hi") if where is trio else world.post(where, b, "hi")
+        await solo.until(lambda: solo.updates, "no message")
+        found = next(iter(message for name, message in solo.updates[0][1].items() if name != "update_id"))["chat"]
+        return found.get("denied_permissions", "unknown")
+
+    for where in (room, trio, news):
+        same(await denied(where), "unknown")
+    for banned, wanted in (({"send_photos": True}, {"can_send_photos"}), ({}, set()), ({"send_messages": True}, {name for name in every if name.startswith("can_send") or name.endswith("previews")}), ({"view_messages": True}, every), ({"send_photos": True, "pin_messages": True}, {"can_send_photos", "can_pin_messages"})):
+        room.more["default_banned_rights"] = trio.more["default_banned_rights"] = news.more["default_banned_rights"] = {**RIGHTS, **banned}
+        for where in (room, trio):
+            same(set(await denied(where)), wanted)
+        same(await denied(news), "unknown", "a channel has no such rights")
+    for number, where in ((501, room), (301, trio), (502, news)):
+        where.more.pop("default_banned_rights")
+        if where is not trio:
+            where.more["min"] = True
+        world.push(a, {"_": "updateShort", "update": {"_": "updateChatDefaultBannedRights", "peer": here[number], "default_banned_rights": {**RIGHTS, "send_polls": True}, "version": 2}, "date": 5})
+    await asyncio.sleep(0.2)
+    same(await denied(room), ["can_send_polls"], "the change comes as an update of its own")
+    await solo.end()
+    solo = await Piped("denied_rights", 1001).start()
+    await solo.ask("receiveUpdates")
+    same(await denied(room), ["can_send_polls"], "it is still known after a new start")
+    await solo.end()
+    return world, program
+
+
+@test
+async def calls_like_kurigram():
+    tools = os.path.join(HERE, "../calls")
+    if not os.path.isdir(tools):
+        print("      py-tgcalls is not installed here")
+        return World(1), None
+    found = {}
+    for lib, way in (("pyrogram", "all"), ("telegram_userbot_api.compat", "all"), ("telegram_userbot_api.compat", "few")):
+        a, b, c = anna(), ben(), Person(1003, "15550001003", name="Cleo", username="cleo_c")
+        world = World(1)
+        [world.add(p) for p in (a, b, c)]
+        rooms = [world.add(Room(number, name)) for number, name in ((501, "Team"), (502, "Second"), (503, "Third"))]
+        trio, news = world.add(Group(301, "Trio", [a, b, c])), world.add(Room(504, "News", broadcast=True))
+        for one in (a, b, c):
+            one.rooms |= {501, 502, 503, 504}
+        for one in (rooms[0], trio):
+            one.more["default_banned_rights"] = {**RIGHTS, "send_photos": True}
+        await world.start()
+        key, text = logged_in(world, a)
+        folder = os.path.join(RUNS, "calls_like_kurigram", f"{lib}_{way}")
+        shutil.rmtree(folder, ignore_errors=True)
+        os.makedirs(folder)
+        talk = Talk(folder, "tgcalls_check.py", lib, text, way, API_ID="12345", API_HASH="0123456789abcdef" * 2)
+        talk.command[0] = sys.executable if lib == "pyrogram" else PYTHON
+        talk.env["PYTHONPATH"] += os.pathsep + tools
+        await talk.start()
+        await talk.until("up", seconds=40)
+        states = itertools.count(1)
+        talk.said.append(lib)
+
+        async def sees(update, *chats, users=()):
+            world.push(a, {"_": "updates", "updates": [update], "users": [p.user(a) for p in users], "chats": list(chats), "date": int(world.time()), "seq": 0})
+            await asyncio.sleep(0.2)
+
+        async def state():
+            world.say(b, a, "/state")
+            return await talk.until("state", next(states))
+
+        def service(room, by, action):
+            return world.post(room, by, "", quiet=True, service=action)[1]
+
+        begun = lambda peer: {"_": "updateGroupCall", "peer": peer, "call": GOING}
+        place = lambda room: {"_": "peerChannel", "channel_id": room.id}
+        gone = lambda room: {"_": "channelForbidden", "id": room.id, "title": room.title, "access_hash": 5, "megagroup": True}
+        for one in (rooms[0], trio, news):
+            world.in_group(trio, b, "rights") if one is trio else world.post(one, b, "rights")
+        await talk.until("rights", 3)
+        world.say(b, a, "/peers")
+        await talk.until("peers")
+        await sees(begun(place(rooms[0])), rooms[0].chat(a))
+        await state()
+        who = {"_": "groupCallParticipant", "peer": {"_": "peerUser", "user_id": 1002}, "date": 5, "source": 77, "just_joined": True, "versioned": True}
+        await sees({"_": "updateGroupCallParticipants", "call": CALL, "participants": [who], "version": 2}, users=[b])
+        if lib != "pyrogram":
+            def only_at_4(code, text, give):
+                def given(key, person, q):
+                    if key.dc != 4:
+                        raise telegram.Refusal(code, text)
+                    return give(q)
+                return given
+            world.anywhere = {"upload.getFile": only_at_4(303, "FILE_MIGRATE_4", lambda q: {"_": "upload.file", "type": {"_": "storage.fileUnknown"}, "mtime": 0, "bytes": telegram.b64(b"part %d %d" % (q["location"].get("video_channel", 0), q["location"].get("video_quality", 0)))}),
+                              "phone.getGroupCallStreamChannels": only_at_4(400, "CALL_MIGRATE_4", lambda q: {"_": "phone.groupCallStreamChannels", "channels": [{"_": "groupCallStreamChannel", "channel": 1, "scale": 0, "last_timestamp_ms": 5000}]})}
+            world.say(b, a, "/stream")
+            same(await talk.until("stream"), [5000, "part 0 0", "part 1 2", 1, True])
+        await sees({"_": "updateGroupCall", "peer": place(rooms[0]), "call": {"_": "groupCallDiscarded", "id": 2 ** 55, "access_hash": 9, "duration": 60}}, rooms[0].chat(a))
+        await state()
+        await sees(begun(place(rooms[0])), rooms[0].chat(a))
+        await sees(service(rooms[0], b, {"_": "messageActionChatDeleteUser", "user_id": 1003}), rooms[0].chat(a), users=[b, c])
+        await state()
+        a.rooms.discard(501)
+        await sees({"_": "updateChannel", "channel_id": 501}, gone(rooms[0]))
+        await state()
+        await sees(begun(place(rooms[1])), rooms[1].chat(a))
+        await sees(service(rooms[1], b, {"_": "messageActionChatDeleteUser", "user_id": 1001}), gone(rooms[1]), users=[b, a])
+        await state()
+        await sees(begun({"_": "peerChat", "chat_id": 301}), trio.chat(a))
+        trio.more["left"] = True
+        a.next_id += 1
+        out = {"_": "messageService", "id": a.next_id, "peer_id": {"_": "peerChat", "chat_id": 301}, "from_id": {"_": "peerUser", "user_id": 1002}, "date": int(world.time()), "action": {"_": "messageActionChatDeleteUser", "user_id": 1001}}
+        await sees(world.record(a, {"_": "updateNewMessage", "message": out}), trio.chat(a), users=[b, a])
+        await state()
+        same(await talk.end(), 0, "\n".join(talk.said[-20:]))
+        found[lib, way] = dict(talk.notes)
+        key.dead = True
+        await world.stop()
+    old = found["pyrogram", "all"]
+    with open(os.path.join(RUNS, "calls_like_kurigram", "found.json"), "w") as out:
+        json.dump({" ".join(name): notes for name, notes in found.items()}, out, indent=1)
+    for way in ("all", "few"):
+        new = found["telegram_userbot_api.compat", way]
+        for name in ("up", "complaint", "peers", "rights", "state", "update"):
+            same(new.get(name), old.get(name), f"{way}: {name}")
+        rare = [one for one in new["raw"] if one[1] != "Message"]
+        same(rare, [one for one in old["raw"] if one[1] != "Message"], f"{way}: raw")
+        same(len(rare) < len(new["raw"]), way == "all", "ordinary messages come only when they are wanted")
+    same([[one[1], re.sub(r".*\.|\W", "", one[2])] for one in old["update"]], [[-BASE - 501, "JOINED"], [-BASE - 501, "CLOSED_VOICE_CHAT"], [-BASE - 501, "KICKED"], [-BASE - 502, "KICKED"], [-301, "LEFT_GROUP"]])
     return world, None
 
 

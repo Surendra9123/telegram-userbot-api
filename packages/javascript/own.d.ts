@@ -54,6 +54,7 @@ export interface Options {
   parseMode?: "HTML" | "MarkdownV2" | "Markdown";
   skipUpdates?: boolean;
   sleepThreshold?: number;
+  inOrder?: boolean;
   workdir?: string;
   downloadDir?: string;
   plugins?: string | { root: string; include?: string[]; exclude?: string[] };

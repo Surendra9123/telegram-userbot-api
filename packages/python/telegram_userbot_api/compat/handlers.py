@@ -36,7 +36,7 @@ ALL: Dict[str, Tuple[str, ...]] = {
     "WidgetQuery": ("widget_query",),
     "SharedWidgetQuery": ("shared_widget_query",),
     "StoppedMessageGeneration": ("stopped_message_generation",),
-    "RawUpdate": ("raw",),
+    "RawUpdate": ("raw_update",),
     "Error": (),
     "Connect": (),
     "Disconnect": (),

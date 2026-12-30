@@ -76,7 +76,9 @@ const FAILS_SHOWN: usize = 3;
 const FAILS_AT_ONCE: usize = 3;
 const REFUSED_WITHIN: f64 = 1.0;
 const TRY_EVERY: f64 = 1.0;
-const TRY_LATER: [(f64, f64); 2] = [(120.0, 4.0), (30.0, 2.0)];
+const TRY_RARELY: f64 = 8.0;
+const SHARE: f64 = 0.1;
+const SOONER: f64 = 4.0;
 const UNEVEN: f64 = 0.25;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -437,8 +439,7 @@ impl Session {
                     }
                     most = if fails >= FAILS_AT_ONCE && now - began < REFUSED_WITHIN { 1 } else { AT_ONCE };
                     let usual = if fails > 1 { (0.05 * 2f64.powi(fails.min(10) as i32)).min(TRY_EVERY) } else { 0.0 };
-                    let every = TRY_LATER.iter().find(|(after, _)| self.load() == 0 && now - good_at > *after).map_or(0.0, |(_, every)| *every);
-                    usual.max(every - (now - began))
+                    usual.max(((now - good_at) * SHARE).min(TRY_RARELY) - (now - began))
                 }
             };
             self.rest(rest, matches!(why, Failure::TooMany(_))).await;
@@ -451,12 +452,12 @@ impl Session {
 
     async fn rest(&self, seconds: f64, is_told: bool) {
         let uneven = if seconds < TRY_EVERY { 1.0 } else { 1.0 + UNEVEN * (f64::from(utils::random::<1>()[0]) / 127.5 - 1.0) };
-        let least = if is_told { seconds } else { seconds.min(TRY_EVERY) };
+        let least = if is_told { seconds } else { seconds.min(TRY_EVERY.max(seconds / SOONER)) };
         tokio::select! {
             _ = pause(least * uneven) => {}
             _ = self.stop.notified() => return,
         }
-        if seconds > least {
+        if seconds > least && self.load() == 0 {
             tokio::select! {
                 _ = pause((seconds - least) * uneven) => {}
                 _ = self.wanted.notified() => {}

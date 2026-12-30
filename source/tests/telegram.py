@@ -166,7 +166,7 @@ class World:
         self.calls = collections.Counter()
         self.sent, self.seen, self.codes, self.asked = [], {}, {}, []
         self.tokens, self.log, self.unknown = {}, [], collections.Counter()
-        self.refuse, self.flood, self.ways = {}, None, set()
+        self.refuse, self.flood, self.ways, self.anywhere = {}, None, set(), {}
         self.ready, self.heard = {}, []
         self.rtt, self.push_delay = 0.002, 0.0
         self.lost_pushes = self.late_pushes = self.lost_answers = self.zipped = 0.0
@@ -587,6 +587,8 @@ class World:
             parts = self.parts.setdefault((person.id, q["file_id"]), {})
             parts[q["file_part"]] = data
             return True
+        if name in self.anywhere:
+            return self.anywhere[name](key, person, q)
         if name == "upload.getFile":
             return self.file_part(key, q)
         if key.dc != person.dc:

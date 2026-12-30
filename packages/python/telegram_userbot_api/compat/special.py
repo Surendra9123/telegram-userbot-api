@@ -973,6 +973,7 @@ class Special(Extras):
             return answer
         finally:
             task.cancel()
+            await asyncio.wait({task})
 
     async def _fetched(self, file_id: str, path: str, size: int, progress: Any = None, more: Any = ()) -> None:
         work = self.request("downloadFile", {"file_id": file_id, "path": path})

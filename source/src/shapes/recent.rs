@@ -5,14 +5,97 @@
 
 use super::reply::replied;
 use crate::accounts::peers::Peers;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::collections::{HashMap, VecDeque};
+use std::hash::{Hash, Hasher};
 
 const REMEMBERED: usize = 5000;
 const REMEMBERED_BYTES: usize = 256 << 10;
 const REFERENCES: usize = 5000;
 const POLLS: usize = 500;
+const CONTENTS: usize = 10_000;
 const REPLIED: &str = "replied";
+const MIX: u64 = 0x9e37_79b9_7f4a_7c15;
+
+#[derive(Default)]
+struct Quick(u64);
+
+impl Hasher for Quick {
+    fn write(&mut self, bytes: &[u8]) {
+        for part in bytes.chunks(8) {
+            let mut word = [0; 8];
+            word[..part.len()].copy_from_slice(part);
+            self.write_u64(u64::from_le_bytes(word));
+        }
+    }
+
+    fn write_u64(&mut self, word: u64) {
+        let wide = u128::from((self.0.rotate_left(23) ^ word).wrapping_add(MIX)) * u128::from(MIX);
+        self.0 = wide as u64 ^ (wide >> 64) as u64;
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+fn is_around(name: &str) -> bool {
+    matches!(
+        name,
+        "chat"
+            | "outgoing"
+            | "from"
+            | "sender_chat"
+            | "sender_business_bot"
+            | "sender_tag"
+            | "via_bot"
+            | "date"
+            | "edit_date"
+            | "edit_hidden"
+            | "reactions"
+            | "views"
+            | "forwards"
+            | "reply_to_message"
+            | "forward_origin"
+            | "author_signature"
+            | "sender_boost_count"
+            | "is_mentioned"
+            | "has_protected_content"
+            | "direct_messages_topic"
+            | "web_page"
+            | "link_preview_options"
+    )
+}
+
+fn is_changing(name: &str) -> bool {
+    matches!(name, "file_id" | "thumbnail" | "voter_count" | "total_voter_count" | "chosen_option_ids" | "correct_option_ids" | "explanation" | "explanation_entities")
+}
+
+fn feed(value: &Value, is_left_out: fn(&str) -> bool, into: &mut Quick) {
+    match value {
+        Value::Object(all) => {
+            for (name, value) in all.iter().filter(|(name, _)| !is_left_out(name)) {
+                name.hash(into);
+                feed(value, is_changing, into);
+            }
+            into.write_u8(1);
+        }
+        Value::Array(all) => {
+            all.iter().for_each(|one| feed(one, is_left_out, into));
+            into.write_u8(2);
+        }
+        Value::String(text) => text.hash(into),
+        Value::Number(number) => number.hash(into),
+        Value::Bool(yes) => yes.hash(into),
+        Value::Null => into.write_u8(3),
+    }
+}
+
+fn place_of(chat: i64, message: i64) -> u32 {
+    let mut out = Quick::default();
+    (chat, message).hash(&mut out);
+    out.finish() as u32
+}
 
 #[derive(Default)]
 pub struct Recent {
@@ -22,6 +105,8 @@ pub struct Recent {
     references: HashMap<i64, Box<[u8]>>,
     learned: VecDeque<i64>,
     polls: HashMap<i64, Box<str>>,
+    contents: HashMap<u32, u32>,
+    noted: VecDeque<u32>,
 }
 
 impl Recent {
@@ -40,6 +125,21 @@ impl Recent {
 
     pub fn message(&self, chat: i64, message: i64) -> Option<Value> {
         self.stored(chat, message).map(|(message, _)| message)
+    }
+
+    pub fn content(&self, chat: i64, message: i64) -> Option<u32> {
+        self.contents.get(&place_of(chat, message)).copied()
+    }
+
+    fn note(&mut self, place: u32, message: &Value) {
+        let mut content = Quick::default();
+        feed(message, is_around, &mut content);
+        if self.contents.insert(place, content.finish() as u32).is_none() {
+            self.noted.push_back(place);
+            if self.noted.len() > CONTENTS {
+                self.noted.pop_front().map(|old| self.contents.remove(&old));
+            }
+        }
     }
 
     fn stored(&self, chat: i64, message: i64) -> Option<(Value, Option<i64>)> {
@@ -90,13 +190,16 @@ impl Recent {
 
     pub fn put(&mut self, chat: i64, message: &Value) {
         let key = (chat, message["message_id"].as_i64().unwrap_or(0));
-        let mut short = message.clone();
-        if let Some(m) = short.as_object_mut() {
-            if let Some(reply) = m.remove("reply_to_message") {
-                m.insert(REPLIED.into(), reply["message_id"].clone());
+        self.note(place_of(key.0, key.1), message);
+        let short = match message.as_object().filter(|m| m.contains_key("reply_to_message")) {
+            Some(all) => {
+                let mut short: Map<_, _> = all.iter().filter(|(name, _)| *name != "reply_to_message").map(|(name, value)| (name.clone(), value.clone())).collect();
+                short.insert(REPLIED.into(), message["reply_to_message"]["message_id"].clone());
+                Value::Object(short).to_string()
             }
-        }
-        let short = short.to_string().into_boxed_str();
+            None => message.to_string(),
+        };
+        let short = short.into_boxed_str();
         self.bytes += short.len();
         match self.all.insert(key, short) {
             Some(old) => self.bytes -= old.len(),

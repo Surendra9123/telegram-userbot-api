@@ -9,7 +9,7 @@ nav_order: 1.1
 The package brings the finished program along. There is nothing to compile, no server to start and nothing else to install. It works on Linux, Windows and macOS with Python 3.9 or newer.
 
 ```bash
-pip install telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.5.0
+pip install telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.6.0
 ```
 
 ## The first program
@@ -186,6 +186,7 @@ An error in a handler is printed and the program goes on. After an outage it con
 | `skip_updates` | `False` | leave out what arrived while the program was not running |
 | `sleep_threshold` | `60` | the longest break in seconds that is waited for by itself |
 | `workers` | `16` | how many handlers without `async` run at the same time |
+| `in_order` | `False` | the messages of a chat [one after the other](handlers.md#one-after-the-other) |
 | `workdir` | the current folder | [where the folder of the account is](#where-login-and-files-are) |
 | `download_dir` | `downloads` in the current folder | where `download()` puts files |
 | `plugins` | | a folder with files full of [handlers](handlers.md#several-files) |
@@ -207,7 +208,7 @@ app.download(message, "/tmp/first.jpg")  # /tmp/first.jpg
 
 The folder of the account, here `/data/logins/shop`, holds everything that belongs to the login. While the program is stopped you can move it to another place or another computer. Never use a copy at the same time as the first one, Telegram ends such a login.
 
-Without `download_dir` a relative path counts from the current folder.
+Without `download_dir` a relative path counts from the current folder. If the task that waits for a download is cancelled, also by `asyncio.wait_for`, the download ends and the unfinished file is deleted.
 
 ## Several accounts
 

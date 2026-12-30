@@ -379,6 +379,7 @@ A date is a Unix time: the seconds since 1970.
 | Type | |
 |---|---|
 | [Update](types/updates.md#update) | One update |
+| [RawUpdate](types/updates.md#rawupdate) | What Telegram has sent, unchanged |
 | [DeletedMessages](types/updates.md#deletedmessages) | Messages were deleted |
 | [DeletedScheduledMessages](types/updates.md#deletedscheduledmessages) | Planned messages were deleted or sent |
 | [Album](types/updates.md#album) | Photos or files that were sent together, once for all of them |

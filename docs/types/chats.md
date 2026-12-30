@@ -148,6 +148,7 @@ A chat with a person, a group, a supergroup or a channel.
 | `has_forum_tabs`? | true or false | Topics are shown as tabs |
 | `has_forum_sidebar`? | true or false | Topics are shown at the side |
 | `has_direct_messages_group`? | true or false | People can write to the channel |
+| `denied_permissions`? | list of texts | What members of the group may not do, with the names of [ChatPermissions](#chatpermissions). Empty if they may do everything, missing if it is not known |
 | `member_count`? | number | How many members it has. Only from `getChat` and `getSimilarChats` |
 | `missing_user_ids`? | list of numbers | Who could not be added because of their privacy settings. Only from `createGroup` |
 | `administrator_rights`? | [ChatAdministratorRights](members.md#chatadministratorrights) | What this account may do there. Only from `getChat` |

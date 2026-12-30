@@ -35,7 +35,7 @@ app.onUserStatus(filters.user("@friend"), (update) => console.log(update.user.fu
 | Python | JavaScript | When |
 |---|---|---|
 | `on_message` | `onMessage` | a new message, also in channels |
-| `on_edited_message` | `onEditedMessage` | a message was changed |
+| `on_edited_message` | `onEditedMessage` | a message was changed. [Reactions are no change](updates.md#differences-from-the-bot-api) |
 | `on_deleted_messages` | `onDeletedMessages` | messages were deleted |
 | `on_album` | `onAlbum` | several photos or files sent together, once for all of them |
 | `on_message_reaction` | `onMessageReaction` | somebody reacted to one of your messages |
@@ -150,6 +150,23 @@ app.onMessage(filters.incoming, (message) => count(message), { group: -1 });
 
 {: .note }
 Because a function can stop an update, actions in later groups wait for it. Put functions that see everything, such as a log, into a **later** group than your actions, and the actions keep their full speed.
+
+## One after the other
+
+Several handlers run at the same time, so a slow one does not hold up the others. When many messages come at once, a later message can therefore be ready before an earlier one of the same chat. If the order matters:
+
+```python
+app = Client("my_account", in_order=True)
+```
+
+```js
+const app = new Client("my_account", { inOrder: true });
+```
+
+Then the next message of a chat waits until the handlers of the one before are done. Other chats do not wait. An answer that `ask` or `listen` waits for is let through. Messages that still wait when the program is stopped are not handled.
+
+{: .note }
+With this setting a handler that never ends, such as a loop that sends something every minute, holds up its chat for good. Start such work in a thread or task of its own.
 
 ## Wait for an answer
 

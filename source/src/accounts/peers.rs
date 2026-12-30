@@ -3,6 +3,7 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
+use crate::methods::chats::members::denied;
 use crate::schema::encode::{number, Book, Side, Trouble};
 use crate::utils;
 use serde_json::{json, Map, Value};
@@ -12,6 +13,7 @@ use std::collections::HashMap;
 pub const CHANNEL_BASE: i64 = 1_000_000_000_000;
 const SEEN: usize = 10_000;
 const DAY: u32 = 24 * 60;
+const DENIED: &str = "denied_permissions";
 pub const DATES_AT_ONCE: usize = 2000;
 
 pub type News = Vec<(i64, Option<String>)>;
@@ -246,6 +248,20 @@ impl Peers {
         news
     }
 
+    pub fn learn_rights(&mut self, update: &Value) -> News {
+        let Some((id, old)) = chat_id_of(&update["peer"]).and_then(|id| Some((id, self.all.get(&id)?))) else { return Vec::new() };
+        let mut data = old.data();
+        let rights = denied(&update["default_banned_rights"]);
+        if data["type"] == "channel" || data[DENIED] == rights {
+            return Vec::new();
+        }
+        data[DENIED] = rights;
+        let peer = Peer::new(old.hash, &data);
+        let news = vec![(id, Some(peer.stored()))];
+        self.put(id, peer, &data);
+        news
+    }
+
     pub fn user(&self, id: i64) -> Value {
         let mut out = Map::new();
         out.insert("id".into(), id.into());
@@ -278,6 +294,9 @@ impl Peers {
             if data[name] == true {
                 out.insert(name.into(), true.into());
             }
+        }
+        if let Some(rights) = data.get(DENIED) {
+            out.insert(DENIED.into(), rights.clone());
         }
         Value::Object(out)
     }
@@ -358,6 +377,7 @@ fn describe(item: &Value) -> Option<(i64, Option<i64>, Value)> {
     };
     let text = |name: &str| item.get(name).filter(|v| v.as_str().is_some_and(|s| !s.is_empty())).cloned();
     let yes = |name: &str| (item[name] == true).then_some(Value::Bool(true));
+    let rights = || item.get("default_banned_rights").filter(|r| r.is_object()).map(denied);
     let full = match item["_"].as_str()? {
         "user" => {
             take("type", Some("private".into()));
@@ -372,6 +392,7 @@ fn describe(item: &Value) -> Option<(i64, Option<i64>, Value)> {
         "chat" | "chatForbidden" => {
             take("type", Some("group".into()));
             take("title", text("title"));
+            take(DENIED, rights());
             -id
         }
         "channel" | "channelForbidden" => {
@@ -379,6 +400,7 @@ fn describe(item: &Value) -> Option<(i64, Option<i64>, Value)> {
             take("title", text("title"));
             take("is_forum", yes("forum"));
             take("is_direct_messages", yes("monoforum"));
+            take(DENIED, rights().filter(|_| item["broadcast"] != true));
             -CHANNEL_BASE - id
         }
         "community" | "communityForbidden" => {

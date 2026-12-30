@@ -9,7 +9,7 @@ nav_order: 1.2
 The package brings the finished program along. There is nothing to compile, no server to start and no other package to install. It works on Linux, Windows and macOS with Node.js 20.19 or newer. Types for TypeScript are included.
 
 ```bash
-npm install https://github.com/Surendra9123/telegram-userbot-api/releases/download/v0.5.0/telegram-userbot-api-0.5.0.tgz
+npm install https://github.com/Surendra9123/telegram-userbot-api/releases/download/v0.6.0/telegram-userbot-api-0.6.0.tgz
 ```
 
 ## The first program
@@ -158,6 +158,7 @@ An error in a handler is printed and the program goes on. After an outage it con
 | `parseMode` | plain text | `"HTML"` or `"MarkdownV2"` |
 | `skipUpdates` | `false` | leave out what arrived while the program was not running |
 | `sleepThreshold` | `60` | the longest break in seconds that is waited for by itself |
+| `inOrder` | `false` | the messages of a chat [one after the other](handlers.md#one-after-the-other) |
 | `workdir` | the current folder | [where the folder of the account is](#where-login-and-files-are) |
 | `downloadDir` | `downloads` in the current folder | where `download()` puts files |
 | `plugins` | | a folder with files full of [handlers](handlers.md#several-files) |

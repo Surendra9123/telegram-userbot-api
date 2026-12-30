@@ -14,7 +14,7 @@ from .bound import ContinuePropagation, StopPropagation
 from .handlers import ALL, Handler, run
 
 log = logging.getLogger(__name__)
-LINK = "connection"
+LINK, RAW = "connection", "raw_update"
 SHAPES = {
     "message": "Message", "channel_post": "Message", "edited_message": "Message", "edited_channel_post": "Message", "business_message": "Message", "edited_business_message": "Message", "guest_message": "Message",
     "callback_query": "CallbackQuery", "inline_query": "InlineQuery", "chosen_inline_result": "ChosenInlineResult", "pre_checkout_query": "PreCheckoutQuery", "shipping_query": "ShippingQuery",
@@ -81,7 +81,12 @@ class Dispatcher:
     async def listen(self, skip: bool = False) -> None:
         self.kinds = self.wanted()
         log.debug("[%s] Wants the updates %s", self.client.name, ", ".join(self.kinds))
-        await self.client.engine.ask("receiveUpdates", {"allowed_updates": list(self.kinds), "skip_waiting": skip}, self.client.account)
+        few = self.client.raw_updates
+        which = {"allowed_updates": list(self.kinds)} if few is None or RAW not in self.kinds else {"handlers": [
+            {"id": 1, "kinds": [kind for kind in self.kinds if kind != RAW]},
+            {"id": 2, "kinds": [RAW], "filter": ["or", ["in", "update._", *few], ["in", "update.message._", *few]]},
+        ]}
+        await self.client.engine.ask("receiveUpdates", {**which, "skip_waiting": skip}, self.client.account)
 
     async def stop(self, clear_handlers: bool = True) -> None:
         await self.told(self.client.stop_handler)
@@ -133,7 +138,7 @@ class Dispatcher:
     def take(self, update: Dict[str, Any]) -> None:
         if LINK in update:
             self.linked(bool(update[LINK].get("is_connected")))
-        elif self.is_open:
+        elif self.is_open and update.get("my_chat_member", {}).get("chat", {}).get("type") != "private":
             self.updates_queue.put_nowait(update)
 
     def linked(self, is_up: bool) -> None:
@@ -160,11 +165,11 @@ class Dispatcher:
 
     async def parsed(self, kind: str, raw: Dict[str, Any]) -> Tuple[Any, ...]:
         client = self.client
-        if kind == "raw":
+        if kind == RAW:
             from .raw import read
 
             users, chats = ({one["id"]: read(one) for one in raw.get(name, [])} for name in ("users", "chats"))
-            return read(raw.get("update", raw)), users, chats
+            return read(raw["update"]), users, chats
         if kind in ("deleted_messages", "deleted_business_messages"):
             return (deleted(raw, client),)
         if client.fetch_replies:

@@ -83,6 +83,7 @@ One line each. The answer has the same `id`, which can be anything:
 | `params` | its parameters, the same as over HTTP |
 | `id` | comes back with the answer. Requests run at the same time, so answers can arrive in another order |
 | `account` | the user id of the account. Only needed if several are logged in |
+| `dc` | only for `raw/…`: the number of the data center that gets the request. Usually left out. Needed if Telegram answers with `FILE_MIGRATE_4` or the like |
 
 Errors look like those [over HTTP](requests.md#errors): `{"id":1,"ok":false,"error_code":400,"description":"…"}`.
 
@@ -93,7 +94,8 @@ These are different from the HTTP server:
 | `login` | the steps of [Log in](login.md#from-your-own-program). You can ignore the token |
 | `receiveUpdates` | from now on every update comes as a line of its own. `allowed_updates` as in `getUpdates`, or `handlers`, see [below](#handlers). With `skip_waiting` everything that came before is left out; the answer comes as soon as that point is known, and everything that is sent after the answer arrives |
 | `runHandler` | carries out the actions of a handler that needed an answer first: `handler`, `update` |
-| `downloadFile` | saves `file_id` as the file `path` |
+| `downloadFile` | saves `file_id` as the file `path`. Until it is complete, the file is called `path` with `.part` at the end |
+| `cancelDownload` | ends a download. `id` is the `id` of its `downloadFile` request. Its `.part` file is gone when the answer comes, and `downloadFile` itself answers with an error. `false` if no such download is running |
 | `raw/…` | [any method of Telegram](raw.md), for example `raw/messages.getHistory` |
 | `admin/…` | the [admin methods](public.md#admin-methods), for example `admin/getAccounts`. They need no key here |
 

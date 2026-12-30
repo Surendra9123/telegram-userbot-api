@@ -68,11 +68,34 @@ If that program ever dies, the clients start it again and go on where they were.
 telegram-userbot-api share ~/.local/share/telegram_userbot_api keep
 ```
 
+## Voice chats with py-tgcalls
+
+[py-tgcalls](https://github.com/pytgcalls/pytgcalls) works with this client. It looks for a package with the name `pyrogram`, so the two lines have to come before its import:
+
+```python
+from telegram_userbot_api.compat import as_pyrogram
+as_pyrogram()
+
+from pyrogram import Client
+from pytgcalls import PyTgCalls
+
+app = Client("music", session_string="…", raw_updates=[
+    "UpdateGroupCall", "UpdateGroupCallParticipants", "UpdateGroupCallMessage", "UpdateDeleteGroupCallMessages",
+    "UpdateGroupCallEncryptedMessage", "UpdateGroupCallChainBlocks", "UpdatePhoneCall", "UpdatePhoneCallSignalingData",
+    "UpdateMessageID", "UpdateChannel", "UpdateChat", "MessageService",
+])
+calls = PyTgCalls(app)
+```
+
+`raw_updates` can be left out. It says which raw updates `on_raw_update` gets, by name or by class, such as `raw.types.UpdateChat`. The others are sorted out before they reach Python, which saves a lot of work in an account with busy chats. `MessageService` stands for the service messages in `UpdateNewMessage` and `UpdateNewChannelMessage`. The list above is all that py-tgcalls 4.0.0rc1 uses. Without `raw_updates` everything comes, as in Kurigram. Other handlers are not affected.
+
 ## What is different
 
 * **The login.** Old `.session` files are not read. Give `session_string` once, for a user or a bot: `export_session_string()` of the old program writes it. Or log in again, a bot does that by itself with its token. The old program must no longer run.
 * **`file_id`.** Those saved by Pyrogram, Kurigram or the Bot API work here. The ones you get here are longer and work only here.
 * `export_session_string()` gives a string that Pyrogram and Kurigram read as well. [Never use it in two places at once](login.md#take-a-login-with-you).
-* The inside of a Kurigram client does not exist here: no `client.session`, no `client.media_sessions`, and of `client.storage` only `get_peer_by_id()`. If you had code that repairs a connection, put `await app.reconnect()` in its place. It is rarely needed, the connection repairs itself.
+* The inside of a Kurigram client does not exist here: no `client.session`, and of `client.storage` only `get_peer_by_id()`. If you had code that repairs a connection, put `await app.reconnect()` in its place. It is rarely needed, the connection repairs itself.
+* To call a raw method in another data center, use `client.media_sessions.get(dc_id).invoke(…)`. There is always a session for it, the program connects and logs in there by itself. `Session` and `Auth` from `compat.session` can be used in the same way, but there is no key in them.
+* As in Kurigram, several handlers run at the same time, and a later message can be ready before an earlier one. `workers=1` handles everything one after the other.
 * `proxy`, `transport` and `protocol_factory` work, with [more kinds of proxies](proxies.md).
 * `init_connection_params`, `connection_factory`, `storage_engine`, `in_memory`, `takeout`, `device_model`, `app_version` and the sizes of caches are accepted and ignored.

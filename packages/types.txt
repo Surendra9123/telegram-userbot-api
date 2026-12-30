@@ -76,6 +76,7 @@ is_topic_message:bool? It is in a topic of a forum
 -- State
 edit_date:int? When it was changed the last time
 edit_hidden:bool? Apps do not show that it was changed, usual for changes by bots
+edit_unconfirmed:bool? The version before is not known here, so perhaps only views or reactions have changed
 views:int? How often the post was seen
 forwards:int? How often it was forwarded
 reactions:ReactionCount[]? The reactions to it
@@ -662,6 +663,7 @@ has_automatic_translation:bool? Posts are translated by themselves
 has_forum_tabs:bool? Topics are shown as tabs
 has_forum_sidebar:bool? Topics are shown at the side
 has_direct_messages_group:bool? People can write to the channel
+denied_permissions:str[]? What members of the group may not do, with the names of [ChatPermissions](#chatpermissions). Empty if they may do everything, missing if it is not known
 member_count:int? How many members it has. Only from `getChat` and `getSimilarChats`
 missing_user_ids:int[]? Who could not be added because of their privacy settings. Only from `createGroup`
 administrator_rights:ChatAdministratorRights? What this account may do there. Only from `getChat`
@@ -2635,6 +2637,12 @@ shared_widget_query:WidgetQuery? A shared widget is put into a chat
 stopped_message_generation:StoppedGeneration? Somebody does not want to see the rest of a message that is being written
 -- For everybody
 raw:Object? What Telegram has sent, unchanged
+raw_update:RawUpdate? The same, with the people and chats it names
+
+RawUpdate: What Telegram has sent, unchanged
+update:Object The update
+users:Object[] The people it names, as far as Telegram has described them
+chats:Object[] The same for groups and channels
 
 DeletedMessages: Messages were deleted
 message_ids:int[] Their numbers

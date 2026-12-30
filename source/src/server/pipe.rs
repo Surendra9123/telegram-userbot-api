@@ -6,7 +6,8 @@
 use super::admin;
 use super::http::{alone, body_of, Server};
 use crate::accounts::{signin, Account, ApiError};
-use crate::engine::{pause, HEARD_AT};
+use crate::engine::network::book;
+use crate::engine::{beside, pause, HEARD_AT, TEST};
 use crate::files::download::{self, Found};
 use crate::files::source::Source;
 use crate::files::upload::upload;
@@ -19,10 +20,10 @@ use crate::{methods, updates};
 use bytes::Bytes;
 use serde_json::{json, Map, Value};
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead, BufWriter, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 #[cfg(unix)]
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt};
@@ -64,6 +65,35 @@ pub struct Pipe {
     broken: Notify,
     turns: Semaphore,
     reading: RefCell<HashMap<i64, Wanted>>,
+    loading: RefCell<HashMap<String, oneshot::Sender<oneshot::Sender<()>>>>,
+}
+
+thread_local! {
+    static PARTS: RefCell<HashSet<PathBuf>> = RefCell::default();
+}
+
+struct Part(PathBuf);
+
+impl Part {
+    fn of(path: &Path) -> Self {
+        PARTS.with_borrow_mut(|open| {
+            let named = |number: u32| {
+                let mut name = path.as_os_str().to_owned();
+                name.push(if number > 1 { format!(".{number}.part") } else { ".part".into() });
+                PathBuf::from(name)
+            };
+            let part = (1..).map(named).find(|part| !open.contains(part)).unwrap_or_default();
+            open.insert(part.clone());
+            Part(part)
+        })
+    }
+}
+
+impl Drop for Part {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+        PARTS.with_borrow_mut(|open| open.remove(&self.0));
+    }
 }
 
 fn read(lines: mpsc::Sender<Vec<u8>>) {
@@ -217,7 +247,7 @@ impl Talk {
 impl Pipe {
     fn over(server: Rc<Server>, home: PathBuf, out: UnboundedSender<Line>, is_shared: bool) -> Rc<Self> {
         let turns = Semaphore::new(AT_ONCE as usize);
-        Rc::new(Pipe { server, home, out, is_shared, is_broken: Cell::new(false), is_ending: Cell::new(false), cut_at: Cell::new(None), broken: Notify::new(), turns, reading: RefCell::default() })
+        Rc::new(Pipe { server, home, out, is_shared, is_broken: Cell::new(false), is_ending: Cell::new(false), cut_at: Cell::new(None), broken: Notify::new(), turns, reading: RefCell::default(), loading: RefCell::default() })
     }
 
     pub fn new(server: Rc<Server>, home: PathBuf) -> Rc<Self> {
@@ -294,7 +324,11 @@ impl Pipe {
 
     async fn request(self: &Rc<Self>, line: &[u8]) {
         let (id, result) = match serde_json::from_slice(line) {
-            Ok(Value::Object(mut given)) => (given.remove("id").unwrap_or_default(), alone(self.server.clone(), self.clone().answer(given)).await),
+            Ok(Value::Object(mut given)) => {
+                let id = given.remove("id").unwrap_or_default();
+                let done = alone(self.server.clone(), self.clone().answer(id.to_string(), given)).await;
+                (id, done)
+            }
             Ok(_) => (Value::Null, Err(ApiError::bad("a request must be a JSON object"))),
             Err(e) => (Value::Null, Err(ApiError::bad(format!("can't parse the JSON of the request: {e}")))),
         };
@@ -304,9 +338,10 @@ impl Pipe {
         self.say(format!("{{\"id\":{id},{}\n", &body_of(&result)[1..])).await;
     }
 
-    async fn answer(self: Rc<Self>, mut given: Map<String, Value>) -> Result<String, ApiError> {
+    async fn answer(self: Rc<Self>, id: String, mut given: Map<String, Value>) -> Result<String, ApiError> {
         let method = given.remove("method").and_then(|m| m.as_str().map(str::to_string)).ok_or_else(|| ApiError::bad("method not specified"))?;
         let account = given.remove("account").filter(|a| !a.is_null());
+        let dc = given.remove("dc").filter(|dc| !dc.is_null());
         let all = match given.remove("params") {
             None | Some(Value::Null) => Map::new(),
             Some(Value::Object(all)) => all,
@@ -316,6 +351,9 @@ impl Pipe {
             return Err(ApiError::bad(format!("a request has no field {odd}, parameters of the method belong into params")));
         }
         let (app, params) = (&self.server.app, Params { all, files: Files::default() });
+        if dc.is_some() && !method.starts_with("raw/") {
+            return Err(ApiError::bad("only raw methods can go to a data center of your choice"));
+        }
         if method.eq_ignore_ascii_case("login") {
             return signin::handle(app, &params).await.map(|v| v.to_string());
         }
@@ -325,13 +363,16 @@ impl Pipe {
         let me = self.account(account.as_ref())?;
         let _pass = me.enter()?;
         if let Some(method) = method.strip_prefix("raw/") {
-            return methods::raw(&me, method, params).await;
+            let known = |dc: &i32| (1..TEST).contains(dc) && book::is_home(beside(me.home(), *dc));
+            let dc = dc.map(|dc| number(&dc).and_then(|n| i32::try_from(n).ok()).filter(known).ok_or_else(|| ApiError::bad(format!("there is no data center {dc}"))));
+            return methods::raw(&me, method, params, dc.transpose()?).await;
         }
         let (shown, began) = (methods::shown(&params), utils::now());
         let done = match method.to_ascii_lowercase().as_str() {
             "receiveupdates" => self.receive(me.clone(), &params).await,
             "runhandler" => run_handler(me.clone(), &params).await,
-            "downloadfile" => self.download(&me, &params).await,
+            "downloadfile" => self.download(id, &me, &params).await,
+            "canceldownload" => self.cancel(&params).await,
             "uploadfile" => send_file(&me, &params).await,
             "logout" | "exportsessionstring" => return Box::pin(self.leave(&me, &method, params)).await,
             _ => return methods::run(&me, &method, params).await,
@@ -464,17 +505,35 @@ impl Pipe {
         }
     }
 
-    async fn download(&self, me: &Rc<Account>, params: &Params) -> Result<String, ApiError> {
+    async fn download(&self, id: String, me: &Rc<Account>, params: &Params) -> Result<String, ApiError> {
+        let (stop, stopped) = oneshot::channel();
+        self.loading.borrow_mut().insert(id.clone(), stop);
+        let done = tokio::select! {
+            done = self.load(me, params) => done,
+            Ok(told) = stopped => {
+                let _: Result<(), ()> = oneshot::Sender::send(told, ());
+                return Err(ApiError::bad("the download was cancelled"));
+            }
+        };
+        self.loading.borrow_mut().remove(&id);
+        done
+    }
+
+    async fn cancel(&self, params: &Params) -> Result<String, ApiError> {
+        let id = params.whole("id")?.ok_or_else(|| ApiError::bad("id not specified"))?;
+        let Some(stop) = self.loading.borrow_mut().remove(&id.to_string()) else { return Ok("false".into()) };
+        let (told, ended) = oneshot::channel();
+        Ok((stop.send(told).is_ok() && ended.await.is_ok()).to_string())
+    }
+
+    async fn load(&self, me: &Rc<Account>, params: &Params) -> Result<String, ApiError> {
         let file = media::file_id(me, &params.text("file_id").ok_or_else(|| ApiError::bad("file_id not specified"))?)?;
         media::small_enough(me, &file)?;
         let path = self.home.join(params.text("path").ok_or_else(|| ApiError::bad("path not specified"))?);
         let found = download::whole(me, file).await?;
-        let mut part = path.clone().into_os_string();
-        part.push(".part");
-        let size = save(&part, found).await.and_then(|size| std::fs::rename(&part, &path).map(|_| size)).map_err(|e| {
-            let _ = std::fs::remove_file(&part);
-            ApiError::bad(format!("{} cannot be written: {e}", path.display()))
-        })?;
+        let part = Part::of(&path);
+        let size = save(&part.0, found).await.and_then(|size| std::fs::rename(&part.0, &path).map(|_| size));
+        let size = size.map_err(|e| ApiError::bad(format!("{} cannot be written: {e}", path.display())))?;
         Ok(json!({ "path": path.to_string_lossy(), "file_size": size }).to_string())
     }
 }
@@ -494,7 +553,7 @@ async fn run_handler(me: Rc<Account>, params: &Params) -> Result<String, ApiErro
     Ok("true".into())
 }
 
-async fn save(path: &std::ffi::OsStr, found: Found) -> std::io::Result<u64> {
+async fn save(path: &Path, found: Found) -> std::io::Result<u64> {
     let mut file = File::create(path)?;
     let mut size = 0;
     let mut add = |data: Bytes| {

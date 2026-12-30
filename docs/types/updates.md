@@ -1,6 +1,6 @@
 ---
 title: Updates
-description: "What a program is told without asking. Which kinds there are and how to get them: [Updates](../updates.md) and [Handlers](../handlers.md): Update, DeletedMessages, DeletedScheduledMessages, Album, MessageReaction, MessageReactionCount, …"
+description: "What a program is told without asking. Which kinds there are and how to get them: [Updates](../updates.md) and [Handlers](../handlers.md): Update, RawUpdate, DeletedMessages, DeletedScheduledMessages, Album, MessageReaction, …"
 parent: Types
 nav_order: 15
 generated: true
@@ -11,6 +11,7 @@ generated: true
 What a program is told without asking. Which kinds there are and how to get them: [Updates](../updates.md) and [Handlers](../handlers.md). A `?` means: the field is only there if there is something to say.
 
 * [Update](#update)
+* [RawUpdate](#rawupdate)
 * [DeletedMessages](#deletedmessages)
 * [DeletedScheduledMessages](#deletedscheduledmessages)
 * [Album](#album)
@@ -107,6 +108,7 @@ One update. Beside `update_id` it has exactly one more field, and the name of th
 | Field | Type | Meaning |
 |---|---|---|
 | `raw`? | object | What Telegram has sent, unchanged |
+| `raw_update`? | [RawUpdate](#rawupdate) | The same, with the people and chats it names |
 {: .fields }
 
 **Answer of** [`getUpdates`](../bot-methods.md#sending-files-and-updates) (a list)
@@ -123,6 +125,17 @@ One update. Beside `update_id` it has exactly one more field, and the name of th
   }
 }
 ```
+
+## RawUpdate
+
+What Telegram has sent, unchanged.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `update` | object | The update |
+| `users` | list of object | The people it names, as far as Telegram has described them |
+| `chats` | list of object | The same for groups and channels |
+{: .fields }
 
 ## DeletedMessages
 

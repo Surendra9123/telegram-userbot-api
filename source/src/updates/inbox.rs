@@ -3,6 +3,7 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
+use super::alone;
 use super::kinds::{CONNECTION, Memory};
 use super::rules::{Handler, Handlers};
 use super::webhook::Hook;
@@ -164,7 +165,7 @@ impl Line {
         for step in std::mem::take(&mut self.waiting) {
             let is_forced = forced.is_some_and(|began| step.at < began);
             if step.count == 0 && step.pts == self.pts {
-                let body = step.update.clone().unwrap_or(Value::Null);
+                let body = step.update.clone().map_or(Value::Null, alone);
                 if !self.still.contains(&body) {
                     self.still.push(body);
                     ready.push(step);

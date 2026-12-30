@@ -479,6 +479,11 @@ impl Account {
         self.keep(news);
     }
 
+    pub fn learn_rights(&self, update: &Value) {
+        let news = self.peers.borrow_mut().learn_rights(update);
+        self.keep(news);
+    }
+
     fn keep(&self, news: peers::News) -> usize {
         let all: Vec<Change> = news.into_iter().map(|(id, data)| data.map_or(Change::Forget(id), |data| Change::Peer(id, data))).collect();
         let count = all.len();
@@ -570,7 +575,7 @@ impl Account {
         Ok(answer)
     }
 
-    async fn with_names<T>(&self, work: impl Fn(&Peers) -> Result<T, Trouble>) -> Result<T, ApiError> {
+    pub async fn with_names<T>(&self, work: impl Fn(&Peers) -> Result<T, Trouble>) -> Result<T, ApiError> {
         let mut tried = Vec::new();
         loop {
             let done = work(&self.peers.borrow());

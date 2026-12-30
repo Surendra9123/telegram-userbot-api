@@ -16,6 +16,7 @@ pub mod stories;
 pub mod table;
 
 use crate::accounts::{Account, ApiError};
+use crate::files;
 use crate::methods::bots::business;
 use crate::methods::params::Params;
 use crate::storage::Change;
@@ -202,9 +203,13 @@ async fn itself(me: &Rc<Account>, method: &str, p: &Params) -> Result<Option<Val
     }))
 }
 
-pub async fn raw(me: &Rc<Account>, method: &str, params: Params) -> Result<String, ApiError> {
-    let (given, began) = (shown(&params), utils::now());
-    let done = me.call(method, &Value::Object(params.all)).await.map(|v| v.to_string());
+pub async fn raw(me: &Rc<Account>, method: &str, params: Params, dc: Option<i32>) -> Result<String, ApiError> {
+    let (given, began, all) = (shown(&params), utils::now(), Value::Object(params.all));
+    let done = match dc {
+        Some(dc) => Box::pin(files::elsewhere(me, dc, method, &all)).await,
+        None => me.call(method, &all).await,
+    };
+    let done = done.map(|v| v.to_string());
     noted(me, method, given, began, done)
 }
 

@@ -178,5 +178,12 @@ all.__dict__["layer"] = int(rows()[1:].split("\n", 1)[0])
 sys.modules.update({one.__name__: one for one in (base, core, all)})
 
 
+def type_of(given: Any) -> str:
+    known = small(given) if isinstance(given, str) and made(f"types.{big(given)}") else given._name if getattr(given, "QUALNAME", "").startswith("types.") else None
+    if not known:
+        raise TypeError(f"raw_updates needs types of raw.types or their names, not {given!r}")
+    return known
+
+
 def method_of(query: Any) -> Optional[str]:
     return query._name if isinstance(query, TLObject) and query.QUALNAME.startswith("functions.") else None

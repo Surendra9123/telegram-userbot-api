@@ -50,6 +50,8 @@ Both take the token from the variable `TOKEN`, see [Examples](examples.md).
 
 The answer is Telegram's own, with the name of every object in `_`. "Types in answers" lists them all.
 
+Requests go to the data center of the account. [Without a server](pipe.md#requests), the field `dc` sends one to another data center.
+
 ## Examples
 
 A message with bold text. Positions are counted in UTF-16 units, so most emoji count as two:

@@ -497,6 +497,13 @@ def permissions(owner: Object, value: Any) -> Any:
     return one("ChatPermissions", owner._raw, owner) if status == "restricted" else None
 
 
+def default_permissions(owner: Object, value: Any) -> Any:
+    denied = owner._raw.get("denied_permissions")
+    if value is None and denied is not None:
+        value = {name: name not in denied for name in types.ChatPermissions._fields if name != "can_send_media_messages"}
+    return one("ChatPermissions", value, owner)
+
+
 def completed_by(owner: Object, _: Any) -> Any:
     raw = owner._raw
     return one("Chat", raw.get("completed_by_chat") or raw.get("completed_by_user"), owner)

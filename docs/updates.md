@@ -36,6 +36,7 @@ nav_order: 8
 | `gift_craft_failed` | on request: a gift could not be made out of others | [GiftCraftFailed](types/money.md#giftcraftfailed) |
 | `connection` | on request: the connection to Telegram was lost or is there again | [Connection](types/updates.md#connection) |
 | `raw` | on request: everything as Telegram sends it | object |
+| `raw_update` | on request: the same, together with the users and chats that are mentioned in it | [RawUpdate](types/updates.md#rawupdate) |
 
 And for [bots](bots.md), as in the Bot API. They also get `poll` and `chat_join_request` without asking:
 
@@ -85,7 +86,9 @@ Telegram does not tell user accounts everything it tells bots:
 * `media_type` names the kind of media, also for kinds this API has no details for.
 * `service_type` names the kind of a service message.
 * `reply_to_message` is complete if the message was seen since the start, otherwise it has only `message_id`, `chat` and `date: 0`.
-* `edit_hidden` marks an edit that Telegram's apps do not show as one, such as most edits by bots. If only views or reactions changed, there is no `edited_message` for a user account.
+* `edit_hidden` marks an edit that Telegram's apps do not show as one, such as most edits by bots.
+* A reaction or a new number of views is no `edited_message`, although Telegram sends both in the same way as an edit. To tell them apart, the program compares the message with what it was before. It remembers the last 10,000 messages of each account until it is stopped.
+* `edit_unconfirmed` marks an `edited_message` that could not be compared, because the message is older than that. Something else than its content may have changed. This happens with posts in channels and with messages of other bots, not with those of people.
 
 ## Missed and waiting updates
 

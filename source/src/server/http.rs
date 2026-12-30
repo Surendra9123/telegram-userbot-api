@@ -248,7 +248,7 @@ async fn answer(server: Rc<Server>, parts: &[&str], head: &Parts, body: &mut Inc
     if raw {
         return alone(server, async move {
             let _pass = pass;
-            methods::raw(&account, &method, params).await
+            methods::raw(&account, &method, params, None).await
         })
         .await;
     }

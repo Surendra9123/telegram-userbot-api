@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 NAMES = Path(__file__).with_name("tables") / "errors.txt"
 WITH_TEXT = ("APNS_VERIFY_CHECK_", "INTEGRITY_CHECK_CLASSIC_", "RECAPTCHA_CHECK_")
 NUMBER = re.compile(r"_(\d+)")
+TEXTS = {"FILE_MIGRATE_X": "The file to be accessed is currently stored in DC{value}"}
 OWN = {
     "chat not found": "PEER_ID_INVALID", "user not found": "PEER_ID_INVALID", "bot not found": "PEER_ID_INVALID", "message not found": "MESSAGE_ID_INVALID", "message text is empty": "MESSAGE_EMPTY",
     "message to edit not found": "MESSAGE_ID_INVALID", "message to delete not found": "MESSAGE_ID_INVALID", "message to be replied not found": "REPLY_MESSAGE_ID_INVALID",
@@ -96,7 +97,7 @@ def __getattr__(name: str) -> Any:
     first = next((name[:-n] for n, end in ((3, str(code)), (1, "X")) if about and name.endswith(end) and name[:-n] in _names), "")
     bases = (named(first), group) if first else (group,)
     words = "".join(f" {part.lower()}" if part != "X" else " {value}" for part in about.split("_"))[1:]
-    more = {"CODE": code, "__module__": __name__, "NAME": re.sub(r"(?<=[a-z])(?=[A-Z])", " ", _groups[code]), **({"ID": about, "MESSAGE": f"{words[:1].upper()}{words[1:]}"} if about else {})}
+    more = {"CODE": code, "__module__": __name__, "NAME": re.sub(r"(?<=[a-z])(?=[A-Z])", " ", _groups[code]), **({"ID": about, "MESSAGE": TEXTS.get(about) or f"{words[:1].upper()}{words[1:]}"} if about else {})}
     globals()[name] = type(name, bases, more)
     return globals()[name]
 

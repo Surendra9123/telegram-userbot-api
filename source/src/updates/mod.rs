@@ -17,14 +17,14 @@ use crate::engine::network::book;
 use crate::engine::session::Event;
 use crate::engine::{pause, TEST};
 use crate::methods::params::{Files, Params};
-use crate::shapes::message::says_the_same;
+use crate::shapes::message::may_change_quietly;
 use crate::storage::Change;
 use crate::utils::{self, log};
 use crate::methods;
 use inbox::{BOT, COMMON, Held, Mark, QUERY, Step, Wanted};
 use rules::{Handler, Handlers};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use tokio::sync::mpsc;
 
@@ -35,6 +35,7 @@ const CHANNEL_LIMIT: i32 = 100;
 const RETRY_MAX: f64 = 5.0;
 const SHOW_REFUSED_AFTER: f64 = 5.0;
 const STATE: &str = " state";
+const AROUND: &str = " around";
 const COMPLETED_WITHIN: f64 = 5.0;
 const WITH_REPLY: [&str; 4] = ["message", "edited_message", "channel_post", "edited_channel_post"];
 
@@ -144,6 +145,10 @@ pub fn take(me: &Account, mut value: Value, first: bool, own: bool) {
             if me.inbox.borrow().wants("chat_updated") {
                 note_chats(&mut value);
             }
+            if me.inbox.borrow().wants("raw_update") && !own {
+                let (users, chats) = (value["users"].take(), value["chats"].take());
+                value["updates"].as_array_mut().into_iter().flatten().for_each(|u| surround(u, &users, &chats));
+            }
             if let Value::Array(all) = value["updates"].take() {
                 if own {
                     all.iter().for_each(|u| mark(me, u));
@@ -168,6 +173,27 @@ fn note_chats(value: &mut Value) {
             update[STATE] = chat.clone();
         }
     }
+}
+
+fn named_in(value: &Value, name: &str, ids: &mut HashSet<i64>) {
+    match value {
+        Value::Object(all) => all.iter().for_each(|(name, value)| named_in(value, name, ids)),
+        Value::Array(all) => all.iter().for_each(|one| named_in(one, name, ids)),
+        Value::Number(id) if name.ends_with("_id") || name.ends_with("_by") || name == "users" => ids.extend(id.as_i64()),
+        _ => {}
+    }
+}
+
+fn surround(update: &mut Value, users: &Value, chats: &Value) {
+    let mut ids = HashSet::new();
+    named_in(update, "", &mut ids);
+    let those = |all: &Value| all.as_array().into_iter().flatten().filter(|one| one["id"].as_i64().is_some_and(|id| ids.contains(&id))).cloned().collect::<Vec<_>>();
+    update[AROUND] = json!([those(users), those(chats)]);
+}
+
+pub fn alone(mut update: Value) -> Value {
+    [STATE, AROUND].iter().for_each(|name| drop(update.as_object_mut().and_then(|u| u.remove(*name))));
+    update
 }
 
 pub fn affected(me: &Account, channel: Option<i64>, answer: &Value) {
@@ -195,6 +221,7 @@ fn one(me: &Account, update: Value, first: bool, own: bool) {
     match update["_"].as_str() {
         Some("updateDcOptions") => book::learn_more(me.home() > TEST, &update["dc_options"]),
         Some("updateConfig") => book::ask_again(me.home() > TEST),
+        Some("updateChatDefaultBannedRights") => me.learn_rights(&update),
         _ => {}
     }
     if update["_"] == "updateChannelTooLong" {
@@ -244,7 +271,6 @@ fn report(me: &Account, place: i64, pts: Option<i64>, update: Value) {
 }
 
 fn tell(me: &Account, place: i64, pts: Option<i64>, mut update: Value, held: bool) {
-    let state = update.as_object_mut().and_then(|u| u.remove(STATE)).unwrap_or_default();
     let name = update["_"].as_str().unwrap_or("").to_string();
     crate::debug!("[{}] Telegram sent {name} {} of {}", me.id, pts.unwrap_or(0), named(place));
     let message = &update["message"];
@@ -268,9 +294,18 @@ fn tell(me: &Account, place: i64, pts: Option<i64>, mut update: Value, held: boo
         }
         marks.into_iter().for_each(|m| inbox.mark(m));
     }
+    let [state, mut around] = [STATE, AROUND].map(|name| update.as_object_mut().and_then(|u| u.remove(name)).unwrap_or_default());
     if me.inbox.borrow().wants("raw") {
         push(me, "raw", &update);
     }
+    if me.inbox.borrow().wants("raw_update") {
+        let [users, chats] = [0, 1].map(|i| around.get_mut(i).map_or_else(|| json!([]), Value::take));
+        let mut body = json!({ "users": users, "chats": chats });
+        body["update"] = update;
+        push(me, "raw_update", &body);
+        update = body["update"].take();
+    }
+    let message = &update["message"];
     let kind = match name.as_str() {
         "updateNewMessage" | "updateNewChannelMessage" if message["post"] == true => "channel_post",
         "updateNewMessage" | "updateNewChannelMessage" => "message",
@@ -279,14 +314,22 @@ fn tell(me: &Account, place: i64, pts: Option<i64>, mut update: Value, held: boo
         "updateEditMessage" | "updateEditChannelMessage" => "edited_message",
         name => return kinds::others(me, name, &update, state),
     };
-    let before = (!me.is_bot && message["edit_hide"] == true).then(|| me.inbox.borrow().recent.message(chat_id_of(&message["peer_id"])?, message["id"].as_i64()?)).flatten();
-    let Some(body) = me.message(message) else {
+    let is_quiet = name.starts_with("updateEdit") && (message["edit_hide"] == true || !message["edit_date"].is_i64());
+    let content = || me.inbox.borrow().recent.content(chat_id_of(&message["peer_id"])?, message["id"].as_i64()?);
+    let before = if is_quiet { content() } else { None };
+    let Some(mut body) = me.message(message) else {
         crate::debug!("[{}] {name} has no message that can be shown", me.id);
         return;
     };
-    if before.is_some_and(|old| says_the_same(&old, &body)) {
-        crate::debug!("[{}] {name} changes nothing in the message and is not reported", me.id);
-        return;
+    if is_quiet {
+        let is_same = if before.is_some() { before == content() } else { !may_change_quietly(&body, me.id) };
+        if is_same {
+            crate::debug!("[{}] {name} changes nothing in the message and is not reported", me.id);
+            return;
+        }
+        if before.is_none() {
+            body["edit_unconfirmed"] = true.into();
+        }
     }
     if kind == "message" || kind == "channel_post" {
         kinds::collect(me, &body);
@@ -589,16 +632,24 @@ fn missed(me: &Rc<Account>, place: i64, answer: &mut Value) -> usize {
     if me.inbox.borrow().is_skipping() {
         return 0;
     }
+    let (users, chats) = (answer["users"].take(), answer["chats"].take());
+    let is_wanted = me.inbox.borrow().wants("raw_update");
+    let whole = |mut update: Value| {
+        if is_wanted {
+            surround(&mut update, &users, &chats);
+        }
+        update
+    };
     let count = ["new_messages", "other_updates"].iter().filter_map(|name| answer[*name].as_array()).map(Vec::len).sum();
     if let Value::Array(messages) = answer["new_messages"].take() {
         for message in messages {
             let channel = chat_id_of(&message["peer_id"]).is_some_and(|id| id < -CHANNEL_BASE);
             let name = if channel { "updateNewChannelMessage" } else { "updateNewMessage" };
-            report(me, place, None, json!({ "_": name, "message": message }));
+            report(me, place, None, whole(json!({ "_": name, "message": message })));
         }
     }
     if let Value::Array(updates) = answer["other_updates"].take() {
-        for update in updates {
+        for update in updates.into_iter().map(whole) {
             let there = place_of(&update);
             if update["_"] == "updateChannelTooLong" || there != place && update["pts_count"].is_i64() || me.is_bot && update["query_id"].is_i64() && !update["qts"].is_i64() {
                 one(me, update, true, false);

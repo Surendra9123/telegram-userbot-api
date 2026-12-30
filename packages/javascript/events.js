@@ -72,6 +72,8 @@ export class Desk {
   #placed = new Map();
   #number = 0;
   #expected = new Set();
+  #lines = new Map();
+  inOrder = false;
 
   constructor(client, ask) {
     this.#client = client;
@@ -123,9 +125,23 @@ export class Desk {
     return heard.map(([id, { kinds, filter, group, steps = [] }]) => ({ id, group, kinds, filter: filter?.rule, actions: steps.map(ready) }));
   }
 
-  async take(update, numbers) {
+  take(update, numbers) {
     const kind = Object.keys(update).find((name) => name !== "update_id");
     const what = wrap(update[kind], SHAPES[kind] ?? "Object", this.#client);
+    const chat = this.inOrder && (update[kind].chat ?? update[kind].message?.chat)?.id;
+    if (!chat) return this.#handOut(update, kind, what, numbers);
+    const isAsked = (number) => this.#placed.get(Math.abs(number))?.group === FIRST;
+    const asked = numbers.filter(isAsked);
+    const taken = asked.length && this.#handOut(update, kind, what, asked);
+    const usual = numbers.filter((number) => !isAsked(number));
+    const lines = this.#lines;
+    const isOver = () => lines !== this.#lines && !log("a message was still waiting for its turn and is not handled");
+    const line = Promise.all([taken, lines.get(chat)]).then(([isTaken]) => isTaken || isOver() || this.#handOut(update, kind, what, usual)).then(() => lines.get(chat) === line && lines.delete(chat));
+    lines.set(chat, line);
+    return line;
+  }
+
+  async #handOut(update, kind, what, numbers) {
     let done;
     for (const number of numbers) {
       const handler = this.#placed.get(Math.abs(number));
@@ -146,11 +162,12 @@ export class Desk {
         else await handler.call(what, this.#client);
       } catch (problem) {
         if (problem instanceof ContinuePropagation) continue;
-        if (problem instanceof StopPropagation) return;
+        if (problem instanceof StopPropagation) return true;
         await this.failed(problem, what);
       }
       if (!handler.life) done = handler.group;
     }
+    return false;
   }
 
   async failed(problem, what) {
@@ -211,6 +228,7 @@ export class Desk {
 
   close() {
     for (const end of [...this.#expected]) end(new ApiError("the client has stopped"));
+    this.#lines = new Map();
   }
 }
 

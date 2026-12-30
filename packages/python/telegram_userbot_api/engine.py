@@ -17,6 +17,7 @@ import threading
 import time
 from collections import deque
 from concurrent.futures import Future
+from contextlib import suppress
 from functools import partial
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -136,6 +137,8 @@ class Engine:
         why = self.last_words[-1] if self.last_words else "the program has ended"
         with self.lock:
             lost, self.answers = list(self.answers.values()), {}
+            with suppress(OSError, ValueError):
+                process.stdin.close()
         for _, future, _ in lost:
             future.set_exception(OutcomeUnknown(why + UNKNOWN) if self.worked else ApiError(why))
         if self.ending or not self.worked:
@@ -190,6 +193,12 @@ class Engine:
         request = {"method": method, "params": given.ready}
         self._send(request if account is None else {**request, "account": account}, future, shape)
         return future
+
+    def cancel(self, future: "Future[Any]") -> None:
+        with self.lock:
+            found = [(number, request.get("account")) for number, (request, waiting, _) in self.answers.items() if waiting is future]
+        for number, account in found:
+            self.ask("cancelDownload", {"id": number}, account=account)
 
     def stop(self) -> None:
         with self.lock:

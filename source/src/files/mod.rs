@@ -219,7 +219,7 @@ pub async fn elsewhere(me: &Rc<Account>, dc: i32, method: &str, params: &Value) 
     if dc == me.home() {
         return me.call(method, params).await;
     }
-    let (def, body) = me.app.schema.write_method(method, params, &*me.peers.borrow()).map_err(|e| ApiError::bad(format!("{e:?}")))?;
+    let (def, body) = me.with_names(|book| me.app.schema.write_method(method, params, book)).await?;
     let data = through(me, dc, Rc::new(quiet(&body))).await?;
     me.app.schema.read(&def.gives, &data).map_err(|e| ApiError::new(500, format!("Internal Server Error: {e}")))
 }

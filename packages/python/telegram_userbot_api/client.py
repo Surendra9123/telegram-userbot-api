@@ -17,8 +17,11 @@ import signal
 import sys
 import threading
 import time
+from collections import deque
 from concurrent.futures import Future, InvalidStateError
 from concurrent.futures import TimeoutError as NotYet
+from contextlib import suppress
+from functools import partial
 from pathlib import Path
 from queue import SimpleQueue
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple, Union
@@ -35,6 +38,8 @@ from .types import User
 
 SHAPES = {kind: one.shape for one in Handler.__subclasses__() for kind in one.kinds}
 FIRST = -(2 ** 60)
+CANCELLED_REST = 1
+LAST_REST = 2
 ENDINGS = {"photo": "jpg", "video": "mp4", "animation": "mp4", "video_note": "mp4", "audio": "mp3", "voice": "ogg", "sticker": "webp"}
 WITH_FILES = ("document", "photo", "video", "animation", "audio", "voice", "video_note", "sticker")
 WHERE = "https://my.telegram.org"
@@ -57,6 +62,13 @@ def result_of(future: "Future[Any]") -> Any:
         except NotYet:
             if future.done():
                 return future.result()
+
+
+def chat_in(update: Dict[str, Any]) -> Optional[int]:
+    for place in (update, update.get("message")):
+        if isinstance(place, dict) and isinstance(place.get("chat"), dict):
+            return place["chat"].get("id")
+    return None
 
 
 def finished(value: Any = None) -> "Future[Any]":
@@ -120,6 +132,34 @@ class Workers:
     def end(self) -> None:
         for _ in range(self.count):
             self.jobs.put(None)
+
+
+class Lines:
+    def __init__(self) -> None:
+        self.waiting: "Dict[int, deque[Callable[[Callable[[], None]], None]]]" = {}
+        self.lock = threading.Lock()
+
+    def add(self, chat: int, job: Callable[[Callable[[], None]], None]) -> None:
+        with self.lock:
+            if chat in self.waiting:
+                return self.waiting[chat].append(job)
+            self.waiting[chat] = deque()
+        job(partial(self._next, chat))
+
+    def _next(self, chat: int) -> None:
+        with self.lock:
+            if not self.waiting[chat]:
+                del self.waiting[chat]
+                return
+            job = self.waiting[chat].popleft()
+        job(partial(self._next, chat))
+
+    def end(self) -> int:
+        with self.lock:
+            left = sum(map(len, self.waiting.values()))
+            for line in self.waiting.values():
+                line.clear()
+        return left
 
 
 class Pages:
@@ -189,6 +229,7 @@ class Client(Methods, Handlers):
         skip_updates: bool = False,
         sleep_threshold: float = 60,
         workers: int = 16,
+        in_order: bool = False,
         workdir: Union[str, "os.PathLike[str]"] = ".",
         download_dir: Union[None, str, "os.PathLike[str]"] = None,
         plugins: Union[None, str, Dict[str, Any]] = None,
@@ -199,7 +240,8 @@ class Client(Methods, Handlers):
         self.bot_token, self.phone_number, self.password, self.session_string = bot_token, phone_number, password, session_string
         self.proxy, self.transport, self.test_mode = proxy, transport, test_mode
         self.parse_mode, self.skip_updates, self.sleep_threshold, self.workers = parse_mode, skip_updates, sleep_threshold, workers
-        self.plugins = plugins
+        self.plugins, self.in_order = plugins, in_order
+        self._lines: Optional[Lines] = None
         self._engine: Optional[Engine] = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._own_loop = False
@@ -258,7 +300,12 @@ class Client(Methods, Handlers):
         whole = str(target.absolute())
         if not self._engine:
             self._start()
-        return result_of(self._engine.ask("downloadFile", {"file_id": file_id, "path": whole}, lambda _: whole, self._account))
+        engine = self._engine
+        work = engine.ask("downloadFile", {"file_id": file_id, "path": whole}, lambda _: whole, self._account)
+        found = result_of(work)
+        if isinstance(found, asyncio.Future):
+            found.add_done_callback(lambda one: engine.cancel(work) if one.cancelled() else None)
+        return found
 
     def on_update(self, kinds: Union[str, Iterable[str]], filters: Optional[Callable[..., Any]] = None, group: int = 0) -> Actions:
         def make(callback: Optional[Callable[..., Any]], wanted: Any) -> Handler:
@@ -302,31 +349,47 @@ class Client(Methods, Handlers):
         kind = next((name for name in update if name != "update_id"), "")
         steps = [(abs(number), number > 0, *self._placed[abs(number)]) for number in numbers if abs(number) in self._placed]
         if steps:
-            self._deal(shaped(update[kind], SHAPES.get(kind, ""), self), steps)
+            what, chat = shaped(update[kind], SHAPES.get(kind, ""), self), chat_in(update[kind]) if self._lines else None
+            self._deal(what, steps) if chat is None else self._queue(chat, what, steps)
 
-    def _deal(self, what: Any, steps: List[Tuple[int, bool, Handler, int]]) -> None:
+    def _queue(self, chat: int, what: Any, steps: List[Tuple[int, bool, Handler, int]]) -> None:
+        asked, usual = [step for step in steps if step[3] == FIRST], [step for step in steps if step[3] != FIRST]
+        if not asked:
+            return self._lines.add(chat, partial(self._deal, what, usual))
+        taken = self._spawn(self._hand_out(what, asked, self._aside))
+        if taken:
+            self._lines.add(chat, lambda done: taken.add_done_callback(lambda _: done() if taken.cancelled() or taken.exception() or taken.result() else self._deal(what, usual, done)))
+
+    def _deal(self, what: Any, steps: List[Tuple[int, bool, Handler, int]], done: Optional[Callable[[], None]] = None) -> None:
         if not any(not handler.simple for _, _, handler, _ in steps):
-            self._workers.add(self._hand_over, what, steps)
+            self._workers.add(self._hand_over, what, steps, done)
         else:
-            self._spawn(self._hand_out(what, steps, self._aside))
+            work = self._spawn(self._hand_out(what, steps, self._aside))
+            if done and work:
+                work.add_done_callback(lambda _: self._loop.call_later(CANCELLED_REST, done) if work.cancelled() else done())
 
-    def _spawn(self, work: Any) -> None:
+    def _spawn(self, work: Any) -> "Optional[Future[Any]]":
         try:
             future = asyncio.run_coroutine_threadsafe(work, self._loop)
         except RuntimeError:
             return work.close()
         self._tasks.add(future)
         future.add_done_callback(self._tasks.discard)
+        return future
 
-    def _hand_over(self, what: Any, steps: List[Tuple[int, bool, Handler, int]]) -> None:
-        tests.at_once(self._hand_out(what, steps))
+    def _hand_over(self, what: Any, steps: List[Tuple[int, bool, Handler, int]], done: Optional[Callable[[], None]] = None) -> None:
+        try:
+            tests.at_once(self._hand_out(what, steps))
+        finally:
+            if done:
+                done()
 
     async def _aside(self, function: Callable[..., Any], *given: Any) -> Any:
         future: "Future[Any]" = Future()
         self._workers.add(run_into, future, function, *given)
         return await asyncio.wrap_future(future)
 
-    async def _hand_out(self, what: Any, steps: List[Tuple[int, bool, Handler, int]], aside: tests.Aside = None) -> None:
+    async def _hand_out(self, what: Any, steps: List[Tuple[int, bool, Handler, int]], aside: tests.Aside = None) -> bool:
         done = None
         for number, sure, handler, group in steps:
             if done == group:
@@ -343,11 +406,12 @@ class Client(Methods, Handlers):
             except ContinuePropagation:
                 continue
             except StopPropagation:
-                return
+                return True
             except Exception as problem:
                 await self._failed(problem, what, aside)
             if not isinstance(handler, LifeHandler):
                 done = group
+        return False
 
     async def _run_one(self, number: int, handler: Handler, what: Any, aside: tests.Aside) -> None:
         log.debug("%s is called", handler)
@@ -460,7 +524,7 @@ class Client(Methods, Handlers):
                     self.add_handler(handler, group)
                 self._plugged = True
             self._ended, self._heard, self._tasks, self._account = Future(), [], set(), None
-            self._workers = Workers(self.workers)
+            self._workers, self._lines = Workers(self.workers), Lines() if self.in_order else None
             self._loop = loop_here()
             self._own_loop = not self._loop
             if self._own_loop:
@@ -589,10 +653,21 @@ class Client(Methods, Handlers):
     def _close(self) -> None:
         for future in list(self._expected):
             settle(future, problem=ApiError("the client has stopped"))
+        left = self._lines.end() if self._lines else 0
+        if left:
+            log.warning("%d messages were still waiting for their turn and are not handled", left)
         self._workers.end()
         if self._own_loop:
+            with suppress(NotYet):
+                asyncio.run_coroutine_threadsafe(self._end_tasks(), self._loop).result(LAST_REST)
             self._loop.call_soon_threadsafe(self._loop.stop)
         settle(self._ended)
+
+    async def _end_tasks(self) -> None:
+        tasks = asyncio.all_tasks() - {asyncio.current_task()}
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     def idle(self) -> Any:
         ended = self._ended

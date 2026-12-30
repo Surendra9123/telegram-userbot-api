@@ -212,7 +212,7 @@ class Engine:
         finally:
             self.coming_back = None
 
-    async def ask(self, method: str, params: Dict[str, Any], account: Optional[int] = None) -> Any:
+    async def ask(self, method: str, params: Dict[str, Any], account: Optional[int] = None, dc: Optional[int] = None) -> Any:
         if self.wire is None:
             if not self.is_wanted:
                 raise ConnectionError("Client has not been started yet")
@@ -226,9 +226,16 @@ class Engine:
         about: Dict[str, Any] = {"id": number, "method": method, "params": params}
         if account is not None:
             about["account"] = account
+        if dc is not None:
+            about["dc"] = dc
         wire.write(json.dumps(about, separators=(",", ":")).encode() + b"\n")
         try:
             answer = await future
+        except asyncio.CancelledError:
+            if method == "downloadFile" and self.wire is wire:
+                with suppress(errors.RPCError):
+                    await self.ask("cancelDownload", {"id": number}, account)
+            raise
         finally:
             self.answers.pop(number, None)
         if log.isEnabledFor(logging.DEBUG):

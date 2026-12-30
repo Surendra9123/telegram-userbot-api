@@ -16,7 +16,7 @@ import sys
 import warnings
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Dict, List as Listing, Optional
+from typing import Any, Dict, Iterable, List as Listing, Optional
 
 from ..program import place
 from . import calls, enums, errors, raw, types
@@ -24,6 +24,7 @@ from .calls import both
 from .dispatcher import Dispatcher, decorators
 from .link import Engine, names_for
 from .objects import chat
+from .session import Sessions
 from .special import Special
 
 log = logging.getLogger(__name__)
@@ -70,9 +71,7 @@ class Storage:
             answer = await self._client.request("resolvePeer", {"chat_id": int(peer_id), "local": True})
         except errors.BadRequest:
             raise KeyError(f"ID not found: {peer_id}") from None
-        if peer_id == self._client.account:
-            return raw.types.InputPeerUser(user_id=peer_id, access_hash=int(answer["access_hash"]))
-        return raw.read(answer["input_peer"])
+        return self._client._peer_in(answer)
 
 
 class Client(Special):
@@ -87,7 +86,7 @@ class Client(Special):
         self, name: str, api_id: Any = None, api_hash: Optional[str] = None, *, bot_token: Optional[str] = None, session_string: Optional[str] = None, phone_number: Optional[str] = None, phone_code: Optional[str] = None,
         password: Optional[str] = None, hide_password: bool = False, lang_code: str = LANG_CODE, proxy: Any = None, transport: Optional[str] = None, protocol_factory: Any = None, test_mode: bool = False, workers: int = WORKERS,
         workdir: Any = None, folder: Any = None, download_dir: Any = None, plugins: Any = None, parse_mode: Any = enums.ParseMode.DEFAULT, no_updates: Optional[bool] = None, skip_updates: bool = True, sleep_threshold: float = SLEEP_THRESHOLD,
-        client_platform: Any = None, link_preview_options: Any = None, fetch_replies: bool = True, **unused: Any,
+        client_platform: Any = None, link_preview_options: Any = None, fetch_replies: bool = True, raw_updates: Optional[Iterable[Any]] = None, **unused: Any,
     ) -> None:
         for odd in set(unused) - UNUSED:
             raise TypeError(f"Client() got an unexpected keyword argument {odd!r}")
@@ -98,6 +97,8 @@ class Client(Special):
         self.download_dir = place(download_dir).absolute() if download_dir else None
         self.no_updates, self.skip_updates, self.sleep_threshold = no_updates, skip_updates, sleep_threshold
         self.client_platform, self.link_preview_options, self.fetch_replies = client_platform or enums.ClientPlatform.OTHER, link_preview_options, fetch_replies
+        self.raw_updates = None if raw_updates is None else [raw.type_of(one) for one in raw_updates]
+        self.media_sessions = Sessions(self)
         self.transport = transport or TRANSPORTS.get(getattr(protocol_factory, "__name__", str(protocol_factory or "")))
         self.executor = ThreadPoolExecutor(max(workers, 1), thread_name_prefix="Handler")
         self.dispatcher = Dispatcher(self)
@@ -141,14 +142,14 @@ class Client(Special):
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
-    async def request(self, method: str, params: Optional[Dict[str, Any]] = None, sleep_threshold: Optional[float] = None, retries: Optional[int] = None, timeout: Optional[float] = None) -> Any:
+    async def request(self, method: str, params: Optional[Dict[str, Any]] = None, sleep_threshold: Optional[float] = None, retries: Optional[int] = None, timeout: Optional[float] = None, dc: Optional[int] = None) -> Any:
         if self.engine is None:
             raise ConnectionError("Client has not been started yet")
         most = self.sleep_threshold if sleep_threshold is None else sleep_threshold
         left = RETRIES if retries is None else retries
         while True:
             try:
-                return await asyncio.wait_for(self.engine.ask(method, params or {}, self.account), timeout)
+                return await asyncio.wait_for(self.engine.ask(method, params or {}, self.account, dc), timeout)
             except (errors.FloodWait, errors.FloodPremiumWait) as wait:
                 if not isinstance(wait.value, int) or wait.value > most >= 0 or left <= 0:
                     raise
@@ -396,6 +397,9 @@ class Client(Special):
 
     @both
     async def invoke(self, query: Any, retries: Any = None, timeout: Any = None, sleep_threshold: Any = None, retry_delay: Any = None, recaptcha_token: Any = None, business_connection_id: Any = None) -> Any:
+        return await self._ask_raw(query, retries, timeout, sleep_threshold)
+
+    async def _ask_raw(self, query: Any, retries: Any = None, timeout: Any = None, sleep_threshold: Any = None, dc: Optional[int] = None) -> Any:
         if not self.is_connected:
             raise ConnectionError("Client has not been started yet")
         method = raw.method_of(query)
@@ -403,7 +407,12 @@ class Client(Special):
             raise TypeError("invoke() needs a function of raw.functions")
         params = raw.written(query)
         del params["_"]
-        return raw.read(await self.request("raw/" + method, params, sleep_threshold, retries, timeout))
+        return raw.read(await self.request("raw/" + method, params, sleep_threshold, retries, timeout, dc))
+
+    def _peer_in(self, answer: Dict[str, Any]) -> Any:
+        if answer["input_peer"]["_"] == "inputPeerSelf":
+            return raw.types.InputPeerUser(user_id=self.account, access_hash=int(answer["access_hash"]))
+        return raw.read(answer["input_peer"])
 
     @both
     async def resolve_peer(self, peer_id: Any) -> Any:
@@ -414,7 +423,7 @@ class Client(Special):
         given = chat(peer_id) if isinstance(peer_id, str) else peer_id
         by_phone = isinstance(given, str) and given.startswith("+")
         answer = await self.request("resolvePeer", {"phone_number" if by_phone else "chat_id": given})
-        return raw.read(answer["input_peer"])
+        return raw.read(answer["input_peer"]) if given == "me" else self._peer_in(answer)
 
     async def _authorize(self, use_qr: bool) -> None:
         ask = lambda words, hidden=False: asyncio.get_running_loop().run_in_executor(None, getpass.getpass if hidden else input, words)

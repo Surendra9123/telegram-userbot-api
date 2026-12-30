@@ -59,8 +59,9 @@ export class Client {
   #ended;
   #end = () => {};
 
-  constructor(name = "my_account", { apiId, apiHash, botToken, phoneNumber, password, sessionString, proxy, transport, testMode = false, parseMode, skipUpdates = false, sleepThreshold = 60, workdir = ".", downloadDir, plugins } = {}) {
+  constructor(name = "my_account", { apiId, apiHash, botToken, phoneNumber, password, sessionString, proxy, transport, testMode = false, parseMode, skipUpdates = false, sleepThreshold = 60, inOrder = false, workdir = ".", downloadDir, plugins } = {}) {
     Object.assign(this, { name, apiId, apiHash, phoneNumber, transport, testMode, parseMode, skipUpdates, sleepThreshold, plugins });
+    this.#desk.inOrder = inOrder;
     this.#desk.changed = () => this.#engine && this.#listen();
     for (const [secret, value] of Object.entries({ botToken, password, sessionString, proxy })) Object.defineProperty(this, secret, { value });
     this.folder = placeOf(isAbsolute(name) ? name : join(workdir, name));
@@ -203,7 +204,7 @@ export class Client {
       this.#plugged = true;
       const keys = await this.#keys(terminal);
       engine = new Engine(this.folder, keys, this.sleepThreshold, {
-        onUpdate: (update, numbers) => this.#desk.take(update, numbers),
+        onUpdate: (update, numbers) => this.#engine === engine && this.#desk.take(update, numbers),
         onProblem: (problem) => this.#desk.problem(problem),
         onRestart: () => this.#listen(true),
       });

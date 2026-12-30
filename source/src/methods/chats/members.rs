@@ -85,16 +85,21 @@ pub async fn forget_member(me: &Rc<Account>, params: &Params) -> Result<Value, A
     repeat(me, "channels.deleteParticipantHistory", ask).await
 }
 
-pub fn permissions(banned: &Value) -> Map<String, Value> {
+fn all_with_off(banned: &Value) -> impl Iterator<Item = (&'static str, bool)> + '_ {
     let is = |name: &str| banned[name] == true;
-    let mut out = Map::new();
-    for (name, there) in PERMISSIONS {
-        let media = MEDIA.contains(&name);
-        let sending = name.starts_with("can_send") || name == "can_add_web_page_previews";
-        let off = is("view_messages") || sending && is("send_messages") || media && is("send_media") || there.iter().any(|n| is(n));
-        out.insert(name.into(), (!off).into());
-    }
-    out
+    let (nothing, no_words, no_media) = (is("view_messages"), is("send_messages"), is("send_media"));
+    PERMISSIONS.iter().map(move |(name, there)| {
+        let sending = || name.starts_with("can_send") || *name == "can_add_web_page_previews";
+        (*name, nothing || no_words && sending() || no_media && MEDIA.contains(name) || there.iter().any(|n| is(n)))
+    })
+}
+
+pub fn permissions(banned: &Value) -> Map<String, Value> {
+    all_with_off(banned).map(|(name, is_off)| (name.into(), (!is_off).into())).collect()
+}
+
+pub fn denied(banned: &Value) -> Value {
+    all_with_off(banned).filter(|(_, is_off)| *is_off).map(|(name, _)| Value::from(name)).collect()
 }
 
 pub fn rights_given(params: &Params) -> Value {

@@ -134,6 +134,7 @@ A message in a chat. Also one Telegram writes itself, such as "Anna has joined t
 |---|---|---|
 | `edit_date`? | number | When it was changed the last time |
 | `edit_hidden`? | true or false | Apps do not show that it was changed, usual for changes by bots |
+| `edit_unconfirmed`? | true or false | The version before is not known here, so perhaps only views or reactions have changed |
 | `views`? | number | How often the post was seen |
 | `forwards`? | number | How often it was forwarded |
 | `reactions`? | list of [ReactionCount](#reactioncount) | The reactions to it |
