@@ -10,7 +10,7 @@ The package brings the finished program along. There is nothing to compile, no s
 
 ::: python
 ```bash
-pip install telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v%version%
+pip install --force-reinstall telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v%version%
 ```
 :::
 
@@ -20,7 +20,7 @@ npm install https://github.com/Surendra9123/telegram-userbot-api/releases/downlo
 ```
 :::
 
-It works on Linux, Windows and macOS with {{Python 3.9||Node.js 20.19}} or newer. {{||Types for TypeScript are included.}}
+It works on Linux, Windows and macOS with {{Python 3.9||Node.js 20.19}} or newer. {{||Types for TypeScript are included.}} The same command replaces an older version.
 
 ## Write the first program
 

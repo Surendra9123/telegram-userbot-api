@@ -16,8 +16,10 @@ The methods are the same everywhere: over 500, named like those of the Bot API.
 ## Python
 
 ```bash
-pip install telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.7.1
+pip install --force-reinstall telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.7.1
 ```
+
+The same command replaces an older version.
 
 ```python
 from telegram_userbot_api import Client, filters

@@ -169,7 +169,7 @@ jobs:
           cat > notes.md <<END
           **Python** (3.9 or newer)
 
-              pip install telegram-userbot-api --no-index --find-links $files/expanded_assets/$GITHUB_REF_NAME
+              pip install --force-reinstall telegram-userbot-api --no-index --find-links $files/expanded_assets/$GITHUB_REF_NAME
 
           **JavaScript** (Node.js 20.19 or newer)
 
