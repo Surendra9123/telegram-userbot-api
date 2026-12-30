@@ -189,11 +189,11 @@ mod unix {
         File::open(".")
     }
 
-    pub async fn told_to_stop(by_hand: bool) {
+    pub async fn told_to_stop(by_hand: bool) -> &'static str {
         let (Ok(mut end), Ok(mut key)) = (signal(SignalKind::terminate()), signal(SignalKind::interrupt())) else { return std::future::pending().await };
         tokio::select! {
-            _ = end.recv() => {}
-            _ = async { while key.recv().await.is_some() && !by_hand {} } => {}
+            _ = end.recv() => "the signal SIGTERM",
+            _ = async { while key.recv().await.is_some() && !by_hand {} } => "Ctrl+C",
         }
     }
 }
@@ -280,11 +280,11 @@ mod windows {
         OpenOptions::new().write(true).create(true).truncate(false).open("userbot_api.lock")
     }
 
-    pub async fn told_to_stop(by_hand: bool) {
+    pub async fn told_to_stop(by_hand: bool) -> &'static str {
         let (Ok(mut key), Ok(mut end)) = (ctrl_c(), ctrl_close()) else { return std::future::pending().await };
         tokio::select! {
-            _ = end.recv() => {}
-            _ = async { while key.recv().await.is_some() && !by_hand {} } => {}
+            _ = end.recv() => "the closed window",
+            _ = async { while key.recv().await.is_some() && !by_hand {} } => "Ctrl+C",
         }
     }
 }

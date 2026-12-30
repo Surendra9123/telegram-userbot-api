@@ -29,8 +29,8 @@ There are four ways to use it, all with the same methods. **Only the last one ne
 
 | | Install | For |
 |---|---|---|
-| [Python](docs/python.md) | `pip install telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.3.0` | the easiest start, works like Pyrogram |
-| [JavaScript](docs/javascript.md) | `npm install https://github.com/Surendra9123/telegram-userbot-api/releases/download/v0.3.0/telegram-userbot-api-0.3.0.tgz` | the same for Node.js, with types |
+| [Python](docs/python.md) | `pip install telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.4.0` | the easiest start, works like Pyrogram |
+| [JavaScript](docs/javascript.md) | `npm install https://github.com/Surendra9123/telegram-userbot-api/releases/download/v0.4.0/telegram-userbot-api-0.4.0.tgz` | the same for Node.js, with types |
 | [The program itself](docs/pipe.md) | unpack one [file](https://github.com/Surendra9123/telegram-userbot-api/releases/latest) | every other language, **without a server**: your program starts it, and shell scripts call it |
 | [Server](docs/start.md) | `git clone`, then `bash start` | many programs or computers, Bot API libraries: an HTTP server like the Bot API |
 
@@ -108,7 +108,7 @@ The pages of the site are in [docs](docs/index.md):
 | [Coming from Pyrogram](docs/pyrogram.md) | bots and userbots for Pyrogram or Kurigram run with another import |
 | [Handlers](docs/handlers.md) | what to react to, actions, groups, questions, several files |
 | [Start the server](docs/start.md) | install, run as a service, update |
-| [Log in](docs/login.md) | phone number, QR code, existing session, token of a bot |
+| [Log in](docs/login.md) | phone number, QR code, session string, token of a bot, and how to take a login with you |
 | [Requests](docs/requests.md) | address, parameters, errors, Bot API libraries |
 | [Methods](docs/methods.md) | [of the Bot API](docs/bot-methods.md), [for user accounts](docs/user-methods.md), [bots](docs/bots.md), [Stars, gifts and wallet](docs/money.md), [rich messages](docs/rich.md), [any other](docs/raw.md), [access hashes](docs/access-hashes.md) |
 | [Types](docs/types.md) | what the methods answer with, every field explained |
@@ -116,6 +116,7 @@ The pages of the site are in [docs](docs/index.md):
 | [Updates](docs/updates.md) | `getUpdates` and webhooks |
 | [Proxies](docs/proxies.md) | SOCKS, HTTP, MTProto and web proxies, transports |
 | [Settings](docs/settings.md) | every setting with its usual value |
+| [Logs](docs/logs.md) | what the program did, and why something does not work |
 | [Open it to others](docs/public.md) | limits, HTTPS, admin methods |
 | [What it takes care of](docs/behaviour.md) | outages, missed updates, limits of user accounts |
 | [Speed](https://surendra9123.github.io/telegram-userbot-api/speed/) | processor time and memory compared with Python libraries |

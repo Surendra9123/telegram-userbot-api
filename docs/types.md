@@ -537,6 +537,7 @@ A date is a Unix time: the seconds since 1970.
 | [`enableWalletBackup`](money.md#the-ton-wallet) | [Wallet](types/wallet.md#wallet) |
 | [`endVideoChat`](user-methods.md#manage-a-chat) | `true` |
 | [`exportChatInviteLink`](bot-methods.md#everything-else) | text |
+| [`exportSessionString`](bot-methods.md#sending-files-and-updates) | text |
 | [`fixText`](user-methods.md#people-and-messages) | [FormattedText](types/rich.md#formattedtext) |
 | [`forwardMediaGroup`](user-methods.md#people-and-messages) | list of [MessageId](types/messages.md#messageid) |
 | [`forwardMessage`](bot-methods.md#everything-else) | [Message](types/messages.md#message) |

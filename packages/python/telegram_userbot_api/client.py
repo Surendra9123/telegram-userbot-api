@@ -29,6 +29,7 @@ from .events import Actions, ConnectHandler, DisconnectHandler, ErrorHandler, Ha
 from .handlers import Handlers, MessageHandler
 from .methods import Methods
 from .objects import ContinuePropagation, StopPropagation, shaped
+from .program import place
 from .types import User
 
 SHAPES = {kind: one.shape for one in Handler.__subclasses__() for kind in one.kinds}
@@ -188,9 +189,11 @@ class Client(Methods, Handlers):
         sleep_threshold: float = 60,
         workers: int = 16,
         workdir: Union[str, "os.PathLike[str]"] = ".",
+        download_dir: Union[None, str, "os.PathLike[str]"] = None,
         plugins: Union[None, str, Dict[str, Any]] = None,
     ):
-        self.name, self.folder = name, Path(workdir, name).absolute()
+        self.name, self.folder = name, place(Path(workdir, name)).absolute()
+        self.download_dir = place(download_dir).absolute() if download_dir else None
         self.api_id, self.api_hash = api_id, api_hash
         self.bot_token, self.phone_number, self.password, self.session_string = bot_token, phone_number, password, session_string
         self.proxy, self.transport, self.test_mode = proxy, transport, test_mode
@@ -247,7 +250,7 @@ class Client(Methods, Handlers):
 
     def download(self, what: Any, path: Optional[Union[str, "os.PathLike[str]"]] = None) -> Any:
         file_id, name = file_in(what)
-        target = Path(path or "downloads")
+        target = Path(self.download_dir or "", place(path)) if path else self.download_dir or Path("downloads")
         if not path or target.is_dir() or str(path).endswith(("/", os.sep)):
             target = free_place(target / name)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -329,6 +332,7 @@ class Client(Methods, Handlers):
                 continue
             try:
                 if not (sure or await handler.filters.fits(what, aside)):
+                    log.debug("The filters of %s do not fit", handler)
                     continue
             except Exception as problem:
                 await self._failed(problem, what, aside)
@@ -345,6 +349,7 @@ class Client(Methods, Handlers):
                 done = group
 
     async def _run_one(self, number: int, handler: Handler, what: Any, aside: tests.Aside) -> None:
+        log.debug("%s is called", handler)
         if not handler.callback:
             self._engine.ask("runHandler", {"handler": number, "update": what.to_dict()}, account=self._account)
         elif handler.waits:
@@ -482,7 +487,7 @@ class Client(Methods, Handlers):
         given = {"API_ID": self.api_id or os.environ.get("API_ID"), "API_HASH": self.api_hash or os.environ.get("API_HASH")}
         settings = self.folder / ".env"
         there = settings.read_text() if settings.exists() else ""
-        missing = [name for name, value in given.items() if not value and not re.search(rf"^\s*{name}\s*=\s*\S", there, re.M)]
+        missing = [name for name, value in given.items() if not self.session_string and not value and not re.search(rf"^\s*{name}\s*=\s*\S", there, re.M)]
         if missing:
             print(f"Get your own api_id and api_hash at {WHERE} under \"API development tools\"")
             typed = {"API_ID": lambda: asked("api_id: ", r"\d+"), "API_HASH": lambda: asked("api_hash: ", r"[0-9a-fA-F]{32}")}
@@ -494,7 +499,7 @@ class Client(Methods, Handlers):
     def _enter(self, engine: Engine) -> None:
         ask = lambda method, **params: engine.ask(method, params, account=self._account).result()
         accounts = ask("admin/getAccounts")["accounts"]
-        if accounts:
+        if accounts and not self.session_string:
             self._account = accounts[0]["id"]
             if self._way():
                 ask("setProxy", **self._way())
@@ -507,19 +512,23 @@ class Client(Methods, Handlers):
                     return
                 print(problem)
                 self._account = None
-        self.me = shaped(self._log_in(ask), "User", self)
+        state = self._log_in(ask)
+        self.me = shaped(state["user"], "User", self)
         self._account = self.me.id
-        print(f"Logged in as {self.me.full_name}")
+        if state["login"]:
+            print(f"Logged in as {self.me.full_name}")
+        elif self._way():
+            ask("setProxy", **self._way())
 
     def _way(self) -> Dict[str, Any]:
         return {name: value for name, value in (("proxy", self.proxy), ("transport", self.transport)) if value}
 
     def _log_in(self, ask: Callable[..., Any]) -> Dict[str, Any]:
         about = {**self._way(), **({"test_mode": True} if self.test_mode else {})}
-        if self.bot_token:
-            state = ask("login", bot_token=self.bot_token, **about)
-        elif self.session_string:
+        if self.session_string:
             state = ask("login", session=self.session_string, **about)
+        elif self.bot_token:
+            state = ask("login", bot_token=self.bot_token, **about)
         else:
             state = self._begin(ask, about)
         tried = False
@@ -539,7 +548,7 @@ class Client(Methods, Handlers):
                 if "expired" in str(problem):
                     raise
                 print(problem)
-        return state["user"]
+        return state
 
     def _begin(self, ask: Callable[..., Any], about: Dict[str, Any]) -> Dict[str, Any]:
         while True:

@@ -22,6 +22,7 @@ const FRESH: i64 = 60;
 const REMEMBERED: usize = 5000;
 const MOST_IN_ALBUM: usize = 10;
 const ALBUM_WAIT: f64 = 0.25;
+const AWAY_TOLD_AFTER: f64 = if cfg!(feature = "fake") { 2.0 } else { 10.0 };
 
 const KINDS: [(&str, &str); 77] = [
     ("updateDeleteMessages", "deleted_messages"),
@@ -113,12 +114,20 @@ pub struct Phone {
 }
 
 #[derive(Default)]
+struct Away {
+    since: Option<f64>,
+    is_over: bool,
+    is_told: bool,
+}
+
+#[derive(Default)]
 pub struct Memory {
     reactions: HashMap<(i64, i64), Vec<(i64, i64)>>,
     asked: HashMap<i64, Vec<i64>>,
     pub asked_by: HashMap<i64, i64>,
     pub phones: HashMap<i64, Phone>,
     pub is_up: bool,
+    away: Away,
     albums: HashMap<(i64, String), (f64, Vec<Value>)>,
 }
 
@@ -128,6 +137,8 @@ pub fn others(me: &Account, name: &str, update: &Value, state: Value) {
             for body in shaped(me, kind, name, update, &state) {
                 push(me, kind, &body);
             }
+        } else {
+            crate::debug!("[{}] {kind} is not among the wanted kinds of updates", me.id);
         }
     }
 }
@@ -543,8 +554,37 @@ pub fn albums(me: &Account, now: f64) -> f64 {
     me.inbox.borrow().memory.albums.values().map(|album| (album.0 - now).max(0.0)).fold(f64::INFINITY, f64::min)
 }
 
+fn tell_of(me: &Account, is_up: bool) {
+    let away = &mut me.inbox.borrow_mut().memory.away;
+    if me.closed.get() || me.gone.borrow().is_some() {
+        *away = Away::default();
+        return;
+    }
+    let since = *away.since.get_or_insert_with(utils::now);
+    match (is_up, utils::now() - since) {
+        (true, time) if !away.is_over => {
+            if away.is_told {
+                crate::notice!("[{}] connected to Telegram again after {}", me.id, utils::duration(time));
+            } else {
+                crate::info!("[{}] connected to Telegram after {time:.1} s", me.id);
+            }
+            (away.is_over, away.is_told) = (true, false);
+        }
+        (false, _) if away.is_over => {
+            crate::info!("[{}] no connection to Telegram at the moment", me.id);
+            (away.is_over, away.since) = (false, Some(utils::now()));
+        }
+        (false, time) if !away.is_told && time > AWAY_TOLD_AFTER => {
+            away.is_told = true;
+            crate::warning!("[{}] no connection to Telegram for {time:.0} s, it is tried until it works", me.id);
+        }
+        _ => {}
+    }
+}
+
 pub fn connection(me: &Account) {
     let is_up = me.pool().first_up().is_some();
+    tell_of(me, is_up);
     if std::mem::replace(&mut me.inbox.borrow_mut().memory.is_up, is_up) != is_up && me.inbox.borrow().wants(CONNECTION) {
         push(me, CONNECTION, &json!({ "is_connected": is_up, "date": now() }));
     }

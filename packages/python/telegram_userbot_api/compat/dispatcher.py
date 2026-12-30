@@ -39,6 +39,14 @@ def user_status(raw: Dict[str, Any]) -> Dict[str, Any]:
     return {**raw.get("user", {}), **{name: value for name, value in raw.items() if name != "user"}}
 
 
+class Named:
+    def __init__(self, handler: Any) -> None:
+        self.handler = handler
+
+    def __str__(self) -> str:
+        return f"{type(self.handler).__name__} {getattr(self.handler.callback, '__qualname__', self.handler.callback)}"
+
+
 class Dispatcher:
     def __init__(self, client: Any) -> None:
         self.client = client
@@ -72,6 +80,7 @@ class Dispatcher:
 
     async def listen(self, skip: bool = False) -> None:
         self.kinds = self.wanted()
+        log.debug("[%s] Wants the updates %s", self.client.name, ", ".join(self.kinds))
         await self.client.engine.ask("receiveUpdates", {"allowed_updates": list(self.kinds), "skip_waiting": skip}, self.client.account)
 
     async def stop(self, clear_handlers: bool = True) -> None:
@@ -129,6 +138,7 @@ class Dispatcher:
 
     def linked(self, is_up: bool) -> None:
         before, self.was_up = self.was_up, is_up
+        log.info("[%s] %s", self.client.name, "Connected to Telegram" if is_up else "No connection to Telegram")
         work = self.client.connect_handler if is_up else self.client.disconnect_handler
         if work is not None and before is not is_up:
             self.client.background(run(self.client, work, self.client))
@@ -173,11 +183,13 @@ class Dispatcher:
                 given = given or await self.parsed(kind, raw)
                 try:
                     if not await handler.check(self.client, given[0]):
+                        log.debug("[%s] The filters of %s do not fit", self.client.name, Named(handler))
                         continue
                 except Exception as problem:
                     log.exception(problem)
                     continue
                 try:
+                    log.debug("[%s] %s is called for %s", self.client.name, Named(handler), kind)
                     await run(self.client, handler.callback, self.client, *given)
                 except StopPropagation:
                     raise

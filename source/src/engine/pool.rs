@@ -52,6 +52,7 @@ pub fn hello_through(hello: &Rc<Vec<u8>>, entry: &Entry) -> Rc<Vec<u8>> {
 }
 
 pub struct Plan {
+    pub who: Rc<str>,
     pub key: Rc<Key>,
     pub net: Rc<Network>,
     pub dc: i32,
@@ -70,6 +71,7 @@ impl Pool {
         let sessions = (0..plan.links)
             .map(|i| {
                 let setup = Setup {
+                    who: format!("[{}] {}connection {}", plan.who, if plan.bulk { "file " } else { "" }, i + 1),
                     key: plan.key.clone(),
                     net: plan.net.clone(),
                     dc: plan.dc,
@@ -142,6 +144,7 @@ impl Pool {
                 Err(_) => match self.best(Some(&session)) {
                     None => tokio::time::timeout(left(utils::now()), first).await.unwrap_or(Ok(Err(Failure::Timeout))),
                     Some(other) => {
+                        crate::debug!("{} has not answered for {ASK_NEXT_AFTER} s, the request goes over connection {} too", session.name(), other.number());
                         let second = other.ask(body.clone(), kind);
                         let either = async {
                             tokio::select! {

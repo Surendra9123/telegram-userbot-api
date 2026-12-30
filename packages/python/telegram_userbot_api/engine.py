@@ -17,6 +17,7 @@ import threading
 import time
 from collections import deque
 from concurrent.futures import Future
+from functools import partial
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
@@ -29,6 +30,14 @@ USUAL_NAMES = {"photo": "photo.jpg", "video": "video.mp4", "audio": "audio.mp3",
 LAST_WORDS = 20
 LAST_UPDATES = 500
 log = logging.getLogger("telegram_userbot_api")
+
+
+def kinds_in(update: Dict[str, Any]) -> str:
+    return ", ".join(name for name in update if name != "update_id")
+
+
+def watched(method: str, names: List[str], began: float, future: "Future[Any]") -> None:
+    log.debug("%s(%s): %s after %.0f ms", method, ", ".join(names), future.exception() or "done", (time.monotonic() - began) * 1000)
 
 
 def error_of(answer: Dict[str, Any]) -> ApiError:
@@ -87,6 +96,7 @@ class Engine:
     def _start(self) -> subprocess.Popen:
         pipe = subprocess.PIPE
         process = subprocess.Popen(self.command, stdin=pipe, stdout=pipe, stderr=pipe, env=self.environment, **quiet_start())
+        log.debug("The engine %s runs with process id %s, its own log is %s", self.command[0], process.pid, os.path.join(self.command[2], "userbot_api.log"))
         errors = threading.Thread(target=self._read_errors, args=(process,), daemon=True)
         errors.start()
         threading.Thread(target=self._read, args=(process, errors), daemon=True).start()
@@ -95,6 +105,7 @@ class Engine:
     def _read_errors(self, process: subprocess.Popen) -> None:
         for line in process.stderr:
             self.last_words = [*self.last_words, line.decode(errors="replace").strip()][-5:]
+            log.debug("The engine says: %s", self.last_words[-1])
 
     def _read(self, process: subprocess.Popen, errors: threading.Thread) -> None:
         before = set(self.last_updates)
@@ -104,8 +115,11 @@ class Engine:
             if "update" in line:
                 same = raw.partition(b'"update":')[2]
                 if same in before:
+                    log.debug("Update %s came a second time and is left out", line["update"].get("update_id"))
                     continue
                 self.last_updates.append(same)
+                if log.isEnabledFor(logging.DEBUG):
+                    log.debug("Update %s for account %s: %s, for handlers %s", line["update"].get("update_id"), line.get("account"), kinds_in(line["update"]), line.get("for"))
                 try:
                     self.on_update(line["update"], line.get("for", []))
                 except Exception:
@@ -116,6 +130,7 @@ class Engine:
                 self.on_problem(error_of(line))
         process.wait()
         errors.join(2)
+        log.debug("The engine has ended with code %s", process.returncode)
         why = self.last_words[-1] if self.last_words else "the program has ended"
         with self.lock:
             lost, self.answers = list(self.answers.values()), {}
@@ -168,6 +183,8 @@ class Engine:
             return future
         if given.folders:
             future.add_done_callback(given.clean)
+        if log.isEnabledFor(logging.DEBUG):
+            future.add_done_callback(partial(watched, method, sorted(given.ready), time.monotonic()))
         request = {"method": method, "params": given.ready}
         self._send(request if account is None else {**request, "account": account}, future, shape)
         return future

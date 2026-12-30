@@ -33,7 +33,7 @@ const REFUSED_MAX: f64 = 60.0;
 const LONGEST_PAUSE: f64 = 3600.0;
 const BIGGEST_PEM: usize = 1 << 20;
 const BIGGEST_ANSWER: usize = 1 << 20;
-const NOT_IN_ANSWERS: [&str; 4] = ["setwebhook", "deletewebhook", "close", "logout"];
+const NOT_IN_ANSWERS: [&str; 5] = ["setwebhook", "deletewebhook", "close", "logout", "exportsessionstring"];
 
 pub struct Hook {
     url: String,
@@ -46,6 +46,7 @@ pub struct Hook {
     seen_ip: Cell<Option<IpAddr>>,
     error: RefCell<Option<(i64, String)>>,
     warned: Cell<f64>,
+    failing: Cell<bool>,
     pub paused: Cell<bool>,
     pub flying: Cell<usize>,
 }
@@ -77,6 +78,7 @@ impl Hook {
             seen_ip: Cell::new(None),
             error: RefCell::new(about["error"][0].as_i64().map(|at| (at, about["error"][1].as_str().unwrap_or("").to_string()))),
             warned: Cell::new(f64::NEG_INFINITY),
+            failing: Cell::new(false),
             paused: Cell::new(false),
             flying: Cell::new(0),
         })
@@ -184,6 +186,7 @@ fn is_current(me: &Account, hook: &Rc<Hook>) -> bool {
 
 async fn run(me: Rc<Account>, hook: Rc<Hook>) {
     let wake = me.inbox.borrow().wake.clone();
+    crate::info!("[{}] the webhook on {}:{} gets the updates, {} are waiting", me.id, hook.address.host, hook.address.port, me.inbox.borrow().waiting());
     let lines: Rc<RefCell<Vec<Line>>> = Rc::default();
     let mut chats: HashMap<i64, Chat> = HashMap::new();
     let (mut ready, mut later): (VecDeque<i64>, Vec<(f64, i64)>) = Default::default();
@@ -222,11 +225,15 @@ async fn run(me: Rc<Account>, hook: Rc<Hook>) {
             };
             let (me, hook, lines) = (me.clone(), hook.clone(), lines.clone());
             flying.spawn_local(async move {
+                let began = utils::now();
                 let result = match texts(&me, vec![wanted]).await.map(|mut t| t.pop()) {
                     Ok(Some((_, text))) => deliver(&me, &hook, &lines, text).await,
                     Ok(None) => Ok(()),
                     Err(e) => Err(Trouble::Refused(e.text, 0.0)),
                 };
+                if result.is_ok() {
+                    crate::debug!("[{}] the webhook took update {id} in {:.0} ms", me.id, (utils::now() - began) * 1000.0);
+                }
                 (chat, id, result)
             });
         }
@@ -242,6 +249,9 @@ async fn run(me: Rc<Account>, hook: Rc<Hook>) {
         match result {
             Ok(()) => {
                 (away, away_until) = (0, 0.0);
+                if hook.failing.replace(false) {
+                    crate::notice!("[{}] the webhook takes the updates again", me.id);
+                }
                 if me.inbox.borrow_mut().delivered(id) {
                     me.inbox.borrow_mut().pending.push(Change::Delivered(id));
                     save(&me);
@@ -283,6 +293,9 @@ fn complain(me: &Account, hook: &Hook, why: String, times: i32) {
     if times > 1 && (times as u32).is_power_of_two() && utils::now() - hook.warned.get() > WARN_EVERY {
         hook.warned.set(utils::now());
         crate::warning!("[{}] the webhook does not take an update ({why}), trying again", me.id);
+        hook.failing.set(true);
+    } else {
+        crate::info!("[{}] the webhook did not take an update, try {times}: {why}", me.id);
     }
     *hook.error.borrow_mut() = Some((utils::wall() as i64, why));
     me.inbox.borrow_mut().touch();
@@ -337,6 +350,7 @@ async fn deliver(me: &Rc<Account>, hook: &Hook, lines: &RefCell<Vec<Line>>, text
 fn obey(me: &Rc<Account>, mut params: Params) {
     let Some(method) = params.text("method").map(|m| m.to_ascii_lowercase()) else { return };
     if method.starts_with("get") || NOT_IN_ANSWERS.contains(&method.as_str()) {
+        crate::info!("[{}] {} cannot be used in a webhook's answer", me.id, crate::utils::log::short(&method));
         return;
     }
     params.all.remove("method");

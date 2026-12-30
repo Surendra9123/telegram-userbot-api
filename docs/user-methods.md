@@ -51,7 +51,7 @@ The column "Answer" leads to the [type](types.md) that comes back, with all its 
 
 | Method | Parameters | Answer |
 |---|---|---|
-| `resolvePeer` | `chat_id` (number, `@username`, link, `me`) or `phone_number` | [Peer](types/chats.md#peer): the chat, and what the raw methods need. See [Access hashes](access-hashes.md) |
+| `resolvePeer` | `chat_id` (number, `@username`, link, `me`) or `phone_number`. `local`: only look at what is known here, without asking Telegram | [Peer](types/chats.md#peer): the chat, and what the raw methods need. See [Access hashes](access-hashes.md) |
 | `getUsers` | `user_ids` (up to 200) or `user_id` | list of [User](types/chats.md#user), those that were found, with status and phone number |
 | `getMessageLink` | `chat_id`, `message_id`, `in_thread` | text: the link to a message in a channel or supergroup |
 | `getMessageByLink` | `link` (`t.me/name/5`, `t.me/c/123/5`, `tg://…`, also to a comment) | [Message](types/messages.md#message) |

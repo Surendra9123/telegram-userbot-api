@@ -19,11 +19,12 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
-from ..program import program_path, quiet_start
+from ..engine import kinds_in
+from ..program import place, program_path, quiet_start
 from . import errors
 
 log = logging.getLogger(__name__)
-SOCKET, LOCK = "engine.sock", "engine.start"
+SOCKET, LOCK, OWN_FOLDER = "engine.sock", "engine.start", "telegram_userbot_api"
 START_LIMIT, LAST_WORDS, READY_LIMIT = 30, 10, 60
 LONGEST_REST = 10
 LONG_PATH = 100
@@ -82,6 +83,7 @@ def reach(folder: Path, keys: Dict[str, str]) -> socket.socket:
             while time.monotonic() < end:
                 found = dial(folder)
                 if found:
+                    log.debug("The engine %s was started with process id %s, its own log is %s", command[0], process.pid, folder / "userbot_api.log")
                     process.returncode = 0
                     return found
                 if process.poll() is not None:
@@ -160,6 +162,7 @@ class Engine:
             command = [program_path(), "pipe", str(self.folder)]
             _, made = await loop.subprocess_exec(lambda: Piped(self._line, self._lost), *command, env={**os.environ, **self.keys}, **quiet_start())  # type: ignore[assignment]
         self.wire = made
+        log.debug("Connected to the engine in %s", self.folder)
         self.is_up.set()
 
     async def open(self) -> None:
@@ -169,6 +172,8 @@ class Engine:
     def _line(self, raw: bytes) -> None:
         line = json.loads(raw)
         if "update" in line:
+            if log.isEnabledFor(logging.DEBUG):
+                log.debug("Update %s for account %s: %s", line["update"].get("update_id"), line.get("account"), kinds_in(line["update"]))
             self.on_update(line["update"])
         elif line.get("id") is None:
             self.on_problem(line)
@@ -216,7 +221,7 @@ class Engine:
         wire = self.wire
         if wire is None:
             raise errors.of({"error_code": 503, "description": "the engine cannot be reached", "telegram_error": "503 ENGINE_AWAY"}, method)
-        number = next(self.numbers)
+        number, began = next(self.numbers), time.monotonic()
         future = self.answers[number] = asyncio.get_running_loop().create_future()
         about: Dict[str, Any] = {"id": number, "method": method, "params": params}
         if account is not None:
@@ -226,6 +231,9 @@ class Engine:
             answer = await future
         finally:
             self.answers.pop(number, None)
+        if log.isEnabledFor(logging.DEBUG):
+            said = "done" if answer["ok"] else answer.get("telegram_error") or answer["description"]
+            log.debug("%s(%s) of account %s: %s after %.0f ms", method, ", ".join(params), account, said, (time.monotonic() - began) * 1000)
         if answer["ok"]:
             return answer["result"]
         raise errors.of(answer, method)
@@ -237,6 +245,7 @@ class Engine:
 
     async def close(self) -> None:
         self.is_wanted = False
+        log.debug("The connection to the engine is closed")
         if self.coming_back is not None:
             self.coming_back.cancel()
         wire, self.wire = self.wire, None
@@ -249,16 +258,26 @@ class Engine:
             await asyncio.sleep(0)
 
 
+def named_in(path: Path) -> Dict[str, Any]:
+    try:
+        about = json.loads(path.read_text(encoding="utf-8"))
+        return {"name": about.get("name"), "id": int(about["id"]), "is_bot": bool(about.get("is_bot"))}
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
 class Names:
-    def __init__(self, folder: Path, name: str) -> None:
-        self.path = folder / "names" / (hashlib.sha256(name.encode()).hexdigest()[:32] + ".json")
+    def __init__(self, folder: Path, key: str, alone_as: str = "") -> None:
+        self.folder, self.alone_as = folder, alone_as
+        self.path = folder / "names" / (hashlib.sha256(key.encode()).hexdigest()[:32] + ".json")
+
+    def _moved(self) -> List[Path]:
+        return [path for path in sorted(self.path.parent.glob("*.json")) if named_in(path).get("name") == self.alone_as] if self.alone_as else []
 
     def read(self) -> Tuple[Optional[int], bool]:
-        try:
-            about = json.loads(self.path.read_text(encoding="utf-8"))
-            return int(about["id"]), bool(about.get("is_bot"))
-        except (OSError, ValueError, KeyError):
-            return None, False
+        moved = [] if self.path.exists() else self._moved()
+        about = named_in(moved[0] if len(moved) == 1 else self.path)
+        return about.get("id"), about.get("is_bot", False)
 
     def write(self, name: str, number: int, is_bot: bool) -> None:
         if self.read() == (number, is_bot):
@@ -269,5 +288,18 @@ class Names:
         os.replace(new, self.path)
 
     def forget(self) -> None:
-        with suppress(FileNotFoundError):
-            self.path.unlink()
+        for path in {self.path, *self._moved()}:
+            with suppress(FileNotFoundError):
+                path.unlink()
+
+
+def names_for(name: str, workdir: Path, folder: Any, is_own: bool) -> Names:
+    usual = Names(place(folder).absolute() if folder else usual_folder(), f"{workdir}/{name}")
+    if folder or os.environ.get("USERBOT_API_FOLDER"):
+        return usual
+    if is_own:
+        return Names(workdir.absolute() / OWN_FOLDER, f"{workdir}/{name}", name)
+    if not Path(name).parent.parts or usual.path.exists():
+        return usual
+    whole = (workdir / place(name)).absolute()
+    return Names(whole.parent / OWN_FOLDER, str(whole), name)

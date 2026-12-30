@@ -126,6 +126,7 @@ pub fn learn(test: bool, config: &Value) -> bool {
         (book.date, book.expires, book.options) = (date, expires, options);
         book.ask_at = utils::now() + (book.expires as f64 - utils::wall().max(date as f64)).clamp(SOONEST, LATEST);
         note(test, book);
+        crate::debug!("[Telegram] {} addresses of the data centers are known", book.places.len());
         !book.places.is_empty()
     })
 }
@@ -141,6 +142,7 @@ pub fn learn_more(test: bool, options: &Value) {
         book.options.splice(0..0, new);
         book.ask_at = f64::NEG_INFINITY;
         note(test, book);
+        crate::info!("[Telegram] Telegram has changed the addresses of its data centers, {} are known now", book.places.len());
     });
 }
 

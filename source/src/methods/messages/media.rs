@@ -36,7 +36,10 @@ pub struct Media {
 }
 
 pub fn file_id(me: &Account, text: &str) -> Result<FileId, ApiError> {
-    let file = FileId::parse(text).ok_or_else(|| ApiError::bad("wrong file identifier/HTTP URL specified"))?;
+    let mut file = FileId::parse(text).ok_or_else(|| ApiError::bad("wrong file identifier/HTTP URL specified"))?;
+    if file.place.account == 0 {
+        file.place.account = me.id;
+    }
     if file.place.account != me.id {
         return Err(ApiError::bad("wrong file identifier, it belongs to another account"));
     }

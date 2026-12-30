@@ -23,6 +23,7 @@ The column "Answer" leads to the [type](types.md) that comes back, with all its 
 | `deleteWebhook` | `drop_pending_updates` | `true` |
 | `getWebhookInfo` | | [WebhookInfo](types/updates.md#webhookinfo) |
 | `logOut` | ends the login at Telegram and deletes the account here | `true` |
+| `exportSessionString` | `remove`. The [login as a text](login.md#take-a-login-with-you), to use it somewhere else | text |
 | `getLimits` | the [limits](settings.md) of this account and their use | [Limits](types/account.md#limits) |
 
 ## Everything else

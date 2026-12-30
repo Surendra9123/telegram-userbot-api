@@ -11,12 +11,16 @@ use std::sync::mpsc::{channel, sync_channel, Sender, SyncSender};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
+pub const DEBUG: u8 = 10;
 pub const INFO: u8 = 20;
 pub const NOTICE: u8 = 25;
 pub const WARNING: u8 = 30;
 pub const ERROR: u8 = 40;
 
 const MOST_KEPT: u32 = 100;
+const LONGEST: usize = 1500;
+const LONGEST_NAME: usize = 60;
+const SHORTEST_SECRET: usize = 20;
 
 static LEVEL: AtomicU8 = AtomicU8::new(NOTICE);
 static MAX_BYTES: AtomicU64 = AtomicU64::new(10 << 20);
@@ -28,6 +32,44 @@ pub fn set(level: u8, bytes: u64, kept: u32, screen: bool) {
     MAX_BYTES.store(bytes, Ordering::Relaxed);
     KEPT.store(kept, Ordering::Relaxed);
     SCREEN.store(screen, Ordering::Relaxed);
+}
+
+pub fn on(level: u8) -> bool {
+    level >= LEVEL.load(Ordering::Relaxed)
+}
+
+pub fn short(text: &str) -> String {
+    text.chars().take(LONGEST_NAME).collect()
+}
+
+fn without_tokens(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(':') {
+        let (before, after) = (&rest[..at + 1], &rest[at + 1..]);
+        let size = after.bytes().take_while(|b| b.is_ascii_alphanumeric() || b"-_".contains(b)).count();
+        out.push_str(before);
+        rest = after;
+        if size >= SHORTEST_SECRET && before[..at].ends_with(|c: char| c.is_ascii_digit()) {
+            out.push_str("...");
+            rest = &after[size..];
+        }
+    }
+    out + rest
+}
+
+fn tidy(text: &str) -> String {
+    let line: String = text.chars().take(LONGEST).map(|c| if c.is_control() { ' ' } else { c }).collect();
+    without_tokens(&line)
+}
+
+pub fn catch_panics() {
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |about| {
+        let text = about.to_string();
+        crate::error!("[Program] an error inside the program, please report it: {}", text.split(" of `").next().unwrap_or(&text));
+        usual(about);
+    }));
 }
 
 enum Line {
@@ -94,6 +136,7 @@ impl Rotating {
 
 fn name(level: u8) -> &'static str {
     match level {
+        DEBUG => "DEBUG",
         INFO => "INFO",
         NOTICE => "NOTICE",
         WARNING => "WARNING",
@@ -117,7 +160,7 @@ pub fn start(path: &str) {
         while let Ok(line) = rx.recv() {
             match line {
                 Line::Text(at, level, text) => {
-                    let whole = format!("[{}] {} : {}\n", utils::stamp(at), name(level), text);
+                    let whole = format!("[{}] {} : {}\n", utils::stamp(at), name(level), tidy(&text));
                     file.write(&whole);
                     if SCREEN.load(Ordering::Relaxed) {
                         let _ = shown.try_send(Some(whole));
@@ -134,16 +177,9 @@ pub fn start(path: &str) {
 }
 
 pub fn write(level: u8, text: String) {
-    if level < LEVEL.load(Ordering::Relaxed) {
-        return;
-    }
-    match LOG.get() {
-        Some(log) => {
-            if let Ok(tx) = log.file.lock() {
-                let _ = tx.send(Line::Text(utils::wall(), level, text));
-            }
-        }
-        None => {}
+    let Some(log) = LOG.get().filter(|_| on(level)) else { return };
+    if let Ok(tx) = log.file.lock() {
+        let _ = tx.send(Line::Text(utils::wall(), level, text));
     }
 }
 
@@ -166,10 +202,14 @@ pub fn finish() {
 }
 
 #[macro_export]
-macro_rules! info { ($($a:tt)*) => { $crate::utils::log::write($crate::utils::log::INFO, format!($($a)*)) } }
+macro_rules! log_at { ($level:expr, $($a:tt)*) => { if $crate::utils::log::on($level) { $crate::utils::log::write($level, format!($($a)*)) } } }
 #[macro_export]
-macro_rules! notice { ($($a:tt)*) => { $crate::utils::log::write($crate::utils::log::NOTICE, format!($($a)*)) } }
+macro_rules! debug { ($($a:tt)*) => { if $crate::utils::log::on($crate::utils::log::DEBUG) { $crate::utils::log::write($crate::utils::log::DEBUG, format!($($a)*)) } } }
 #[macro_export]
-macro_rules! warning { ($($a:tt)*) => { $crate::utils::log::write($crate::utils::log::WARNING, format!($($a)*)) } }
+macro_rules! info { ($($a:tt)*) => { if $crate::utils::log::on($crate::utils::log::INFO) { $crate::utils::log::write($crate::utils::log::INFO, format!($($a)*)) } } }
 #[macro_export]
-macro_rules! error { ($($a:tt)*) => { $crate::utils::log::write($crate::utils::log::ERROR, format!($($a)*)) } }
+macro_rules! notice { ($($a:tt)*) => { if $crate::utils::log::on($crate::utils::log::NOTICE) { $crate::utils::log::write($crate::utils::log::NOTICE, format!($($a)*)) } } }
+#[macro_export]
+macro_rules! warning { ($($a:tt)*) => { if $crate::utils::log::on($crate::utils::log::WARNING) { $crate::utils::log::write($crate::utils::log::WARNING, format!($($a)*)) } } }
+#[macro_export]
+macro_rules! error { ($($a:tt)*) => { if $crate::utils::log::on($crate::utils::log::ERROR) { $crate::utils::log::write($crate::utils::log::ERROR, format!($($a)*)) } } }

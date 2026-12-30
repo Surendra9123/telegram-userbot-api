@@ -10,12 +10,14 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { debuglog } from "node:util";
 import { files, lists } from "./tables.js";
 
 const FILES = new Set([...files, "media"]);
 const USUAL_NAMES = { photo: "photo.jpg", video: "video.mp4", audio: "audio.mp3", voice: "voice.ogg", animation: "animation.mp4", video_note: "video.mp4", sticker: "sticker.webp", thumbnail: "photo.jpg", cover: "photo.jpg" };
 const LAST_WORDS = 20_000;
 const LAST_UPDATES = 500;
+export const log = debuglog("telegram-userbot-api");
 
 export class ApiError extends Error {
   constructor(description, code = 0, retryAfter = undefined) {
@@ -91,12 +93,17 @@ export class Engine {
     const child = spawn(this.program, ["pipe", this.folder], { env: { ...process.env, ...this.environment }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     const before = new Set(this.lastUpdates);
     this.child = child;
+    log("the engine %s runs with process id %s, its own log is %s", this.program, child.pid, join(this.folder, "userbot_api.log"));
     child.stdin.on("error", () => {});
     child.on("error", (problem) => (this.lastWords = problem.message));
-    createInterface({ input: child.stderr }).on("line", (line) => (this.lastWords = line.trim() || this.lastWords));
+    createInterface({ input: child.stderr }).on("line", (line) => {
+      this.lastWords = line.trim() || this.lastWords;
+      log("the engine says: %s", line);
+    });
     createInterface({ input: child.stdout }).on("line", (line) => this.read(JSON.parse(line), line, before));
     this.closed = new Promise((done) => {
-      child.on("close", () => {
+      child.on("close", (code, signal) => {
+        log("the engine has ended with %s", signal ?? code);
         done();
         this.gone();
       });
@@ -112,6 +119,7 @@ export class Engine {
       if (before.has(same)) return;
       this.lastUpdates.add(same);
       if (this.lastUpdates.size > LAST_UPDATES) this.lastUpdates.delete(this.lastUpdates.values().next().value);
+      if (log.enabled) log("update %s for account %s: %s, for handlers %s", line.update.update_id, line.account, Object.keys(line.update).filter((name) => name !== "update_id"), line.for);
       this.onUpdate(line.update, line.for ?? []);
     } else if (!asked) this.onProblem(new ApiError(line.description, line.error_code, line.parameters?.retry_after));
     else {
@@ -150,9 +158,15 @@ export class Engine {
 
   async ask(method, params = {}, account = undefined) {
     const { ready, clean, copied } = prepare(params);
+    const began = performance.now();
+    let said = "done";
     try {
       return await new Promise((done, fail) => this.send({ request: { method, params: ready, account }, done, fail }));
+    } catch (problem) {
+      said = problem.message;
+      throw problem;
     } finally {
+      if (log.enabled) log("%s(%s): %s after %d ms", method, Object.keys(ready).join(", "), said, Math.round(performance.now() - began));
       if (copied) clean();
     }
   }

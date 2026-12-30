@@ -56,7 +56,23 @@ pub fn utf16_len(text: &str) -> usize {
 
 pub fn stamp(at: f64) -> String {
     let t = system::local_time(at as i64);
-    format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec)
+    let ms = (at.fract() * 1000.0) as u32;
+    format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{ms:03}", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec)
+}
+
+pub fn duration(seconds: f64) -> String {
+    let s = seconds.max(0.0) as u64;
+    match s {
+        0..60 => format!("{s} s"),
+        60..3600 => format!("{} min {} s", s / 60, s % 60),
+        3600..86_400 => format!("{} h {} min", s / 3600, s / 60 % 60),
+        _ => format!("{} days {} h", s / 86_400, s / 3600 % 24),
+    }
+}
+
+pub fn speed(bytes: u64, began: f64) -> String {
+    let took = (now() - began).max(0.001);
+    format!("{bytes} bytes in {took:.2} s ({:.1} MB/s)", bytes as f64 / 1e6 / took)
 }
 
 pub fn same_secret(given: &str, wanted: &str) -> bool {

@@ -59,6 +59,23 @@ def strict(method, answer):
                     f.write(json.dumps([method, ".".join("N" if isinstance(p, int) else str(p) for p in x["loc"]), x["type"], str(x["input"])[:120]]) + "\n")
 
 
+os.environ.setdefault("TEST_LOG", "debug")
+SECRETS = {"0123456789abcdef" * 2}
+
+
+def logs_in(folder):
+    found = [os.path.join(place, name) for place, _, names in os.walk(folder) for name in names if name.startswith("userbot_api.log")]
+    return {path: open(path, encoding="utf-8", errors="replace").read() for path in found}
+
+
+def no_secrets(name, world):
+    people = world.people.values() if world else []
+    secrets = SECRETS | {one.phone for one in people if len(one.phone) > 6} | {one.token.split(":")[1] for one in people if one.token}
+    for path, text in logs_in(os.path.join(RUNS, name)).items():
+        found = [text[max(at - 80, 0):at + 80] for at in (text.find(secret) for secret in secrets) if at >= 0]
+        same(found, [], f"secrets in {path}")
+
+
 class Program:
     def __init__(self, name, world, **settings):
         self.world, self.folder = world, os.path.join(RUNS, name)
@@ -130,6 +147,7 @@ class Program:
 class User:
     def __init__(self, program, token, person):
         self.program, self.token, self.person, self.offset = program, token, person, 0
+        SECRETS.add(token.split(":")[1])
 
     async def __call__(self, method, good=True, /, **params):
         return await self.program.ask(f"/user{self.token}/{method}", good, json=params)
@@ -235,22 +253,265 @@ async def login_qr():
     return world, program
 
 
+def logged_in(world, person, dc=2):
+    key = telegram.Key(os.urandom(256), dc)
+    key.person = person
+    world.keys[key.id] = key
+    return key, session_text(key, person)
+
+
+def session_text(key, person, api_id=12345):
+    return base64.urlsafe_b64encode(struct.pack(">BI?256sQ?", key.dc % 10000, api_id, key.dc > 10000, key.whole, person.id, bool(person.token))).decode().rstrip("=")
+
+
+@test
+async def session_exported():
+    a, b = anna(dc=3), ben()
+    bot = Person(7001, name="Balance", username="balance_bot", token="7001:AAbbccddeeffgghhiijjkkllmmnnooppqqr")
+    world, program = await world_and_program("session_exported", a, b, bot)
+    user = await program.login(a)
+    text = await user("exportSessionString")
+    key = next(k for k in world.keys.values() if k.person is a)
+    same(text, session_text(key, a), "the format of Pyrogram and Kurigram")
+    again = await program.ask("/login", data={"session": text})
+    same([again["state"], again["token"], again["user"]["id"]], ["ready", user.token, a.id], "a login that is already here")
+    same(world.calls["users.getUsers"], 0, "nothing has to be asked for it")
+    robot = await program.ask("/login", data={"bot_token": bot.token})
+    of_bot = User(program, robot["token"], bot)
+    strings = {a.id: text, bot.id: await of_bot("exportSessionString")}
+    same(strings[bot.id], session_text(next(k for k in world.keys.values() if k.person is bot), bot))
+    for who, person in ((user, a), (of_bot, bot)):
+        same(await who("exportSessionString", remove=True), strings[person.id])
+        has(await who("getMe", False), {"error_code": 401})
+        same([n for n in os.listdir(program.folder + "/accounts") if n.startswith(str(person.id))], [], "the login is not kept here")
+        same([world.calls["auth.logOut"], sum(k.person is person for k in world.keys.values())], [0, 1], "it goes on at Telegram")
+        state = await program.ask("/login", data={"session": strings[person.id]})
+        has(state, {"state": "ready", "user": {"id": person.id, "is_bot": person is bot}})
+        back = User(program, state["token"], person)
+        same((await back("sendMessage", chat_id="@ben_b", text="back"))["text"], "back")
+        same(await back("exportSessionString"), strings[person.id])
+    said = "".join(open(os.path.join(program.folder, n)).read() for n in os.listdir(program.folder) if n.startswith("userbot_api.log"))
+    same([s for s in strings.values() if s in said or s[20:60] in said], [], "no session string in the log")
+    await program.change(SESSION_STRINGS="no")
+    has(await back("exportSessionString", False), {"error_code": 403})
+    return world, program
+
+
+@test
+async def session_strings():
+    world, counter, folder, a, b, c, (bot,), room, news = robots("session_strings")
+    await world.start()
+    for person in (a, bot):
+        key, text = logged_in(world, person)
+        for lib, *more in (["telegram_userbot_api"], ["telegram_userbot_api.compat"], ["telegram_userbot_api.compat", "leave"], ["pyrogram"], ["telegram_userbot_api.compat"]):
+            talk = Talk(folder, "session_check.py", lib, text, *more, API_ID="", API_HASH="")
+            talk.command[0] = sys.executable if lib == "pyrogram" else PYTHON
+            await talk.start()
+            found = await talk.until("done", seconds=30)
+            same([found[:4], await talk.end()], [[person.id, person is bot, f"with {lib}", text], 0])
+            same([line for line in talk.said if "nauthorized" in line or "WARN" in line], [], lib)
+            same(found[4], "leave" not in more and lib != "telegram_userbot_api", "connected")
+            if more or not lib.endswith("compat"):
+                await until(lambda: not any(s.conn for s in world.sessions.values() if s.key is key), "still connected")
+        same([key.person is person, world.calls["auth.logOut"], world.calls["auth.importBotAuthorization"]], [True, 0, 0], "the login lives on")
+        for pid in engines(folder):
+            os.kill(pid, signal.SIGTERM)
+        await until(lambda: not any(s.conn for s in world.sessions.values() if s.key is key), "still connected")
+        for turn in range(2 if shutil.which(NODE) else 0):
+            os.makedirs(folder + "/node_modules", exist_ok=True)
+            with contextlib.suppress(FileExistsError):
+                os.symlink(os.path.join(EXAMPLES, "../packages/javascript"), folder + "/node_modules/telegram-userbot-api")
+            talk = Talk(folder, "session_check.mjs", text, API_ID="", API_HASH="")
+            talk.command[:2] = [NODE, shutil.copy(os.path.join(HERE, "session_check.mjs"), folder)]
+            await talk.start()
+            same([await talk.until("done"), await talk.end()], [[person.id, person is bot, "with JavaScript", text], 0])
+            same(sum("Logged in as" in line for line in talk.said), 1 - turn, "logged in once")
+    return world, None
+
+
+async def placed(folder, script, text, *given, **env):
+    talk = Talk(folder, script, *given, API_ID="12345", API_HASH="0123456789abcdef" * 2, USERBOT_API_FOLDER="", XDG_DATA_HOME=folder + "/usual", HOME=folder, **env)
+    if script.endswith(".mjs"):
+        talk.command[:2] = [NODE, shutil.copy(os.path.join(HERE, script), folder)]
+    elif given[0] == "pyrogram":
+        talk.command[0] = sys.executable
+    await talk.start()
+    number, found = await talk.until("done", seconds=30)
+    same((number, await talk.end()), (1001, 0), "\n".join(talk.said))
+    for path in found:
+        same(open(path, "rb").read(), open(folder + "/photo.jpg", "rb").read(), path)
+    return [os.path.relpath(path, folder) for path in found]
+
+
+@test
+async def own_places():
+    world, counter, folder, a, *_ = robots("own_places")
+    await world.start()
+    _, text = logged_in(world, a)
+    paths = ["", "x.bin", "deep/", "deep/y.bin", folder + "/far/", folder + "/far/z.bin"]
+    wanted = {}
+    for lib in ("pyrogram", "telegram_userbot_api.compat"):
+        place = f"{folder}/{lib}"
+        os.makedirs(place)
+        wanted[lib] = [path.removeprefix(lib) for path in await placed(folder, "places_check.py", text, lib, "shop", json.dumps({"session_string": text, "workdir": place}), json.dumps(paths))]
+        shutil.rmtree(folder + "/far")
+    same(wanted["telegram_userbot_api.compat"], wanted["pyrogram"], "the same places as in Kurigram")
+    os.makedirs(folder + "/node_modules", exist_ok=True)
+    os.symlink(os.path.join(EXAMPLES, "../packages/javascript"), folder + "/node_modules/telegram-userbot-api")
+    ways = [("places_check.py", ["telegram_userbot_api"], "download_dir", "session_string"), ("places_check.py", ["telegram_userbot_api.compat"], "download_dir", "session_string")]
+    ways += [("places_check.mjs", [], "downloadDir", "sessionString")] if shutil.which(NODE) else []
+    for script, lib, loads, session in ways:
+        own = lib == ["telegram_userbot_api.compat"]
+
+        async def ends():
+            for pid in [pid for place in ("one", "two", "three", "telegram_userbot_api.compat") for pid in engines(folder, f"/{place}/telegram_userbot_api")]:
+                os.kill(pid, signal.SIGTERM)
+            await until(lambda: not world.conns, "still connected")
+        await ends()
+        go = lambda name, about, paths: placed(folder, script, text, *lib, name, json.dumps(about), json.dumps(paths))
+        first = await go("shop", {session: text, "workdir": folder + "/one", loads: folder + "/loads"}, paths)
+        same(first, ["loads/photo.jpg", "loads/x.bin", "loads/deep/photo.jpg", "loads/deep/y.bin", "far/photo.jpg", "far/z.bin"])
+        await ends()
+        same(os.path.isdir(folder + ("/one/telegram_userbot_api/accounts" if own else "/one/shop/accounts")), True)
+        os.rename(folder + "/one", folder + "/two")
+        same(await go("shop", {"workdir": folder + "/two", loads: "~/loads/more"}, [""]), ["loads/more/photo.jpg"])
+        await ends()
+        await go(folder + "/three/shop", {session: text}, [folder + "/far/again"])
+        await ends()
+        await go("~/three/shop", {}, [folder + "/far/again"])
+        await ends()
+        same(sorted(os.listdir(folder + "/three")), ["telegram_userbot_api"] if own else ["shop"])
+        same([name for name in ("usual", "~", "one") if os.path.exists(f"{folder}/{name}")], [], "nothing in other places")
+        for name in ("two", "three", "loads", "far"):
+            shutil.rmtree(f"{folder}/{name}")
+    same(world.calls["auth.logOut"], 0)
+    return world, None
+
+
+@test
+async def kurigram_side_by_side():
+    world, counter, folder, a, b, c, (bot,), room, news = robots("kurigram_side_by_side")
+    trio = world.add(Group(301, "Trio", [a, b, bot]))
+    await world.start()
+    key, text = logged_in(world, bot)
+    found, ids = {}, "{}"
+    for lib in ("pyrogram", "telegram_userbot_api.compat"):
+        talk = Talk(folder, "kurigram_check.py", lib, text, ids, API_ID="", API_HASH="")
+        talk.command[0] = sys.executable if lib == "pyrogram" else PYTHON
+        await talk.start()
+        await talk.until("up", seconds=30)
+        world.say(b, bot, "hi")
+        world.post(room, a, "/peers 1001")
+        world.in_group(trio, a, "/peers 1001")
+        world.say(a, bot, f"/peers 1001 1002 1003 7001 {TEAM} {TRIO} -302 {-BASE - 999}")
+        await talk.until("peers", 3)
+        turns = [("FLOOD_WAIT_1", 1, ""), ("FLOOD_WAIT_11", 1, ""), ("FLOOD_PREMIUM_WAIT_1", 1, ""), ("SLOWMODE_WAIT_1", 1, ""), ("FLOOD_WAIT_2", 1, " sleep_threshold=1"), ("FLOOD_WAIT_1", 2, " sleep_threshold=-1"), ("FLOOD_WAIT_1", 1, " sleep_threshold=0")]
+        for number, (trouble, times, how) in enumerate(turns, 1):
+            world.refuse["updates.getState" if how else "messages.sendMessage"] = [420, trouble, times]
+            world.say(a, bot, "/send" + how)
+            await talk.until("sent", number)
+        if lib == "pyrogram":
+            world.say(a, bot, "/files")
+            ids = json.dumps(await talk.until("files", seconds=30))
+            same(await talk.end(), 0)
+            await until(lambda: not any(s.conn for s in world.sessions.values() if s.key is key), "still connected")
+            talk.notes.pop("files")
+            found[lib] = dict(talk.notes)
+            talk = Talk(folder, "kurigram_check.py", lib, text, ids, API_ID="", API_HASH="")
+            talk.command[0] = sys.executable
+            await talk.start()
+            await talk.until("up", seconds=30)
+        world.say(a, bot, "/again")
+        found.setdefault(lib, talk.notes)["again"] = [await talk.until("again", seconds=30)]
+        same(await talk.end(), 0)
+        if lib == "pyrogram":
+            await until(lambda: not any(s.conn for s in world.sessions.values() if s.key is key), "still connected")
+    old, new = found["pyrogram"], dict(found["telegram_userbot_api.compat"])
+    with open(folder + "/found.json", "w") as out:
+        json.dump(found, out, indent=1)
+    for name in sorted({*old, *new}):
+        same(new.get(name), old.get(name), name)
+    same(new["sent"], [["told", 1], [["FloodWait", 11], 0], ["told", 1], [["SlowmodeWait", 1], 0], [["FloodWait", 2], 0], ["State", 2], [["FloodWait", 1], 0]])
+    same(new["peers"][-1][0], ["InputPeerUser", {"user_id": 1001, "access_hash": 1001 * 7 + 7001}])
+    return world, None
+
+
+@test
+async def usual_file_ids():
+    from pyrogram.file_id import FileId, FileType, ThumbnailSource
+    world, program, me, b = await pair("usual_file_ids")
+    room = world.add(Room(501, "Team", username="team_room"))
+    me.person.rooms |= {501}
+    get = lambda name, how="GET", **headers: program.http.request(how, f"{API}/file/user{me.token}/{name if '/' in name else 'any/' + name}", headers=headers)
+    refused = "Bad Request: wrong file identifier/HTTP URL specified"
+
+    def usual(file, kind, minor, **more):
+        return FileId(file_type=kind, dc_id=file.dc, media_id=file.id, access_hash=file.id * 11 + 1001, file_reference=file.reference(), volume_id=0, local_id=0, **more).encode(minor=minor)
+
+    def as_photo(file, minor, size="x", kind=FileType.PHOTO, source=ThumbnailSource.THUMBNAIL, **more):
+        return usual(file, kind, minor, thumbnail_source=source, thumbnail_file_type=FileType.PHOTO, thumbnail_size=size, **more)
+
+    for size in (1, 1000, STEP - 1, STEP, STEP + 1, 5 * STEP, 17 * STEP + 9):
+        data = os.urandom(size)
+        for minor in (30, 57):
+            name = usual(world.keep("document", data, 2 + (minor > 30), "application/zip"), FileType.DOCUMENT, minor)
+            about = await me("getFile", file_id=name)
+            same("file_size" in about, False)
+            for place in (about["file_path"], name):
+                answer = await get(place)
+                same([answer.status_code, answer.content == data, answer.headers.get("content-length")], [200, True, str(size) if size < STEP else None], (size, minor))
+            same([(await get(name, "HEAD")).status_code, (await get(name, Range="bytes=0-0")).content], [200, data[:1] if size < STEP else data])
+    picture = world.keep("photo", os.urandom(20000), 2)
+    for minor in (30, 32, 57):
+        for size, end in (("x", 20000), ("m", 9000), ("s", 900)):
+            same((await get(as_photo(picture, minor, size))).content == picture.data[:end], True, (minor, size))
+        m = await me("sendPhoto", chat_id=1002, photo=as_photo(picture, minor), caption=str(minor))
+        same([m["caption"], m["photo"][-1]["file_size"]], [str(minor), 20000])
+        same((await get(as_photo(picture, minor, kind=FileType.CHAT_PHOTO))).content == picture.data, True, "a photo of a profile")
+        same((await get(as_photo(picture, minor, "m", FileType.THUMBNAIL))).content == picture.data[:9000], True, "a small photo")
+    known = as_photo(picture, 57)
+    got = await me("sendMediaGroup", chat_id=1002, media=[{"type": "photo", "media": known, "caption": "first"}, {"type": "photo", "media": known}])
+    same([m["photo"][-1]["file_size"] for m in got], [20000, 20000])
+    has(await me("editMessageMedia", chat_id=1002, message_id=got[0]["message_id"], media={"type": "photo", "media": known, "caption": "new"}), {"caption": "new"})
+    same(await me("setChatPhoto", chat_id="@team_room", photo=known), True)
+    for size, source in ((900, ThumbnailSource.CHAT_PHOTO_SMALL), (20000, ThumbnailSource.CHAT_PHOTO_BIG)):
+        look = usual(picture, FileType.CHAT_PHOTO, 57, thumbnail_source=source, chat_id=TEAM, chat_access_hash=501 * 3 + 1001)
+        same((await get(look)).content == picture.data[:size], True, "the photo of a chat")
+        await me.refused("sendPhoto", 400, "Bad Request: can't use file of type chat_photo as photo", chat_id=1002, photo=look)
+    clip = world.keep("document", b"clip" * 500, 2, "video/mp4", [{"_": "documentAttributeVideo", "duration": 3, "w": 9, "h": 9}], b"thumb" * 9)
+    has(await me("sendVideo", chat_id=1002, video=usual(clip, FileType.VIDEO, 30)), {"video": {"file_size": 2000}})
+    has(await me("sendCachedMedia", chat_id=1002, file_id=usual(clip, FileType.VIDEO, 57)), {"video": {"file_size": 2000}})
+    same((await get(usual(clip, FileType.THUMBNAIL, 57, thumbnail_source=ThumbnailSource.THUMBNAIL, thumbnail_file_type=FileType.THUMBNAIL, thumbnail_size="m"))).content, b"thumb" * 9)
+    await me.refused("sendPhoto", 400, "Bad Request: can't use file of type video as photo", chat_id=1002, photo=usual(clip, FileType.VIDEO, 57))
+    for wrong in (known[:-6], known[6:], known[:40], usual(clip, FileType.ENCRYPTED, 57), usual(clip, FileType.SECURE, 57), FileId(file_type=FileType.PHOTO, dc_id=2, url="https://example.com/a.jpg", media_id=1, access_hash=5, thumbnail_source=ThumbnailSource.LEGACY, secret=0).encode(minor=57)):
+        await me.refused("sendPhoto", 400, refused, chat_id=1002, photo=wrong)
+    before = len(world.sent)
+    picture.version += 1
+    await me.refused("sendPhoto", 400, "Bad Request: wrong file_id or the file is temporarily unavailable", chat_id=1002, photo=known)
+    same([(await get(known)).status_code, len(world.sent)], [400, before], "too old")
+    await program.change(MAX_DOWNLOAD_MB=2)
+    for size, good in ((2_000_000, True), (3 * STEP, False)):
+        name = usual(world.keep("document", bytes(size), 2), FileType.DOCUMENT, 57)
+        try:
+            answer = await get(name)
+            done = answer.status_code == 200 and len(answer.content) == size
+        except httpx.HTTPError:
+            done = False
+        same(done, good, f"{size} bytes with a limit of 2 MB")
+    return world, program
+
+
 @test
 async def login_session():
     a, b = anna(dc=3), ben()
     world, program = await world_and_program("login_session", a, b)
-    key = telegram.Key(os.urandom(256), 3)
-    key.person = a
-    world.keys[key.id] = key
-    text = base64.urlsafe_b64encode(struct.pack(">BI?256sQ?", 3, 12345, False, key.whole, a.id, False)).decode().rstrip("=")
+    key, text = logged_in(world, a, 3)
     first = await program.ask("/login", data={"session": text})
     has(first, {"state": "ready", "user": {"id": 1001}})
     telethon = "1" + base64.urlsafe_b64encode(struct.pack(">B4sH256s", 3, b"\x95\x9a\xaf\x64", 443, key.whole)).decode()
     second = await program.ask("/login", data={"session": telethon})
     same(second["token"], first["token"], "same account, same token")
     has(await program.ask("/login", False, data={"session": "abc"}), {"error_code": 400})
-    bot = base64.urlsafe_b64encode(struct.pack(">BI?256sQ?", 3, 1, False, key.whole, a.id, True)).decode().rstrip("=")
-    has(await program.ask("/login", False, data={"session": bot}), {"error_code": 400})
     lost = base64.urlsafe_b64encode(struct.pack(">BI?256sQ?", 3, 1, False, os.urandom(256), a.id, False)).decode().rstrip("=")
     has(await program.ask("/login", False, data={"session": lost}, timeout=60), {"ok": False})
     has(await User(program, first["token"], a)("getMe"), {"id": 1001})
@@ -2249,6 +2510,7 @@ async def club(name):
 
 
 TEAM, NEWS, TRIO = -BASE - 501, -BASE - 502, -301
+STEP = 1 << 20
 
 
 @test
@@ -3462,6 +3724,100 @@ async def log_files():
     await asyncio.sleep(0.3)
     assert "the webhook was removed" in program.log() and "the webhook was removed" in screen()
     return world, program
+
+
+@test
+async def whole_log():
+    a, b = anna(), ben()
+    world, program = await world_and_program("whole_log", a, b, ADMIN_KEY="k" * 20)
+    me = await program.login(a)
+    said = ["purple elephant", "yellow submarine"]
+    await me("sendMessage", chat_id="@ben_b", text=said[0])
+    await me("sendMessage", chat_id=1002, text=said[0], parse_mode="HTML")
+    world.say(b, a, said[1])
+    has((await me.updates())[0], {"message": {"text": said[1]}})
+    await me("sendMessage", False, chat_id="@nobody_here", text=said[0])
+    await me("sendMessage", False, chat_id=1002)
+    world.refuse["messages.sendMessage"] = [420, "FLOOD_WAIT_7", 1]
+    has(await me("sendMessage", False, chat_id=1002, text=said[0]), {"error_code": 429})
+    await program.ask("/user1:" + "x" * 35 + "/getMe", False)
+    await program.ask("/admin" + "z" * 20 + "/getStats", False)
+    await program.ask(f"/user{me.token}/getMe", False, content=b"{", headers={"Content-Type": "application/json"})
+    data = os.urandom(3 << 20)
+    sent = await upload(me, "sendDocument", {"document": ("secret plan.bin", data)}, chat_id=1002)
+    same((await download(me, sent["document"]["file_id"]))[1].content == data, True)
+    await me("setWebhook", url="http://127.0.0.1:8081/hidden-path")
+    world.say(b, a, said[1])
+    await asyncio.sleep(0.5)
+    async def hook(path, headers, body):
+        return 200, {}, b""
+    site = await Site(hook, 8081).start()
+    await asyncio.sleep(1)
+    await me("deleteWebhook")
+    await world.stop()
+    world.drop_all()
+    await asyncio.sleep(3.5)
+    await world.start()
+    for _ in range(200):
+        if "connected to Telegram again after" in program.log():
+            break
+        await asyncio.sleep(0.05)
+    await me("sendMessage", chat_id=1002, text=said[0])
+    await asyncio.sleep(1.5)
+    missing, log, near = [], program.log(), r"127\.0\.0\.1"
+    for wanted in (
+        r"INFO : Userbot API \S+ starts on linux with process id \d+, settings: ADMIN_KEY, API_HASH, API_ID=12345, CONNECTIONS=2, LOG_LEVEL=debug, PORT=8090\n",
+        r"INFO : \[Login \w{4}\] begins with a phone number, api_id 12345, way to Telegram: direct\n",
+        r"INFO : \[Login \w{4}\] a new login key was made with data center 2 over IPv4 in \d+ ms\n",
+        r"INFO : \[Login \w{4}\] connection 1 to \S+ \(data center 2\) over IPv4 is up after \d+ ms, answers take \d+ ms\n",
+        r'INFO : \[Login \w{4}\] waits for the code, sent by "app"\n',
+        r"DEBUG : \[Login \w{4}\] Telegram answered auth.signIn in \d+ ms\n",
+        r"NOTICE : \[1001\] logged in as a user account in data center 2\n",
+        r"INFO : \[1001\] connection 2 to \S+ \(data center 2\) over IPv4 is up after \d+ ms, answers take \d+ ms\n",
+        r"INFO : \[1001\] connected to Telegram after \d+\.\d s\n",
+        r"DEBUG : \[1001\] Telegram answered messages.sendMessage in \d+ ms\n",
+        r"DEBUG : \[1001\] sendMessage\(chat_id=1002, text, parse_mode\) took \d+ ms, \d+ bytes\n",
+        rf"DEBUG : \[HTTP\] {near} POST 1001/sendMessage: 200 in \d+ ms\n",
+        r"INFO : \[1001\] sendMessage\(chat_id=@nobody_here, text\) failed after \d+ ms: 400 Bad Request: chat not found",
+        r"INFO : \[1001\] sendMessage\(chat_id=1002\) failed after \d+ ms: 400 Bad Request: ",
+        r"INFO : \[1001\] Telegram wants a pause of 7 s after messages.sendMessage \(420 FLOOD_WAIT_7\)\n",
+        rf"INFO : \[HTTP\] {near} POST 1/getMe: 401 Unauthorized in \d+ ms\n",
+        rf"INFO : \[HTTP\] {near} POST admin/getStats: 401 Unauthorized in \d+ ms\n",
+        rf"INFO : \[HTTP\] {near} POST 1001/getMe: 400 Bad Request: can't parse the JSON body",
+        r"DEBUG : \[1001\] Telegram sent updateNewMessage \d+ of all chats\n",
+        r"DEBUG : \[1001\] message is update \d+, \d+ bytes, 1 are waiting\n",
+        r"DEBUG : \[1001\] uploaded 3145728 bytes in \d+\.\d+ s \(\d+\.\d MB/s\)\n",
+        r"DEBUG : \[1001\] downloaded file \d+: 3145728 bytes in \d+\.\d+ s \(\d+\.\d MB/s\)\n",
+        r"INFO : \[1001\] the webhook on 127.0.0.1:8081 gets the updates, \d+ are waiting\n",
+        r"INFO : \[1001\] the webhook did not take an update, try 1: ",
+        r"DEBUG : \[1001\] the webhook took update \d+ in \d+ ms\n",
+        r"INFO : \[1001\] connection 1 to \S+ \(data center 2\) over IPv4 ended after .+: .+, \d+ requests are waiting\n",
+        r"INFO : \[1001\] connection 1 to data center 2 over IPv4 failed after ",
+        r"INFO : \[1001\] no connection to Telegram at the moment\n",
+        r"WARNING : \[1001\] no connection to Telegram for \d+ s, it is tried until it works\n",
+        r"NOTICE : \[1001\] connected to Telegram again after \d+ s\n",
+        r"INFO : \[1001\] \d+ missed updates of all chats came in \d+ ms\n|DEBUG : \[1001\] 0 missed updates of all chats came in \d+ ms\n",
+        r"INFO : \[Program\] running for \d+ s, 1 accounts \(0 refused, 0 blocked\), \d+ requests, 0 waiting updates, \d+ MB of memory",
+    ):
+        if not re.search(wanted, log):
+            missing.append(wanted)
+    same(missing, [], "not in the log")
+    same([word for word in (*said, "hidden-path", "secret plan", "k" * 20, "z" * 20) if word in log], [], "words that do not belong into the log")
+    await program.change(LOG_LEVEL="info")
+    before = len(program.log())
+    await me("sendMessage", chat_id=1002, text=said[0])
+    await me("sendMessage", False, chat_id=1002)
+    await asyncio.sleep(0.2)
+    new = program.log()[before:]
+    same(("DEBUG" in new, "failed after" in new, "LOG_LEVEL=info" in program.log()), (False, True, True))
+    await program.stop()
+    assert re.search(r"INFO : \[Program\] stopping because of the signal SIGTERM, 0 requests are still running\n.*NOTICE : Userbot API stopped after \d+ s\n", program.log(), re.S), program.log()[-600:]
+    text = subprocess.run([os.path.join(HERE, "userbot_api"), "panic"], cwd=program.folder, input=json.dumps("7001:" + "A" * 35), capture_output=True, text=True, check=True).stdout
+    same([line.split(" : ")[1] for line in text.splitlines()][0], "one two 7001:... three")
+    assert re.search(r"ERROR : \[Program\] an error inside the program, please report it: .*something is broken\n", text), text
+    same("too low" in text, False)
+    await site.stop()
+    return world, None
 
 
 @test
@@ -5325,13 +5681,13 @@ async def every_method_as_bot():
     return await every_method("bot")
 
 
-def engines(folder):
+def engines(folder, place="/engine"):
     found = []
     for one in os.listdir("/proc"):
         if one.isdecimal():
             with contextlib.suppress(OSError), open(f"/proc/{one}/cmdline", "rb") as file:
                 words = file.read().decode().split("\0")
-                if words[1:3] == ["share", folder + "/engine"]:
+                if words[1:3] == ["share", folder + place]:
                     found.append(int(one))
     return found
 
@@ -5753,6 +6109,7 @@ async def run(name):
             if "panicked" in text:
                 raise Wrong(text[text.index("thread"):][:600])
             await program.stop()
+        no_secrets(name, world)
         if shapes.problems():
             raise Wrong(shapes.problems())
         print(f"GOOD {name} ({time.time() - began:.1f}s)")

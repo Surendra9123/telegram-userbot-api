@@ -79,6 +79,10 @@ impl Network {
         self.entries == other.entries && self.shape == other.shape && Rc::ptr_eq(&self.trust, &other.trust)
     }
 
+    pub fn shown(&self) -> String {
+        self.entries.iter().map(proxy::name).collect::<Vec<_>>().join(", ")
+    }
+
     pub fn entry(&self, road: usize) -> &Entry {
         &self.roads[road].entry
     }
@@ -111,6 +115,11 @@ impl Network {
         self.marks.borrow_mut().insert((road, target.address.clone()), utils::now() + rest);
     }
 
+    fn late(&self, road: usize, target: &Target) {
+        crate::debug!("[Telegram] {}:{} does not answer in time over {}", target.address.0, target.address.1, self.name(road));
+        self.mark(road, target, 0.0);
+    }
+
     pub fn note(&self, road: usize, target: &Target, was_good: bool, unfit: bool) {
         if unfit {
             self.mark(road, target, UNFIT_FOR);
@@ -140,7 +149,7 @@ impl Network {
         loop {
             let rest = end - utils::now();
             if rest <= 0.0 {
-                self.mark(road, &newest, 0.0);
+                self.late(road, &newest);
                 return Err(last);
             }
             let more = left.len() > 0;
@@ -148,6 +157,7 @@ impl Network {
                 done = tries.join_next() => match done {
                     Some(Ok((Ok(line), target))) => return Ok((line, target)),
                     Some(Ok((Err(e), target))) => {
+                        crate::debug!("[Telegram] {}:{} cannot be used over {}: {e}", target.address.0, target.address.1, self.name(road));
                         self.mark(road, &target, 0.0);
                         last = e;
                         if target != newest || !more {
@@ -164,7 +174,7 @@ impl Network {
                     if !more {
                         continue;
                     }
-                    self.mark(road, &newest, 0.0);
+                    self.late(road, &newest);
                 }
             }
             if let Some(next) = left.next() {

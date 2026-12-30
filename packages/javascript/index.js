@@ -4,8 +4,9 @@
 // SPDX-License-Identifier: MIT
 
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, extname, join, resolve } from "node:path";
-import { ApiError, Engine } from "./engine.js";
+import { homedir } from "node:os";
+import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
+import { ApiError, Engine, log } from "./engine.js";
 import { Desk, TimeoutError, plugins } from "./events.js";
 import * as filters from "./filters.js";
 import { ContinuePropagation, StopPropagation, addMethods, wrap, withStyle } from "./objects.js";
@@ -40,6 +41,11 @@ function freePlace(path) {
   return found;
 }
 
+function placeOf(path, asGiven = false) {
+  const whole = existsSync(path) ? path : path.replace(/^~(?=$|[\\/])/, homedir());
+  return asGiven ? whole : resolve(whole);
+}
+
 const isFolder = (path) => existsSync(path) && statSync(path).isDirectory();
 
 export class Client {
@@ -53,11 +59,12 @@ export class Client {
   #ended;
   #end = () => {};
 
-  constructor(name = "my_account", { apiId, apiHash, botToken, phoneNumber, password, sessionString, proxy, transport, testMode = false, parseMode, skipUpdates = false, sleepThreshold = 60, workdir = ".", plugins } = {}) {
+  constructor(name = "my_account", { apiId, apiHash, botToken, phoneNumber, password, sessionString, proxy, transport, testMode = false, parseMode, skipUpdates = false, sleepThreshold = 60, workdir = ".", downloadDir, plugins } = {}) {
     Object.assign(this, { name, apiId, apiHash, phoneNumber, transport, testMode, parseMode, skipUpdates, sleepThreshold, plugins });
     this.#desk.changed = () => this.#engine && this.#listen();
     for (const [secret, value] of Object.entries({ botToken, password, sessionString, proxy })) Object.defineProperty(this, secret, { value });
-    this.folder = resolve(workdir, name);
+    this.folder = placeOf(isAbsolute(name) ? name : join(workdir, name));
+    this.downloadDir = downloadDir && placeOf(downloadDir);
     this.me = undefined;
   }
 
@@ -107,8 +114,8 @@ export class Client {
 
   async download(what, path) {
     const [file_id, name] = fileIn(what);
-    let target = path ?? "downloads";
-    if (!path || /[\\/]$/.test(path) || isFolder(path)) target = freePlace(join(target, name));
+    let target = path ? resolve(this.downloadDir ?? ".", placeOf(path, true)) : (this.downloadDir ?? "downloads");
+    if (!path || /[\\/]$/.test(path) || isFolder(target)) target = freePlace(join(target, name));
     target = resolve(target);
     mkdirSync(dirname(target), { recursive: true });
     await this.request("downloadFile", { file_id, path: target });
@@ -223,7 +230,7 @@ export class Client {
     const given = { API_ID: this.apiId ?? process.env.API_ID, API_HASH: this.apiHash ?? process.env.API_HASH };
     const settings = join(this.folder, ".env");
     const there = existsSync(settings) ? readFileSync(settings, "utf8") : "";
-    const missing = Object.keys(given).filter((name) => !given[name] && !new RegExp(`^\\s*${name}\\s*=\\s*\\S`, "m").test(there));
+    const missing = Object.keys(given).filter((name) => !this.sessionString && !given[name] && !new RegExp(`^\\s*${name}\\s*=\\s*\\S`, "m").test(there));
     if (missing.length) {
       console.log(`Get your own api_id and api_hash at ${WHERE} under "API development tools"`);
       const typed = { API_ID: () => terminal.ask("api_id: ", /^\d+$/), API_HASH: () => terminal.ask("api_hash: ", /^[0-9a-f]{32}$/i) };
@@ -238,7 +245,7 @@ export class Client {
   async #enter(engine, terminal) {
     const { accounts } = await engine.ask("admin/getAccounts");
     this.#account = accounts[0]?.id;
-    if (accounts.length) {
+    if (accounts.length && !this.sessionString) {
       if (this.proxy || this.transport) await engine.ask("setProxy", this.#way(), this.#account);
       try {
         this.me = wrap(await engine.ask("getMe", {}, this.#account), "User", this);
@@ -250,9 +257,12 @@ export class Client {
         this.#account = undefined;
       }
     }
-    this.me = wrap(await this.#logIn(engine, terminal), "User", this);
+    const { login, user } = await this.#logIn(engine, terminal);
+    this.me = wrap(user, "User", this);
     this.#account = this.me.id;
-    console.log("Logged in as", this.me.fullName);
+    log("logged in as account %s", this.#account);
+    if (login) console.log("Logged in as", this.me.fullName);
+    else if (this.proxy || this.transport) await engine.ask("setProxy", this.#way(), this.#account);
   }
 
   #way() {
@@ -264,9 +274,8 @@ export class Client {
     let state;
     while (!state) {
       try {
-        let who = { bot_token: this.botToken };
-        if (!this.botToken && this.sessionString) who = { session: this.sessionString };
-        else if (!this.botToken) {
+        let who = this.sessionString ? { session: this.sessionString } : { bot_token: this.botToken };
+        if (!this.sessionString && !this.botToken) {
           const given = this.phoneNumber ?? (await terminal.ask("Phone number with country code, for example +15551234567, or the token of a bot: ", /^([+\d ()-]+|\d+:[\w-]+)$/));
           who = { [given.includes(":") ? "bot_token" : "phone_number"]: given };
         }
@@ -295,7 +304,7 @@ export class Client {
         console.log(problem.message);
       }
     }
-    return state.user;
+    return state;
   }
 
   async stop() {

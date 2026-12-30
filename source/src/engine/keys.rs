@@ -8,6 +8,7 @@ use super::crypto::{lock, sha1, sha256, unlock, Key};
 use super::network::talk::Talk;
 use super::network::{way, Network};
 use super::{within, Failure, TEST};
+use crate::utils;
 use grammers_tl_types as tl;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -192,17 +193,22 @@ async fn think<T: Send + 'static>(work: impl FnOnce() -> Result<T, Failure> + Se
     tokio::task::spawn_blocking(work).await.unwrap_or_else(|_| Err(damaged("internal error")))
 }
 
-pub async fn new_key(net: &Rc<Network>, dc: i32) -> Result<Made, Failure> {
+pub async fn new_key(who: &str, net: &Rc<Network>, dc: i32) -> Result<Made, Failure> {
     net.settle(dc).await;
     let mut last = Failure::Timeout;
     for road in net.attempts() {
+        let began = utils::now();
         match within(KEY_LIMIT, make_key(net, road, dc)).await {
             Ok(made) => {
+                crate::info!("[{who}] a new login key was made with data center {dc} over {} in {:.0} ms", net.name(road), (utils::now() - began) * 1000.0);
                 net.worked(road);
                 way::of(Key::new(made.key).id, net);
                 return Ok(made);
             }
-            Err(e) => last = e,
+            Err(e) => {
+                crate::info!("[{who}] no login key could be made with data center {dc} over {}: {e}", net.name(road));
+                last = e;
+            }
         }
     }
     Err(last)

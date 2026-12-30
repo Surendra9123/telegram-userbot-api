@@ -10,7 +10,7 @@ use super::network::way::{self, Open};
 use super::network::{Line, Network};
 use super::pool::hello_through;
 use super::{bytes_at, i32_at, i64_at, pause, u32_at, Answer, Failure};
-use crate::utils::{self, system};
+use crate::utils::{self, log, system};
 use bytes::{Buf, BytesMut};
 use grammers_tl_types as tl;
 use std::cell::{Cell, RefCell};
@@ -72,6 +72,7 @@ const YOUNG_LOST_KEYS: u32 = 9;
 const YOUNG_KEY: f64 = 60.0;
 const FLOOD_RETRY: f64 = 3.0;
 const FLOOD_RETRY_MAX: f64 = 10.0;
+const FAILS_SHOWN: usize = 3;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind {
@@ -168,6 +169,7 @@ struct Lane {
 }
 
 pub struct Setup {
+    pub who: String,
     pub key: Rc<Key>,
     pub net: Rc<Network>,
     pub dc: i32,
@@ -190,6 +192,8 @@ pub struct Session {
     pub lost: RefCell<Option<String>>,
     busy_at: Cell<f64>,
     born: f64,
+    place: RefCell<String>,
+    began: Cell<f64>,
 }
 
 fn damaged() -> Failure {
@@ -303,13 +307,25 @@ impl Session {
             lost: RefCell::new(None),
             busy_at: Cell::new(utils::now()),
             born: utils::now(),
+            place: RefCell::default(),
+            began: Cell::new(0.0),
         });
         tokio::task::spawn_local(me.clone().run());
         me
     }
 
+    pub fn name(&self) -> &str {
+        &self.setup.who
+    }
+
+    pub fn number(&self) -> usize {
+        self.setup.index + 1
+    }
+
     pub fn close(&self) {
-        self.closed.set(true);
+        if !self.closed.replace(true) {
+            crate::debug!("{} is closed", self.name());
+        }
         self.stop.notify_one();
     }
 
@@ -355,10 +371,14 @@ impl Session {
             let route = way.route();
             let limit = if route.is_direct() { (2.0 + 0.5 * fails as f64).min(CONNECT_LIMIT) } else { (3.0 + fails as f64).min(PROXY_LIMIT) };
             let began = utils::now();
-            let mut there = None;
+            self.began.set(began);
+            *self.place.borrow_mut() = format!("data center {} over {}", self.setup.dc, route.net.name(route.road));
+            crate::debug!("{} to {} begins, try {}, limit {limit:.1} s", self.name(), self.place.borrow(), fails + 1);
             let why = match route.net.connect(route.road, self.setup.dc, self.setup.bulk, limit).await {
                 Ok((line, target)) => match way.enter(&route) {
                     Ok(open) => {
+                        let (ip, port) = &target.address;
+                        *self.place.borrow_mut() = format!("{ip}:{port} (data center {}) over {}", self.setup.dc, route.net.name(route.road));
                         self.lane.borrow_mut().rtt = (utils::now() - began).max(0.001);
                         let hello = hello_through(&self.setup.hello, route.net.entry(route.road));
                         let stream = self.begin(line, hello, fails);
@@ -367,7 +387,6 @@ impl Session {
                         let was_up = self.lane.borrow().greeted;
                         let no_media = target.media && matches!(why, Failure::KeyLost(_));
                         route.net.note(route.road, &target, was_up, no_media);
-                        there = Some(target.address);
                         if no_media { Failure::down("this address does not know the login") } else { why }
                     }
                     Err(e) => e,
@@ -379,13 +398,15 @@ impl Session {
             if self.closed.get() {
                 break;
             }
-            let place = there.map_or_else(|| format!("data center {}", self.setup.dc), |(ip, port)| format!("{ip}:{port}"));
-            crate::info!("[Telegram] connection to {place} over {} ended: {why}", route.net.name(route.road));
+            let level = if was_up || fails < FAILS_SHOWN || fails.is_power_of_two() { log::INFO } else { log::DEBUG };
+            let (what, load) = (if was_up { "ended after" } else { "failed after" }, self.load());
+            crate::log_at!(level, "{} to {} {what} {}: {why}, {load} requests are waiting", self.name(), self.place.borrow(), utils::duration(utils::now() - self.began.get()));
             way.look_elsewhere(self.setup.dc);
             let rest = match &why {
                 Failure::KeyLost(text) => {
                     lost_keys += 1;
                     if lost_keys >= if utils::now() - self.born < YOUNG_KEY { YOUNG_LOST_KEYS } else { LOST_KEYS } {
+                        crate::info!("{} gives up, Telegram did not know the login {lost_keys} times", self.name());
                         *self.lost.borrow_mut() = Some(text.clone());
                         let _ = self.events.send(Event::KeyLost(self.setup.key.id, text.clone()));
                         break;
@@ -520,6 +541,9 @@ impl Session {
         lane.waiting.retain(|_, a| !a.unwanted());
         let (again, moved) = if self.setup.bulk { (BULK_AGAIN_AFTER, lane.moved) } else { (READ_AGAIN_AFTER, 0.0) };
         let slow: Vec<i64> = lane.waiting.iter().filter(|(_, a)| a.kind == Kind::Read && now - a.sent.max(moved) > again).map(|(i, _)| *i).collect();
+        if !slow.is_empty() {
+            crate::debug!("{}: {} requests without an answer for {again} s are sent again", self.name(), slow.len());
+        }
         lane.take_back(&slow);
         let every = if now - self.busy_at.get() < BUSY_FOR { PING_BUSY } else { PING_IDLE };
         let turn = |at: f64| ((at - self.setup.phase) / every).floor();
@@ -728,6 +752,7 @@ impl Session {
         if let Some(is_new) = is_new {
             return self.on_message(msg_id, seq, body, if is_new { 0 } else { REPEATED });
         }
+        crate::debug!("{} begins a new session, a packet from long ago came again", self.name());
         self.lane.borrow_mut().start_over();
         Err(Failure::down("a packet from long ago came again"))
     }
@@ -761,6 +786,7 @@ impl Session {
             RESULT => self.on_result(number(4)?, &body[12..])?,
             PONG => self.on_pong(msg_id, number(12)?),
             BAD_SALT => {
+                crate::debug!("{} got a new salt, the message is sent again", self.name());
                 self.setup.clock.borrow_mut().use_salt(number(20)?);
                 self.again(number(4)?)?;
             }
@@ -775,6 +801,7 @@ impl Session {
                     lane.start_over();
                     return Err(Failure::down(format!("message rejected with code {code}")));
                 }
+                crate::debug!("{}: Telegram rejected a message with code {code} because of its time", self.name());
                 self.setup.clock.borrow_mut().follow(msg_id);
                 self.lane.borrow_mut().last_id = 0;
                 self.again(bad)?;
@@ -782,7 +809,8 @@ impl Session {
             NEW_SESSION => {
                 let first = number(4)?;
                 self.setup.clock.borrow_mut().use_salt(number(20)?);
-                self.forgotten(first);
+                let count = self.forgotten(first);
+                crate::debug!("{}: Telegram began a new session, {count} requests are sent again", self.name());
             }
             STATE => {
                 if number(4)? == self.lane.borrow().question {
@@ -832,9 +860,10 @@ impl Session {
         Ok(())
     }
 
-    fn forgotten(&self, first: i64) {
+    fn forgotten(&self, first: i64) -> usize {
         let mut lane = self.lane.borrow_mut();
         let ids: Vec<i64> = lane.waiting.keys().copied().filter(|i| *i < first).collect();
+        let count = ids.len();
         for id in ids {
             let Some(ask) = lane.waiting.remove(&id) else { continue };
             if ask.old && ask.kind == Kind::Once {
@@ -844,6 +873,7 @@ impl Session {
             }
         }
         lane.checked.clear();
+        count
     }
 
     fn on_state(&self, info: &[u8]) -> Result<(), Failure> {
@@ -856,6 +886,8 @@ impl Session {
             lane.start_over();
             return Err(damaged());
         }
+        let unknown = info.iter().filter(|state| (1..=3).contains(&(*state & 7))).count();
+        crate::debug!("{}: Telegram never got {unknown} of {} requests", self.name(), checked.len());
         for (id, state) in checked.iter().zip(info) {
             match state & 7 {
                 1 if lane.waiting.get(id).is_some_and(|a| a.kind == Kind::Once) => {
@@ -900,7 +932,10 @@ impl Session {
                 return Err(why);
             }
             lane.greeted = true;
+            let far = lane.rtt * 1000.0;
             drop(lane);
+            let level = if self.setup.bulk { log::DEBUG } else { log::INFO };
+            crate::log_at!(level, "{} to {} is up after {:.0} ms, answers take {far:.0} ms", self.name(), self.place.borrow(), (utils::now() - self.began.get()) * 1000.0);
             let _ = self.events.send(Event::Up);
             self.ready.notify_waiters();
             return Ok(());

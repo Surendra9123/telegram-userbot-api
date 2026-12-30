@@ -6,7 +6,9 @@
 use super::id::FileId;
 use super::{ask, begin, is_old, reference, renew};
 use crate::accounts::{Account, ApiError};
+use crate::config::Limit;
 use crate::engine::{bytes_at, u32_at, Failure};
+use crate::utils;
 use bytes::Bytes;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -97,10 +99,12 @@ impl Work {
 struct Parts {
     work: Rc<Work>,
     flying: JoinSet<(u64, Result<Bytes, ApiError>)>,
-    early: BTreeMap<u64, Bytes>,
+    early: BTreeMap<u64, Result<Bytes, ApiError>>,
+    first: u64,
     wanted: u64,
     next: u64,
     end: u64,
+    most: Option<u64>,
 }
 
 impl Parts {
@@ -108,22 +112,34 @@ impl Parts {
         if self.wanted >= self.end {
             return None;
         }
-        while self.next < self.end && self.flying.len() + self.early.len() < AT_ONCE {
+        let at_once = if self.most.is_some() { (2 * (self.wanted - self.first) as usize).clamp(1, AT_ONCE) } else { AT_ONCE };
+        while self.next < self.end && self.flying.len() + self.early.len() < at_once {
             let (work, number) = (self.work.clone(), self.next);
             self.flying.spawn_local(async move { (number, work.part(number).await) });
             self.next += 1;
         }
         loop {
-            if let Some(data) = self.early.remove(&self.wanted) {
+            if let Some(part) = self.early.remove(&self.wanted) {
                 self.wanted += 1;
-                return Some(Ok(data));
+                return self.checked(part);
             }
             match self.flying.join_next().await {
-                Some(Ok((number, Ok(data)))) => self.early.insert(number, data),
-                Some(Ok((_, Err(e)))) => return Some(Err(e)),
+                Some(Ok((number, part))) => self.early.insert(number, part),
                 _ => return Some(Err(ApiError::new(500, "Internal Server Error: the download failed inside the program"))),
             };
         }
+    }
+
+    fn checked(&mut self, part: Result<Bytes, ApiError>) -> Option<Result<Bytes, ApiError>> {
+        let (Ok(data), Some(most)) = (&part, self.most) else { return Some(part) };
+        let size = data.len() as u64;
+        if (self.wanted - 1) * PART + size > most {
+            return Some(Err(ApiError::bad("file is too big")));
+        }
+        if size < PART {
+            self.end = self.wanted;
+        }
+        (size > 0).then_some(part)
     }
 }
 
@@ -131,8 +147,9 @@ fn work(me: &Rc<Account>, file: FileId, range: Range<u64>) -> Work {
     Work { me: me.clone(), range, dc: Cell::new(file.dc), reference: RefCell::new(reference(me, &file)), file, turn: Mutex::new(()) }
 }
 
-pub async fn small(me: &Rc<Account>, file: FileId) -> Result<Bytes, ApiError> {
-    work(me, file, 0..PART).part(0).await
+pub async fn whole(me: &Rc<Account>, file: FileId) -> Result<Found, ApiError> {
+    let end = if file.size > 0 { file.size as u64 } else { u64::MAX };
+    read(me, file, 0..end).await
 }
 
 pub async fn read(me: &Rc<Account>, file: FileId, range: Range<u64>) -> Result<Found, ApiError> {
@@ -140,30 +157,43 @@ pub async fn read(me: &Rc<Account>, file: FileId, range: Range<u64>) -> Result<F
         return Ok(Found::Whole(Bytes::new()));
     }
     let (first, end) = (range.start / PART, range.end.div_ceil(PART));
+    let most = (file.size == 0).then(|| me.meter.bytes(Limit::DownloadMb));
+    let (began, id, dc) = (utils::now(), file.id, file.dc);
+    crate::debug!("[{}] the download of file {id} from data center {dc} begins", me.id);
     let work = work(me, file, range);
-    let mut parts = Parts { work: Rc::new(work), flying: JoinSet::new(), early: BTreeMap::new(), wanted: first, next: first, end };
+    let mut parts = Parts { work: Rc::new(work), flying: JoinSet::new(), early: BTreeMap::new(), first, wanted: first, next: first, end, most };
     let start = parts.next().await.unwrap_or_else(|| Ok(Bytes::new()))?;
-    if end - first == 1 {
+    if parts.wanted >= parts.end {
+        crate::debug!("[{}] downloaded file {id}: {}", me.id, utils::speed(start.len() as u64, began));
         return Ok(Found::Whole(start));
     }
     let (tx, rx) = mpsc::channel(2);
     tokio::task::spawn_local(async move {
-        let mut data = start;
-        while tx.send(Ok(data)).await.is_ok() {
+        let (mut data, mut size) = (start, 0);
+        let me = parts.work.me.clone();
+        loop {
+            size += data.len() as u64;
+            if tx.send(Ok(data)).await.is_err() {
+                break;
+            }
             let next = tokio::select! {
                 next = parts.next() => next,
-                _ = tx.closed() => return,
+                _ = tx.closed() => break,
             };
             data = match next {
                 Some(Ok(data)) => data,
                 Some(Err(e)) => {
-                    crate::warning!("[{}] a download was cut off: {}", parts.work.me.id, e.text);
+                    crate::warning!("[{}] the download of file {id} was cut off after {size} bytes: {}", me.id, e.text);
                     let _ = tx.send(Err(std::io::Error::other(e.text))).await;
                     return;
                 }
-                None => return,
+                None => {
+                    crate::debug!("[{}] downloaded file {id}: {}", me.id, utils::speed(size, began));
+                    return;
+                }
             };
         }
+        crate::info!("[{}] the download of file {id} was not wanted any more after {size} bytes", me.id);
     });
     Ok(Found::Flow(rx))
 }

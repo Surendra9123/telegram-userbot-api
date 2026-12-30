@@ -14,7 +14,7 @@ use crate::methods::messages::media;
 use crate::methods::params::{Files, Params};
 use crate::schema::encode::number;
 use crate::updates::rules::Handlers;
-use crate::utils::{self, system};
+use crate::utils::{self, log, system};
 use crate::{methods, updates};
 use bytes::Bytes;
 use serde_json::{json, Map, Value};
@@ -134,7 +134,7 @@ pub async fn share(server: Rc<Server>, home: PathBuf, keep: bool) -> Result<(), 
             got = listener.accept() => match got {
                 Ok((socket, _)) => socket,
                 Err(e) => {
-                    crate::warning!("a program cannot be connected: {e}");
+                    crate::warning!("[Pipe] a program cannot be connected: {e}");
                     pause(LOOK_EVERY).await;
                     continue;
                 }
@@ -143,6 +143,7 @@ pub async fn share(server: Rc<Server>, home: PathBuf, keep: bool) -> Result<(), 
             _ = pause(STAY), if open.get() == 0 && !keep => break,
         };
         open.set(open.get() + 1);
+        crate::info!("[Pipe] a program has connected, {} are here", open.get());
         let (server, home, open, left) = (server.clone(), home.clone(), open.clone(), left.clone());
         tokio::task::spawn_local(async move {
             let (input, output) = socket.into_split();
@@ -153,6 +154,7 @@ pub async fn share(server: Rc<Server>, home: PathBuf, keep: bool) -> Result<(), 
             reads.abort();
             writes.abort();
             open.set(open.get() - 1);
+            crate::info!("[Pipe] a program has left, {} are here", open.get());
             left.notify_one();
         });
     }
@@ -282,6 +284,9 @@ impl Pipe {
             Ok(_) => (Value::Null, Err(ApiError::bad("a request must be a JSON object"))),
             Err(e) => (Value::Null, Err(ApiError::bad(format!("can't parse the JSON of the request: {e}")))),
         };
+        if let Err(e) = &result {
+            crate::log_at!(if e.told { log::DEBUG } else { log::INFO }, "[Pipe] a request failed: {} {}", e.code, e.text);
+        }
         self.say(format!("{{\"id\":{id},{}\n", &body_of(&result)[1..])).await;
     }
 
@@ -308,16 +313,25 @@ impl Pipe {
         if let Some(method) = method.strip_prefix("raw/") {
             return methods::raw(&me, method, params).await;
         }
-        match method.to_ascii_lowercase().as_str() {
+        let (shown, began) = (methods::shown(&params), utils::now());
+        let done = match method.to_ascii_lowercase().as_str() {
             "receiveupdates" => self.receive(me.clone(), &params).await,
             "runhandler" => run_handler(me.clone(), &params).await,
             "downloadfile" => self.download(&me, &params).await,
-            "uploadfile" => match media::source(&me, &params, "file").await? {
-                Some(Source::New(given)) => Ok(json!({ "input_file": upload(&me, &given).await? }).to_string()),
-                _ => Err(ApiError::bad("file must be a new file")),
-            },
-            _ => methods::run(&me, &method, params).await,
+            "uploadfile" => send_file(&me, &params).await,
+            "logout" | "exportsessionstring" => return Box::pin(self.leave(&me, &method, params)).await,
+            _ => return methods::run(&me, &method, params).await,
+        };
+        methods::noted(&me, &method, shown, began, done)
+    }
+
+    async fn leave(&self, me: &Rc<Account>, method: &str, params: Params) -> Result<String, ApiError> {
+        let wanted = self.reading.borrow_mut().remove(&me.id);
+        let done = methods::run(me, method, params).await;
+        if let Some(wanted) = wanted.filter(|_| !me.closed.get()) {
+            self.reading.borrow_mut().insert(me.id, wanted);
         }
+        done
     }
 
     fn account(&self, wanted: Option<&Value>) -> Result<Rc<Account>, ApiError> {
@@ -339,6 +353,8 @@ impl Pipe {
         if params.flag("skip_waiting") {
             updates::skip(&me);
         }
+        let how = wanted.handlers.as_ref().and_then(Value::as_array).map_or("everything it wants".into(), |all| format!("{} handlers", all.len()));
+        crate::info!("[{}] a program receives the updates with {how}, {} are waiting", me.id, me.inbox.borrow().waiting());
         if self.reading.borrow_mut().insert(me.id, wanted).is_none() {
             tokio::task::spawn_local(self.hand_over(me.clone()));
         }
@@ -380,6 +396,7 @@ impl Pipe {
     async fn hand_over(self: Rc<Self>, me: Rc<Account>) {
         let id = me.id;
         self.read_on(me).await;
+        crate::info!("[{id}] the program receives no more updates");
         self.reading.borrow_mut().remove(&id);
     }
 
@@ -394,6 +411,9 @@ impl Pipe {
             }
             match updates::next(&me, offset, UPDATES_AT_ONCE, WAIT, None, true).await {
                 Ok((to, found)) => {
+                    if !found.is_empty() {
+                        crate::debug!("[{}] {} updates go to the program, the last is {to}", me.id, found.len());
+                    }
                     let lines: String = found.iter().filter_map(|(id, update)| self.line(&me, *id, update)).collect();
                     if !lines.is_empty() && !self.say(lines).await {
                         return;
@@ -413,7 +433,7 @@ impl Pipe {
                         me = new;
                     }
                     _ => {
-                        if self.is_shared && !self.is_ending.get() {
+                        if self.is_shared && !self.is_ending.get() && self.reading.borrow().contains_key(&me.id) {
                             self.say(self.trouble(me.id, e)).await;
                         }
                         return;
@@ -434,8 +454,7 @@ impl Pipe {
         let file = media::file_id(me, &params.text("file_id").ok_or_else(|| ApiError::bad("file_id not specified"))?)?;
         media::small_enough(me, &file)?;
         let path = self.home.join(params.text("path").ok_or_else(|| ApiError::bad("path not specified"))?);
-        let size = file.size as u64;
-        let found = if size == 0 { Found::Whole(download::small(me, file).await?) } else { download::read(me, file, 0..size).await? };
+        let found = download::whole(me, file).await?;
         let mut part = path.clone().into_os_string();
         part.push(".part");
         let size = save(&part, found).await.and_then(|size| std::fs::rename(&part, &path).map(|_| size)).map_err(|e| {
@@ -443,6 +462,13 @@ impl Pipe {
             ApiError::bad(format!("{} cannot be written: {e}", path.display()))
         })?;
         Ok(json!({ "path": path.to_string_lossy(), "file_size": size }).to_string())
+    }
+}
+
+async fn send_file(me: &Rc<Account>, params: &Params) -> Result<String, ApiError> {
+    match media::source(me, params, "file").await? {
+        Some(Source::New(given)) => Ok(json!({ "input_file": upload(me, &given).await? }).to_string()),
+        _ => Err(ApiError::bad("file must be a new file")),
     }
 }
 

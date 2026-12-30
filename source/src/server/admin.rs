@@ -50,7 +50,7 @@ fn account(app: &App, params: &Params) -> Result<Rc<Account>, ApiError> {
     found.ok_or_else(|| ApiError::bad("this account is not on this server"))
 }
 
-fn stats(app: &App, http: usize) -> Value {
+pub fn stats(app: &App, http: usize) -> Value {
     let accounts = app.accounts.borrow();
     let count = |what: &str| accounts.values().filter(|a| state(a) == what).count();
     let sum = |of: &dyn Fn(&Account) -> u64| accounts.values().map(|a| of(a)).sum::<u64>();

@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 use crate::accounts::peers::channel_id;
+use crate::engine::bytes_at;
 use crate::schema::decode::base64_of;
 use crate::schema::encode::from_base64;
 use base64::Engine;
@@ -35,6 +36,23 @@ pub const KINDS: [(&str, &str); 10] = [
     ("chat_photo", "profile_photos"),
 ];
 
+const TELEGRAM: [(i32, &str, &str); 10] = [
+    (0, "thumbnail", "jpg"),
+    (1, "chat_photo", "jpg"),
+    (2, "photo", "jpg"),
+    (3, "voice", "oga"),
+    (4, "video", "mp4"),
+    (5, "document", ""),
+    (8, "sticker", "webp"),
+    (9, "audio", "mp3"),
+    (10, "animation", "mp4"),
+    (13, "video_note", "mp4"),
+];
+const HAS_REFERENCE: i32 = 1 << 25;
+const WITH_MINOR: u8 = 4;
+const WITHOUT_VOLUME: u8 = 32;
+const ANY_SIZE: &str = "x";
+
 #[derive(Clone, Copy, Default)]
 pub struct Place {
     pub account: i64,
@@ -60,6 +78,22 @@ fn small(text: &str) -> &str {
     text.get(..text.len().min(LONGEST_ENDING)).unwrap_or("")
 }
 
+fn number(kind: &str) -> Option<u8> {
+    KINDS.iter().position(|k| k.0 == kind).map(|n| n as u8)
+}
+
+fn unpacked(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(2 * data.len());
+    let mut from = data.iter();
+    while let Some(byte) = from.next() {
+        match byte {
+            0 => out.resize(out.len() + from.next().map_or(0, |n| *n as usize), 0),
+            byte => out.push(*byte),
+        }
+    }
+    out
+}
+
 struct Reader<'a>(&'a [u8]);
 
 impl<'a> Reader<'a> {
@@ -71,6 +105,16 @@ impl<'a> Reader<'a> {
 
     fn long(&mut self) -> Option<i64> {
         self.take(8)?.try_into().ok().map(i64::from_le_bytes)
+    }
+
+    fn int(&mut self) -> Option<i32> {
+        self.take(4)?.try_into().ok().map(i32::from_le_bytes)
+    }
+
+    fn bytes(&mut self) -> Option<&'a [u8]> {
+        let out = bytes_at(self.0, 0)?;
+        self.take((out.len() + if out.len() < 254 { 1 } else { 4 }).next_multiple_of(4))?;
+        Some(out)
     }
 
     fn short(&mut self) -> Option<&'a [u8]> {
@@ -87,7 +131,7 @@ impl<'a> Reader<'a> {
 impl FileId {
     pub fn new(media: &Value, kind: &str, thumb: &str, size: i64, ending: &str, place: Place) -> Option<Self> {
         Some(FileId {
-            kind: KINDS.iter().position(|k| k.0 == kind)? as u8,
+            kind: number(kind)?,
             dc: media["dc_id"].as_i64()? as i32,
             id: media["id"].as_i64()?,
             hash: media["access_hash"].as_i64()?,
@@ -101,7 +145,7 @@ impl FileId {
 
     pub fn of_chat(photo: &Value, big: bool, hash: i64, place: Place) -> Option<Self> {
         Some(FileId {
-            kind: KINDS.iter().position(|k| k.0 == "chat_photo")? as u8,
+            kind: number("chat_photo")?,
             dc: photo["dc_id"].as_i64()? as i32,
             id: photo["photo_id"].as_i64()?,
             hash,
@@ -126,7 +170,11 @@ impl FileId {
 
     pub fn parse(text: &str) -> Option<Self> {
         let data = URL_SAFE_NO_PAD.decode(text.trim()).ok()?;
-        let mut from = Reader(&data);
+        Self::own(&data).or_else(|| Self::usual(&unpacked(&data)))
+    }
+
+    fn own(data: &[u8]) -> Option<Self> {
+        let mut from = Reader(data);
         let head = from.take(4)?;
         if head[0] != VERSION || head[1] as usize >= KINDS.len() || head[3] > FROM_STORY {
             return None;
@@ -143,6 +191,40 @@ impl FileId {
             reference: from.short()?.to_vec(),
         };
         from.0.is_empty().then_some(out)
+    }
+
+    fn usual(data: &[u8]) -> Option<Self> {
+        let (major, rest) = data.split_last()?;
+        let (minor, rest) = if *major < WITH_MINOR { (0, rest) } else { rest.split_last().map(|(n, rest)| (*n, rest))? };
+        let mut from = Reader(rest);
+        let (kind, dc) = (from.int()?, from.int().filter(|dc| (1..=255).contains(dc))?);
+        let reference = if kind & HAS_REFERENCE == 0 { &[] } else { from.bytes()? };
+        let (_, mut kind, ending) = *TELEGRAM.iter().find(|t| t.0 == kind & !HAS_REFERENCE)?;
+        let (id, mut hash) = (from.long()?, from.long()?);
+        let (mut thumb, mut place) = (String::new(), Place::default());
+        if ["thumbnail", "chat_photo", "photo"].contains(&kind) {
+            if minor < WITHOUT_VOLUME {
+                from.long()?;
+            }
+            let source = if *major < WITH_MINOR { 0 } else { from.int()? };
+            match source {
+                1 => {
+                    let of = from.int()?;
+                    thumb.push(from.int().and_then(|n| u8::try_from(n).ok()).filter(u8::is_ascii_alphanumeric)?.into());
+                    if of == 2 || kind == "chat_photo" {
+                        kind = "photo";
+                    }
+                }
+                2 | 3 if kind == "chat_photo" => {
+                    thumb = if source == 3 { BIG } else { SMALL }.into();
+                    place.chat = from.long()?;
+                    hash = from.long()?;
+                }
+                _ if kind == "photo" => thumb = ANY_SIZE.into(),
+                _ => return None,
+            }
+        }
+        Some(FileId { kind: number(kind)?, dc, id, hash, size: 0, place, ending: ending.into(), thumb, reference: reference.to_vec() })
     }
 
     pub fn unique(&self) -> String {

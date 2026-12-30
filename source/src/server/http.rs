@@ -12,6 +12,7 @@ use crate::files::source::{type_of, Data, Given, IN_MEMORY, Room, Spool};
 use crate::methods::messages::media;
 use crate::methods::params::{Files, Params};
 use crate::methods;
+use crate::utils::{self, log};
 use bytes::Bytes;
 use http_body_util::{BodyDataStream, BodyExt, Full, LengthLimitError, Limited};
 use hyper::body::{Body, Frame, Incoming, SizeHint};
@@ -36,6 +37,7 @@ const SMALL_BODY: usize = 64 << 10;
 const MOST_PARTS: usize = 200;
 const READ_AT_ONCE: usize = 64 << 10;
 const REST_LIMIT: f64 = 10.0;
+const TELL_EVERY: f64 = 60.0;
 const HEAD_LIMIT: Duration = Duration::from_secs(500);
 const LOGIN_LIMIT: Duration = Duration::from_secs(30);
 const NO_ROOM: &[u8] = b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nRetry-After: 5\r\nConnection: close\r\n\r\n";
@@ -44,6 +46,7 @@ pub struct Server {
     pub app: Rc<App>,
     pub busy: Cell<usize>,
     pub open: RefCell<HashMap<IpAddr, usize>>,
+    pub refused: Cell<(u64, f64)>,
 }
 
 struct Open(Rc<Server>, IpAddr);
@@ -63,6 +66,17 @@ impl Open {
         }
         *open.entry(place).or_default() += 1;
         Some(Open(server.clone(), place))
+    }
+}
+
+fn refused(server: &Server, from: IpAddr) {
+    let (count, told_at) = server.refused.get();
+    let is_due = utils::now() - told_at > TELL_EVERY;
+    server.refused.set(if is_due { (0, utils::now()) } else { (count + 1, told_at) });
+    if is_due {
+        crate::warning!("[HTTP] too many connections are open, the one from {from} was refused, {count} others since the last time");
+    } else {
+        crate::debug!("[HTTP] too many connections are open, the one from {from} was refused");
     }
 }
 
@@ -91,6 +105,7 @@ pub async fn serve(server: Rc<Server>, listener: TcpListener) {
         match listener.accept().await {
             Ok((stream, from)) => {
                 let Some(open) = Open::new(&server, from.ip()) else {
+                    refused(&server, from.ip());
                     let _ = stream.try_write(NO_ROOM);
                     continue;
                 };
@@ -104,13 +119,26 @@ pub async fn serve(server: Rc<Server>, listener: TcpListener) {
     }
 }
 
-async fn connection(server: Rc<Server>, stream: TcpStream, _open: Open) {
+async fn connection(server: Rc<Server>, stream: TcpStream, open: Open) {
     let _ = stream.set_nodelay(true);
+    let from = open.1;
     let answer = hyper::service::service_fn(move |request| {
         let server = server.clone();
-        async move { Ok::<_, Infallible>(respond(server, request).await) }
+        async move { Ok::<_, Infallible>(respond(server, request, from).await) }
     });
-    let _ = hyper::server::conn::http1::Builder::new().timer(TokioTimer::new()).header_read_timeout(HEAD_LIMIT).max_buf_size(READ_AT_ONCE).serve_connection(TokioIo::new(stream), answer).await;
+    let done = hyper::server::conn::http1::Builder::new().timer(TokioTimer::new()).header_read_timeout(HEAD_LIMIT).max_buf_size(READ_AT_ONCE).serve_connection(TokioIo::new(stream), answer).await;
+    if let Err(e) = done {
+        crate::debug!("[HTTP] the connection from {from} ended: {e}");
+    }
+}
+
+fn without_secrets(parts: &[&str]) -> String {
+    let safe = |part: &&str| match part.strip_prefix("user").or_else(|| part.strip_prefix("bot")).unwrap_or(part).split_once(':') {
+        Some((id, _)) => log::short(id),
+        None if part.starts_with("admin") => "admin".into(),
+        None => log::short(part),
+    };
+    parts.iter().map(safe).collect::<Vec<_>>().join("/")
 }
 
 async fn read_rest(head: &Parts, body: &mut Incoming, size: u64) {
@@ -124,18 +152,27 @@ async fn read_rest(head: &Parts, body: &mut Incoming, size: u64) {
     }
 }
 
-async fn respond(server: Rc<Server>, request: Request<Incoming>) -> Response<Reply> {
+async fn respond(server: Rc<Server>, request: Request<Incoming>, from: IpAddr) -> Response<Reply> {
+    let began = utils::now();
     let (head, mut body) = request.into_parts();
     let size = body.size_hint().lower();
     let path = unescaped(head.uri.path());
     let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
     let result = match parts.first() {
         Some(&"file") => match file(&server.app, &parts[1..], &head).await {
-            Ok(found) => return found,
+            Ok(found) => {
+                crate::debug!("[HTTP] {from} {} {}: {}", head.method, without_secrets(&parts), found.status());
+                return found;
+            }
             Err(e) => Err(e),
         },
         _ => answer(server, &parts, &head, &mut body).await,
     };
+    let took = (utils::now() - began) * 1000.0;
+    match &result {
+        Ok(_) => crate::debug!("[HTTP] {from} {} {}: 200 in {took:.0} ms", head.method, without_secrets(&parts)),
+        Err(e) => crate::log_at!(if e.told { log::DEBUG } else { log::INFO }, "[HTTP] {from} {} {}: {} {} in {took:.0} ms", head.method, without_secrets(&parts), e.code, e.text),
+    }
     if result.is_err() && !body.is_end_stream() {
         read_rest(&head, &mut body, size).await;
     }
@@ -222,14 +259,16 @@ async fn answer(server: Rc<Server>, parts: &[&str], head: &Parts, body: &mut Inc
     .await
 }
 
-pub async fn alone(server: Rc<Server>, work: impl std::future::Future<Output = Result<String, ApiError>> + 'static) -> Result<String, ApiError> {
+pub fn alone(server: Rc<Server>, work: impl std::future::Future<Output = Result<String, ApiError>> + 'static) -> impl std::future::Future<Output = Result<String, ApiError>> {
+    #[cfg(feature = "fake")]
+    crate::checks::small(&work);
     server.busy.set(server.busy.get() + 1);
-    let busy = Busy(server);
+    let (busy, work) = (Busy(server), Box::pin(work));
     let task = tokio::task::spawn_local(async move {
         let _busy = busy;
         work.await
     });
-    task.await.unwrap_or_else(|_| Err(ApiError::new(500, "Internal Server Error: the request failed inside the program")))
+    async { task.await.unwrap_or_else(|_| Err(ApiError::new(500, "Internal Server Error: the request failed inside the program"))) }
 }
 
 async fn params_of(head: &Parts, body: &mut Incoming, room: Room) -> Result<Params, ApiError> {
@@ -333,9 +372,16 @@ async fn file(app: &Rc<App>, parts: &[&str], head: &Parts) -> Result<Response<Re
     let pass = me.enter()?;
     let file = media::file_id(&me, name.split('.').next().unwrap_or("")).map_err(|_| not_found())?;
     media::small_enough(&me, &file)?;
-    let whole = if file.size == 0 { Some(download::small(&me, file.clone()).await?) } else { None };
-    let size = whole.as_ref().map_or(file.size as u64, |w| w.len() as u64);
-    let out = Response::builder().header(ACCEPT_RANGES, "bytes").header(CONTENT_TYPE, type_of(file.ending()).unwrap_or("application/octet-stream"));
+    let out = Response::builder().header(CONTENT_TYPE, type_of(file.ending()).unwrap_or("application/octet-stream"));
+    let (whole, size) = match file.size as u64 {
+        0 => match download::whole(&me, file.clone()).await? {
+            Found::Whole(data) => (Some(data.clone()), data.len() as u64),
+            Found::Flow(_) if head.method == Method::HEAD => return Ok(out.body(Reply::default()).unwrap_or_default()),
+            Found::Flow(flow) => return Ok(out.body(Reply::Flow(flow, pass)).unwrap_or_default()),
+        },
+        size => (None, size),
+    };
+    let out = out.header(ACCEPT_RANGES, "bytes");
     let asked = head.headers.get(RANGE).and_then(|v| v.to_str().ok());
     let Ok(range) = stretch(asked, size) else {
         let out = out.status(StatusCode::RANGE_NOT_SATISFIABLE).header(CONTENT_RANGE, format!("bytes */{size}"));

@@ -65,6 +65,12 @@ pub async fn peer(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> 
             })?;
             chat_id_of(&found["peer"]).ok_or_else(|| ApiError::bad("chat not found"))?
         }
+        None if params.flag("local") => {
+            let peers = me.peers.borrow();
+            let id = params.get("chat_id").and_then(|who| peers.id_of(who).ok());
+            let is_open = |id: &i64| peers.knows(*id) && (peers.hash(*id).is_some() || *id < 0 && channel_id(*id).is_none());
+            id.filter(is_open).ok_or_else(|| ApiError::bad("chat not found"))?
+        }
         None => target(me, params, "chat_id").await?,
     };
     if id < 0 && channel_id(id).is_none() && !me.peers.borrow().knows(id) {

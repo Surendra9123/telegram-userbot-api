@@ -84,6 +84,7 @@ impl App {
         let cfg = self.cfg();
         let new = Network::new(cfg.entries.clone(), cfg.shape, self.owner_trust.clone());
         if !new.same(&self.net.borrow()) {
+            crate::notice!("[Telegram] the way to Telegram is now: {}, transport {}", new.shown(), new.shape.name());
             *self.net.borrow_mut() = new;
         }
         self.accounts.borrow().values().for_each(|a| a.use_network());
@@ -119,6 +120,7 @@ impl Account {
     pub fn use_network(&self) {
         let new = self.app.network(&self.own_net.borrow());
         if !new.same(&self.net()) {
+            crate::info!("[{}] the way to Telegram is now: {}, transport {}", self.id, new.shown(), new.shape.name());
             *self.net.borrow_mut() = new;
             self.reconnect();
         }

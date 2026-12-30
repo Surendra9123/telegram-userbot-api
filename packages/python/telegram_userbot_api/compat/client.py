@@ -11,7 +11,6 @@ import getpass
 import inspect
 import logging
 import os
-import platform
 import signal
 import sys
 import warnings
@@ -19,17 +18,23 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List as Listing, Optional
 
+from ..program import place
 from . import calls, enums, errors, raw, types
 from .calls import both
 from .dispatcher import Dispatcher, decorators
-from .link import Engine, Names, usual_folder
+from .link import Engine, names_for
 from .objects import chat
 from .special import Special
 
 log = logging.getLogger(__name__)
+RETRIES = 10
 TRANSPORTS = {
     "TCPAbridged": "abridged", "TCPAbridgedO": "obfuscated_abridged", "TCPFull": "full", "TCPIntermediate": "intermediate", "TCPIntermediateO": "obfuscated_intermediate", "TCPIntermediatePadded": "padded",
     "TCPIntermediatePaddedO": "obfuscated_padded",
+}
+UNUSED = {
+    "app_version", "connection_factory", "device_model", "fetch_stickers", "fetch_stories", "fetch_topics", "in_memory", "init_connection_params", "ipv6", "lang_pack", "max_concurrent_transmissions", "max_message_cache_size",
+    "max_sticker_set_name_cache_size", "max_topic_cache_size", "retries", "retry_delay", "storage_engine", "system_lang_code", "system_version", "takeout", "timeout",
 }
 FULL = "too many logins are open"
 
@@ -58,70 +63,52 @@ def proxy_of(given: Any) -> Any:
 
 class Storage:
     def __init__(self, client: "Client") -> None:
-        self.client = client
+        self._client = client
 
-    async def save(self) -> None:
-        pass
-
-    async def user_id(self, *_: Any) -> Any:
-        return self.client.me.id if self.client.me else self.client.account
-
-    async def is_bot(self, *_: Any) -> bool:
-        return self.client._is_bot
-
-    async def test_mode(self, *_: Any) -> bool:
-        return self.client.test_mode
-
-    async def api_id(self, *_: Any) -> Any:
-        return self.client.api_id
+    async def get_peer_by_id(self, peer_id: int) -> Any:
+        try:
+            answer = await self._client.request("resolvePeer", {"chat_id": int(peer_id), "local": True})
+        except errors.BadRequest:
+            raise KeyError(f"ID not found: {peer_id}") from None
+        if peer_id == self._client.account:
+            return raw.types.InputPeerUser(user_id=peer_id, access_hash=int(answer["access_hash"]))
+        return raw.read(answer["input_peer"])
 
 
 class Client(Special):
-    APP_VERSION = "Telegram Userbot API"
-    DEVICE_MODEL = f"{platform.python_implementation()} {platform.python_version()}"
-    SYSTEM_VERSION = f"{platform.system()} {platform.release()}"
-    LANG_PACK, LANG_CODE, SYSTEM_LANG_CODE = "", "en", "en"
-    PARENT_DIR = Path(sys.argv[0]).absolute().parent
-    WORKDIR = PARENT_DIR
+    LANG_CODE, WORKERS, SLEEP_THRESHOLD = "en", 8, 10
+    WORKDIR = Path(sys.argv[0]).absolute().parent
     DEFAULT_DOWNLOAD_DIR = "downloads/"
-    WORKERS = 8
 
     locals().update(calls.of_client())
     locals().update(decorators())
 
     def __init__(
-        self, name: str, api_id: Any = None, api_hash: Optional[str] = None, app_version: str = APP_VERSION, device_model: str = DEVICE_MODEL, system_version: str = SYSTEM_VERSION, lang_pack: str = LANG_PACK,
-        lang_code: str = LANG_CODE, system_lang_code: str = SYSTEM_LANG_CODE, ipv6: bool = False, proxy: Any = None, test_mode: bool = False, bot_token: Optional[str] = None, session_string: Optional[str] = None,
-        in_memory: Optional[bool] = None, phone_number: Optional[str] = None, phone_code: Optional[str] = None, password: Optional[str] = None, workers: int = WORKERS, workdir: Any = None, plugins: Any = None,
-        parse_mode: Any = enums.ParseMode.DEFAULT, no_updates: Optional[bool] = None, skip_updates: bool = True, takeout: Optional[bool] = None, retries: int = 10, timeout: float = 15, sleep_threshold: float = 0,
-        retry_delay: float = 1, hide_password: bool = False, max_concurrent_transmissions: int = 1, max_message_cache_size: int = 1000, max_topic_cache_size: int = 1000, max_sticker_set_name_cache_size: int = 1000,
-        storage_engine: Any = None, client_platform: Any = None, link_preview_options: Any = None, fetch_replies: bool = True, fetch_topics: bool = True, fetch_stories: bool = True, fetch_stickers: bool = True,
-        init_connection_params: Any = None, connection_factory: Any = None, protocol_factory: Any = None, *, transport: Optional[str] = None, folder: Any = None,
+        self, name: str, api_id: Any = None, api_hash: Optional[str] = None, *, bot_token: Optional[str] = None, session_string: Optional[str] = None, phone_number: Optional[str] = None, phone_code: Optional[str] = None,
+        password: Optional[str] = None, hide_password: bool = False, lang_code: str = LANG_CODE, proxy: Any = None, transport: Optional[str] = None, protocol_factory: Any = None, test_mode: bool = False, workers: int = WORKERS,
+        workdir: Any = None, folder: Any = None, download_dir: Any = None, plugins: Any = None, parse_mode: Any = enums.ParseMode.DEFAULT, no_updates: Optional[bool] = None, skip_updates: bool = True, sleep_threshold: float = SLEEP_THRESHOLD,
+        client_platform: Any = None, link_preview_options: Any = None, fetch_replies: bool = True, **unused: Any,
     ) -> None:
-        self.name, self.api_id, self.api_hash = str(name), int(api_id) if api_id else None, api_hash
-        self.app_version, self.device_model, self.system_version = app_version, device_model, system_version
-        self.lang_pack, self.lang_code, self.system_lang_code = lang_pack.lower(), lang_code.lower(), system_lang_code.lower()
-        self.ipv6, self.proxy, self.test_mode, self.bot_token, self.session_string, self.in_memory = ipv6, proxy, test_mode, bot_token, session_string, in_memory
+        for odd in set(unused) - UNUSED:
+            raise TypeError(f"Client() got an unexpected keyword argument {odd!r}")
+        self.name, self.api_id, self.api_hash, self.lang_code = str(name), int(api_id) if api_id else None, api_hash, lang_code.lower()
+        self.bot_token, self.session_string, self.proxy, self.test_mode = bot_token, session_string, proxy, test_mode
         self.phone_number, self.phone_code, self.password, self.hide_password = phone_number, phone_code, password, hide_password
-        self.workers, self.workdir, self.plugins, self.parse_mode = workers, Path(workdir or self.WORKDIR), plugins, parse_mode
-        self.no_updates, self.skip_updates, self.takeout = no_updates, skip_updates, takeout
-        self.retries, self.timeout, self.sleep_threshold, self.retry_delay = retries, timeout, sleep_threshold, retry_delay
-        self.max_concurrent_transmissions, self.max_message_cache_size, self.max_topic_cache_size = max_concurrent_transmissions, max_message_cache_size, max_topic_cache_size
-        self.max_sticker_set_name_cache_size = max_sticker_set_name_cache_size
-        self.client_platform, self.link_preview_options = client_platform or enums.ClientPlatform.OTHER, link_preview_options
-        self.fetch_replies, self.fetch_topics, self.fetch_stories, self.fetch_stickers = fetch_replies, fetch_topics, fetch_stories, fetch_stickers
-        self.init_connection_params, self.connection_factory, self.protocol_factory = init_connection_params, connection_factory, protocol_factory
+        self.workers, self.workdir, self.plugins, self.parse_mode = workers, place(workdir or self.WORKDIR), plugins, parse_mode
+        self.download_dir = place(download_dir).absolute() if download_dir else None
+        self.no_updates, self.skip_updates, self.sleep_threshold = no_updates, skip_updates, sleep_threshold
+        self.client_platform, self.link_preview_options, self.fetch_replies = client_platform or enums.ClientPlatform.OTHER, link_preview_options, fetch_replies
         self.transport = transport or TRANSPORTS.get(getattr(protocol_factory, "__name__", str(protocol_factory or "")))
-        self.folder = Path(folder).absolute() if folder else usual_folder() if workdir is None or os.environ.get("USERBOT_API_FOLDER") else Path(workdir).absolute() / "telegram_userbot_api"
         self.executor = ThreadPoolExecutor(max(workers, 1), thread_name_prefix="Handler")
         self.dispatcher = Dispatcher(self)
+        self.storage = Storage(self)
         self.engine: Any = None
         self.account: Optional[int] = None
         self.me: Any = None
         self.is_connected = self.is_initialized = None
         self.start_handler = self.stop_handler = self.connect_handler = self.disconnect_handler = None
-        self.storage, self.session, self.media_sessions, self.sessions = Storage(self), None, {}, {}
-        self.names = Names(self.folder, f"{self.workdir}/{self.name}")
+        self.names = names_for(self.name, self.workdir, folder, workdir is not None)
+        self.folder = self.names.folder
         self._is_bot = bool(bot_token)
         self._loop: Any = None
         self._tasks: set = set()
@@ -154,15 +141,18 @@ class Client(Special):
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
-    async def request(self, method: str, params: Optional[Dict[str, Any]] = None) -> Any:
+    async def request(self, method: str, params: Optional[Dict[str, Any]] = None, sleep_threshold: Optional[float] = None, retries: Optional[int] = None, timeout: Optional[float] = None) -> Any:
         if self.engine is None:
             raise ConnectionError("Client has not been started yet")
+        most = self.sleep_threshold if sleep_threshold is None else sleep_threshold
+        left = RETRIES if retries is None else retries
         while True:
             try:
-                return await self.engine.ask(method, params or {}, self.account)
-            except errors.Flood as wait:
-                if not isinstance(wait.value, int) or wait.value > self.sleep_threshold:
+                return await asyncio.wait_for(self.engine.ask(method, params or {}, self.account), timeout)
+            except (errors.FloodWait, errors.FloodPremiumWait) as wait:
+                if not isinstance(wait.value, int) or wait.value > most >= 0 or left <= 0:
                     raise
+                left -= 1
                 log.warning("[%s] Waiting for %s seconds before continuing (required by %s)", self.name, wait.value, method)
                 await asyncio.sleep(wait.value)
 
@@ -186,7 +176,8 @@ class Client(Special):
     async def _login(self, given: Dict[str, Any]) -> Dict[str, Any]:
         about = {**given, **({"test_mode": True} if self.test_mode else {})}
         if "login" not in given:
-            about.update({name: value for name, value in (("api_id", self.api_id), ("api_hash", self.api_hash), ("proxy", proxy_of(self.proxy)), ("transport", self.transport)) if value})
+            keys = {"api_id": self.api_id, "api_hash": self.api_hash} if self.api_id and self.api_hash else {}
+            about.update({name: value for name, value in {**keys, "proxy": proxy_of(self.proxy), "transport": self.transport}.items() if value})
         while True:
             try:
                 return await self.engine.ask("login", about)
@@ -199,15 +190,16 @@ class Client(Special):
         user = answer["user"]
         self.account, self._is_bot = user["id"], bool(user.get("is_bot"))
         self.names.write(self.name, user["id"], self._is_bot)
+        log.info("[%s] Logged in as account %s", self.name, user["id"])
         return types.User._of(user, self)
 
     async def _is_known(self) -> bool:
-        if self.bot_token:
+        if self.session_string:
+            await self._entered(await self._login({"session": self.session_string}))
+        elif self.bot_token:
             await self._entered(await self._login({"bot_token": self.bot_token}))
         else:
             self.account, self._is_bot = self.names.read()
-            if self.account is None and self.session_string:
-                await self._entered(await self._login({"session": self.session_string}))
         if self.account is None:
             return False
         if (self.proxy or self.transport) and self.account:
@@ -233,7 +225,7 @@ class Client(Special):
             await self.engine.close()
             raise
         self.is_connected = True
-        self.session = self.engine
+        log.debug("[%s] Account %s is %s", self.name, self.account, "known" if known else "not logged in yet")
         return known
 
     @both
@@ -243,7 +235,7 @@ class Client(Special):
         if self.is_initialized:
             raise ConnectionError("Can't disconnect an initialized client")
         await self.engine.close()
-        self.is_connected, self.session = False, None
+        self.is_connected = False
 
     async def _came_back(self) -> None:
         if self.bot_token:
@@ -411,8 +403,7 @@ class Client(Special):
             raise TypeError("invoke() needs a function of raw.functions")
         params = raw.written(query)
         del params["_"]
-        work = self.request("raw/" + method, params)
-        return raw.read(await (asyncio.wait_for(work, timeout) if timeout else work))
+        return raw.read(await self.request("raw/" + method, params, sleep_threshold, retries, timeout))
 
     @both
     async def resolve_peer(self, peer_id: Any) -> Any:

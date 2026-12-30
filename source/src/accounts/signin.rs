@@ -6,6 +6,7 @@
 use super::network::wanted;
 use super::password::prove;
 use super::peers::Peers;
+use super::session::Session;
 use super::{ApiError, App, LIMIT};
 use crate::engine::crypto::Key;
 use crate::engine::keys::{new_key, secret};
@@ -29,6 +30,7 @@ const MOVES: usize = 3;
 const LIFE: f64 = 600.0;
 const SETTLE_LIMIT: f64 = 5.0;
 const LONGEST_WAIT: f64 = 50.0;
+const SHOWN: usize = 4;
 const HOW: &str = "give phone_number, bot_token, qr=true or session to begin, then login with code or password to go on";
 
 #[derive(Clone)]
@@ -43,6 +45,7 @@ enum Step {
 
 pub struct Login {
     id: String,
+    name: String,
     app: Rc<App>,
     phone: String,
     bot: Option<String>,
@@ -59,32 +62,6 @@ pub struct Login {
     news: Notify,
     turn: tokio::sync::Mutex<()>,
     imported: Cell<bool>,
-}
-
-struct SessionText {
-    dc: i32,
-    key: [u8; 256],
-}
-
-fn read_session(text: &str) -> Result<SessionText, ApiError> {
-    let wrong = || ApiError::bad("the session text cannot be read, it must come from Pyrogram, Kurigram or Telethon");
-    let text = text.trim();
-    let telethon = text.len() == 353 && text.starts_with('1');
-    let data = from_base64(if telethon { &text[1..] } else { text }).ok_or_else(wrong)?;
-    let (test, from, bot) = match data.len() {
-        263 if telethon => (0, 7, 0),
-        271 => (data[5], 6, data[270]),
-        263 | 267 => (data[1], 2, data[data.len() - 1]),
-        _ => return Err(wrong()),
-    };
-    if !(1..=if test != 0 { 3 } else { 5 }).contains(&data[0]) {
-        return Err(wrong());
-    }
-    if bot != 0 {
-        return Err(ApiError::bad("this session belongs to a bot, log in with bot_token instead"));
-    }
-    let key = data[from..from + 256].try_into().map_err(|_| wrong())?;
-    Ok(SessionText { dc: data[0] as i32 + if test != 0 { TEST } else { 0 }, key })
 }
 
 fn how_sent(code: &Value) -> Value {
@@ -108,13 +85,13 @@ pub async fn handle(app: &Rc<App>, params: &Params) -> Result<Value, ApiError> {
     login.used.set(utils::now());
     if let Some(code) = params.text("code") {
         let _turn = login.turn.lock().await;
-        login.give_code(&code).await?;
+        login.give_code(&code).await.map_err(|e| login.failed(e))?;
     } else if let Some(password) = params.whole_text("password") {
         let _turn = login.turn.lock().await;
-        login.give_password(password).await?;
+        login.give_password(password).await.map_err(|e| login.failed(e))?;
     } else if params.flag("resend") {
         let _turn = login.turn.lock().await;
-        login.resend().await?;
+        login.resend().await.map_err(|e| login.failed(e))?;
     } else {
         login.wait(params.int("timeout").unwrap_or(0) as f64).await;
     }
@@ -123,11 +100,15 @@ pub async fn handle(app: &Rc<App>, params: &Params) -> Result<Value, ApiError> {
 
 async fn begin(app: &Rc<App>, params: &Params) -> Result<Value, ApiError> {
     let (phone, session, qr) = (params.text("phone_number"), params.text("session"), params.flag("qr"));
-    let session = session.map(|s| read_session(&s)).transpose()?;
+    let session = session.map(|s| Session::read(&s)).transpose()?;
     let bot = params.text("bot_token").map(bot_token).transpose()?;
     if let Some(account) = bot.as_ref().and_then(|token| app.accounts.borrow().get(token).cloned()).filter(|a| a.gone.borrow().is_none()) {
         let user = account.peers.borrow().user(account.id);
         return Ok(json!({ "login": "", "state": "ready", "token": bot, "user": user }));
+    }
+    if let Some(known) = session.as_ref().and_then(|s| app.with_key(&s.key)) {
+        let (user, token) = (known.peers.borrow().user(known.id), known.token.borrow().clone());
+        return Ok(json!({ "login": "", "state": "ready", "token": token, "user": user }));
     }
     if phone.is_none() && session.is_none() && bot.is_none() && !qr {
         return Err(ApiError::bad(HOW));
@@ -142,14 +123,22 @@ async fn begin(app: &Rc<App>, params: &Params) -> Result<Value, ApiError> {
     app.login_rate.borrow_mut().take(1, cfg.logins_per_hour, 3600.0)?;
     let api = match (params.int("api_id"), params.text("api_hash")) {
         (Some(id), Some(hash)) => (i32::try_from(id).map_err(|_| ApiError::bad("api_id is wrong"))?, hash),
-        (None, None) => (cfg.api_id, cfg.api_hash.clone()),
+        (None, None) => match session.as_ref().map(|s| s.api_id).filter(|id| *id > 0) {
+            Some(id) => (id, String::new()),
+            None => (cfg.api_id, cfg.api_hash.clone()),
+        },
         _ => return Err(ApiError::bad("api_id and api_hash belong together")),
     };
+    if api.0 == 0 {
+        return Err(ApiError::bad("api_id and api_hash are missing, they are free at my.telegram.org"));
+    }
     let own_net = wanted(&Value::Null, params)?;
     let (tx, rx) = mpsc::unbounded_channel();
     let digits: String = phone.unwrap_or_default().chars().filter(char::is_ascii_digit).collect();
+    let id = utils::secret_name(32);
     let login = Rc::new(Login {
-        id: utils::secret_name(32),
+        name: format!("Login {}", &id[..SHOWN]),
+        id,
         app: app.clone(),
         phone: digits,
         bot,
@@ -168,6 +157,13 @@ async fn begin(app: &Rc<App>, params: &Params) -> Result<Value, ApiError> {
         imported: Cell::new(false),
     });
     app.logins.borrow_mut().insert(login.id.clone(), login.clone());
+    let with = match &session {
+        Some(_) => "a session string",
+        None if login.bot.is_some() => "a bot token",
+        None if qr => "a QR code",
+        None => "a phone number",
+    };
+    crate::info!("[{}] begins with {with}, api_id {}, way to Telegram: {}", login.name, login.api.0, login.net.shown());
     tokio::task::spawn_local(expire(login.clone()));
     let done = match session {
         Some(session) => login.import(session).await,
@@ -177,7 +173,7 @@ async fn begin(app: &Rc<App>, params: &Params) -> Result<Value, ApiError> {
     };
     if let Err(e) = done {
         login.end();
-        return Err(e);
+        return Err(login.failed(e));
     }
     tokio::task::spawn_local(watch(login.clone(), rx));
     login.state()
@@ -186,6 +182,9 @@ async fn begin(app: &Rc<App>, params: &Params) -> Result<Value, ApiError> {
 async fn expire(login: Rc<Login>) {
     while utils::now() - login.used.get() < LIFE && login.app.logins.borrow().contains_key(&login.id) {
         pause(5.0).await;
+    }
+    if login.is_open() && login.app.logins.borrow().contains_key(&login.id) {
+        crate::info!("[{}] has expired, nobody went on with it", login.name);
     }
     login.end();
 }
@@ -208,9 +207,10 @@ async fn watch(login: Rc<Login>, mut events: mpsc::UnboundedReceiver<Event>) {
             return;
         }
         if scanned {
+            crate::debug!("[{}] the QR code was scanned or is too old", login.name);
             let _turn = login.turn.lock().await;
             if let Err(e) = login.show_qr().await {
-                login.set(Step::Failed(e));
+                login.set(Step::Failed(login.failed(e)));
             }
         }
     }
@@ -236,7 +236,19 @@ impl Login {
         }
     }
 
+    fn failed(&self, e: ApiError) -> ApiError {
+        let raw = if e.raw.is_empty() { String::new() } else { format!(" ({})", e.raw) };
+        crate::info!("[{}] {} {}{raw}", self.name, e.code, e.text);
+        ApiError { told: true, ..e }
+    }
+
     fn set(&self, step: Step) {
+        match &step {
+            Step::Code { about, .. } => crate::info!("[{}] waits for the code, sent by {}", self.name, about["sent_by"]),
+            Step::Password { .. } => crate::info!("[{}] waits for the password", self.name),
+            Step::Qr { expires, .. } => crate::debug!("[{}] shows a QR code for {:.0} s", self.name, expires - utils::wall()),
+            _ => {}
+        }
         *self.step.borrow_mut() = step;
         self.news.notify_waiters();
     }
@@ -266,7 +278,7 @@ impl Login {
     }
 
     fn connect(&self, dc: i32, key: Rc<Key>, salt: i64) {
-        let pool = Pool::start(self.app.plan(self.net.clone(), self.hello.clone(), dc, key.clone(), salt, "help.getNearestDc", 1), self.events.clone());
+        let pool = Pool::start(self.app.plan(self.name.clone(), self.net.clone(), self.hello.clone(), dc, key.clone(), salt, "help.getNearestDc", 1), self.events.clone());
         self.dc.set(dc);
         *self.key.borrow_mut() = Some(key);
         if let Some(old) = self.pool.borrow_mut().replace(Rc::new(pool)) {
@@ -275,12 +287,24 @@ impl Login {
     }
 
     async fn move_to(&self, dc: i32) -> Result<(), Failure> {
-        let made = new_key(&self.net, dc).await?;
+        crate::info!("[{}] goes to data center {dc}", self.name);
+        let made = new_key(&self.name, &self.net, dc).await?;
         self.connect(dc, Rc::new(Key::new(made.key)), made.salt);
         Ok(())
     }
 
     async fn ask(&self, method: &str, params: Value) -> Result<Value, Failure> {
+        let began = utils::now();
+        let done = self.carry(method, params).await;
+        let took = (utils::now() - began) * 1000.0;
+        match &done {
+            Ok(_) => crate::debug!("[{}] Telegram answered {method} in {took:.0} ms", self.name),
+            Err(e) => crate::debug!("[{}] {method} failed after {took:.0} ms: {e}", self.name),
+        }
+        done
+    }
+
+    async fn carry(&self, method: &str, params: Value) -> Result<Value, Failure> {
         let schema = &self.app.schema;
         let (def, body) = schema.write_method(method, &params, &Peers::default()).map_err(|e| Failure::refused(&format!("{e:?}")))?;
         for _ in 0..MOVES {
@@ -388,7 +412,7 @@ impl Login {
         }
     }
 
-    async fn import(&self, session: SessionText) -> Result<(), ApiError> {
+    async fn import(&self, session: Session) -> Result<(), ApiError> {
         self.imported.set(true);
         self.connect(session.dc, Rc::new(Key::new(session.key)), 0);
         let users = self.ask("users.getUsers", json!({ "id": [{ "_": "inputUserSelf" }] })).await.map_err(plain)?;
@@ -442,13 +466,14 @@ impl Login {
             if !self.own_net.is_null() {
                 account.keep_network(self.own_net.clone());
             }
-            account.renew(dc, key);
+            account.renew(dc, key, self.api.0);
         } else if let Some(store) = created {
             if let Some(account) = self.app.add_account(new, store) {
                 account.settled(SETTLE_LIMIT).await;
             }
         }
-        crate::notice!("[{id}] logged in");
+        let kind = if user["bot"] == true { "a bot" } else { "a user account" };
+        crate::notice!("[{id}] logged in as {kind} in data center {dc}{}", if old.is_some() { ", in place of the login before" } else { "" });
         let about = self.app.accounts.borrow().get(&token).map_or(Value::Null, |a| a.peers.borrow().user(id));
         self.set(Step::Ready { token, user: about });
         Ok(())
@@ -481,8 +506,9 @@ fn plain(e: Failure) -> ApiError {
         ("USER_DEACTIVATED", "this account was deleted"),
         ("USER_DEACTIVATED_BAN", "Telegram has banned this account"),
     ];
-    if let Failure::KeyLost(_) = e {
-        return ApiError::bad("Telegram does not know this session");
+    if let Failure::KeyLost(why) = &e {
+        let twice = why.contains("AUTH_KEY_DUPLICATED");
+        return ApiError::bad(if twice { "two programs used this session at the same time, Telegram has ended it, log in again" } else { "Telegram does not know this session" });
     }
     let text = known.iter().find(|(name, _)| e.is(name)).map(|k| k.1);
     let e = ApiError::from(e);

@@ -7,6 +7,7 @@ pub mod limits;
 pub mod network;
 pub mod password;
 pub mod peers;
+pub mod session;
 pub mod signin;
 
 use crate::accounts::limits::{Meter, Rate};
@@ -24,8 +25,9 @@ use crate::shapes::message::{convert, ephemeral, of_business, scheduled};
 use crate::storage::{Change, Saved, Store, Vault};
 use crate::updates::{self, Inbox, Ticket};
 use crate::utils::web::Trust;
-use crate::utils;
+use crate::utils::{self, log};
 use peers::Peers;
+use session::Session;
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -33,6 +35,7 @@ use std::rc::Rc;
 use tokio::sync::mpsc;
 
 pub const LIMIT: f64 = 30.0;
+const SLOW: f64 = 5.0;
 const NAMES_AT_ONCE: usize = 10;
 const DIALOGS_PAUSE: f64 = 60.0;
 const DIALOG_PAGES: usize = 5;
@@ -62,7 +65,7 @@ pub struct Account {
     pub id: i64,
     pub is_bot: bool,
     pub token: RefCell<String>,
-    pub hello: Rc<Vec<u8>>,
+    api_id: Cell<i32>,
     pub store: Store,
     dc: Cell<i32>,
     key: RefCell<Rc<Key>>,
@@ -91,11 +94,12 @@ pub struct ApiError {
     pub text: String,
     pub wait: u32,
     pub raw: String,
+    pub told: bool,
 }
 
 impl ApiError {
     pub fn new(code: u16, text: impl Into<String>) -> Self {
-        ApiError { code, text: text.into(), wait: 0, raw: String::new() }
+        ApiError { code, text: text.into(), wait: 0, raw: String::new(), told: false }
     }
 
     pub fn after(wait: u32, why: &str) -> Self {
@@ -168,27 +172,34 @@ impl App {
         self.hellos.borrow_mut().entry(api_id).or_insert_with(|| Rc::new(hello(self.schema.layer, api_id))).clone()
     }
 
-    pub fn plan(&self, net: Rc<Network>, hello: Rc<Vec<u8>>, dc: i32, key: Rc<Key>, salt: i64, greeting: &str, links: usize) -> Plan {
+    pub fn with_key(&self, key: &[u8; 256]) -> Option<Rc<Account>> {
+        let key = Key::new(*key);
+        let same = |own: &Key| own.id == key.id && own.bytes() == key.bytes();
+        self.accounts.borrow().values().find(|a| a.gone.borrow().is_none() && same(&a.key.borrow())).cloned()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn plan(&self, who: String, net: Rc<Network>, hello: Rc<Vec<u8>>, dc: i32, key: Rc<Key>, salt: i64, greeting: &str, links: usize) -> Plan {
         let greeting = self.schema.method(greeting).map_or(Vec::new(), |d| d.id.to_le_bytes().to_vec());
-        Plan { key, net, dc, salt, hello, greeting, links, bulk: false }
+        Plan { who: who.into(), key, net, dc, salt, hello, greeting, links, bulk: false }
     }
 
     pub fn add_account(self: &Rc<Self>, saved: Saved, store: Store) -> Option<Rc<Account>> {
         let whole: [u8; 256] = saved.key.try_into().ok()?;
         let key = Rc::new(Key::new(whole));
         let is_bot = saved.me["bot"] == true;
-        let hello = self.hello(saved.api_id);
         let (tx, rx) = mpsc::unbounded_channel();
         let own_net = saved.limits["network"].clone();
         book::learn(saved.dc > TEST, &saved.addresses);
         let net = self.network(&own_net);
-        let pool = Pool::start(self.plan(net.clone(), hello.clone(), saved.dc, key.clone(), 0, "updates.getState", self.cfg().connections), tx.clone());
+        let (known, waiting) = (saved.peers.len(), saved.updates.len());
+        let pool = Pool::start(self.plan(saved.id.to_string(), net.clone(), self.hello(saved.api_id), saved.dc, key.clone(), 0, "updates.getState", self.cfg().connections), tx.clone());
         let account = Rc::new(Account {
             app: self.clone(),
             id: saved.id,
             is_bot,
             token: RefCell::new(saved.token.clone()),
-            hello,
+            api_id: Cell::new(saved.api_id),
             store,
             dc: Cell::new(saved.dc),
             key: RefCell::new(key),
@@ -215,6 +226,9 @@ impl App {
         if let Some(old) = self.accounts.borrow_mut().insert(saved.token, account.clone()) {
             old.close();
         }
+        let kind = if is_bot { "bot" } else { "user account" };
+        let way = account.net().shown();
+        crate::info!("[{}] {kind} in data center {}, {known} people and chats are known, {waiting} updates are waiting, way to Telegram: {way}", account.id, saved.dc);
         updates::webhook::begin(&account);
         let work = tokio::task::spawn_local(updates::run(account.clone(), rx));
         tokio::task::spawn_local(async move {
@@ -275,6 +289,7 @@ impl Account {
         tokio::task::spawn_local(async move {
             crate::engine::pause(rest).await;
             if me.resting.get() == Some(key) && !me.closed.get() {
+                crate::debug!("[{}] the refused login is tried again", me.id);
                 me.resting.set(None);
                 me.start_pool(1);
             }
@@ -282,7 +297,8 @@ impl Account {
     }
 
     fn start_pool(&self, links: usize) {
-        let plan = self.app.plan(self.net(), self.hello.clone(), self.dc.get(), self.key.borrow().clone(), 0, "updates.getState", links);
+        crate::debug!("[{}] {links} connections to data center {} begin", self.id, self.dc.get());
+        let plan = self.app.plan(self.id.to_string(), self.net(), self.hello(), self.dc.get(), self.key.borrow().clone(), 0, "updates.getState", links);
         *self.pool.borrow_mut() = Rc::new(Pool::start(plan, self.events.clone()));
     }
 
@@ -296,6 +312,7 @@ impl Account {
 
     pub fn reconnect(&self) {
         if self.gone.borrow().is_none() && !self.closed.get() {
+            crate::info!("[{}] all connections are made anew", self.id);
             self.pool().close();
             self.files.close();
             self.connect();
@@ -308,18 +325,31 @@ impl Account {
         Some((utils::now() - self.refused_at.get(), format!("{why}, log in again with /login, the token stays the same")))
     }
 
-    pub fn renew(&self, dc: i32, key: Rc<Key>) {
+    pub fn hello(&self) -> Rc<Vec<u8>> {
+        self.app.hello(self.api_id.get())
+    }
+
+    pub fn session(&self) -> Session {
+        let api_id = if self.api_id.get() == 0 { self.app.cfg().api_id } else { self.api_id.get() };
+        Session { dc: self.dc.get(), api_id, key: self.key.borrow().bytes(), user: self.id, is_bot: self.is_bot }
+    }
+
+    pub fn renew(&self, dc: i32, key: Rc<Key>, api_id: i32) {
         let old = self.pool();
         self.dc.set(dc);
+        self.api_id.set(api_id);
         let same = std::mem::replace(&mut *self.key.borrow_mut(), key.clone()).id == key.id;
         self.files.close();
         self.refused_last.set(f64::NEG_INFINITY);
         *self.net.borrow_mut() = self.app.network(&self.own_net.borrow());
         self.connect();
+        let id = self.id;
         let body = self.app.schema.method("auth.logOut").map_or(Vec::new(), |d| d.id.to_le_bytes().to_vec());
         tokio::task::spawn_local(async move {
             if !same {
-                let _ = old.ask(body, Way::Once, LIMIT).await;
+                if let Err(e) = old.ask(body, Way::Once, LIMIT).await {
+                    crate::info!("[{id}] the login before could not be ended at Telegram: {e}");
+                }
             }
             old.close();
         });
@@ -388,7 +418,10 @@ impl Account {
 
     pub fn forget_old(&self) {
         let news = self.peers.borrow_mut().forget_old();
-        self.keep(news);
+        let count = self.keep(news);
+        if count > 0 {
+            crate::info!("[{}] {count} people and chats without news for a long time were forgotten", self.id);
+        }
     }
 
     pub fn note_all_dates(&self) {
@@ -410,6 +443,22 @@ impl Account {
     }
 
     pub async fn call_within(&self, method: &str, params: &Value, limit: f64) -> Result<Value, ApiError> {
+        let began = utils::now();
+        let done = self.carry(method, params, limit).await;
+        self.note_call(method, began, done.as_ref().err());
+        done
+    }
+
+    fn note_call(&self, method: &str, began: f64, failed: Option<&ApiError>) {
+        let took = utils::now() - began;
+        match failed {
+            None => crate::log_at!(if took > SLOW { log::INFO } else { log::DEBUG }, "[{}] Telegram answered {method} in {:.0} ms", self.id, took * 1000.0),
+            Some(e) if e.wait > 0 && !e.raw.is_empty() => crate::info!("[{}] Telegram wants a pause of {} s after {method} ({})", self.id, e.wait, e.raw),
+            Some(e) => crate::debug!("[{}] {method} failed after {:.0} ms: {}", self.id, took * 1000.0, if e.raw.is_empty() { &e.text } else { &e.raw }),
+        }
+    }
+
+    async fn carry(&self, method: &str, params: &Value, limit: f64) -> Result<Value, ApiError> {
         if let Some((_, why)) = self.refusal() {
             return Err(ApiError::new(401, format!("Unauthorized: {why}")));
         }
@@ -469,6 +518,13 @@ impl Account {
     }
 
     async fn plain(&self, method: &str, params: Value) -> Result<Value, ApiError> {
+        let began = utils::now();
+        let done = self.ask_plainly(method, params).await;
+        self.note_call(method, began, done.as_ref().err());
+        done
+    }
+
+    async fn ask_plainly(&self, method: &str, params: Value) -> Result<Value, ApiError> {
         let book = Peers::default();
         let (def, body) = match self.app.schema.write_method(method, &params, &book) {
             Ok(x) => x,

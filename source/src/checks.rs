@@ -16,6 +16,8 @@ use crate::utils;
 use serde_json::{json, Map, Value};
 use std::io::{Read, Write};
 
+const LARGEST_REQUEST: usize = 32 << 10;
+
 fn dice(n: u64) -> u64 {
     u64::from_le_bytes(utils::random()) % n
 }
@@ -145,6 +147,11 @@ fn examples_check(given: &Value) {
     println!("the examples of {} raw methods are right", all.len());
 }
 
+pub fn small<T>(work: &T) {
+    let size = std::mem::size_of_val(work);
+    assert!(size <= LARGEST_REQUEST, "a request takes {size} bytes of memory before it begins");
+}
+
 pub fn run(what: &str) {
     let given = || {
         let mut text = String::new();
@@ -209,6 +216,14 @@ pub fn run(what: &str) {
             crate::utils::log::set(crate::utils::log::NOTICE, number(2) << 20, number(3) as u32, true);
             crate::utils::log::start("userbot_api.log");
             (0..number(4)).for_each(|n| crate::notice!("{} line {n}", "some words ".repeat(5)));
+            crate::utils::log::finish();
+        }
+        "panic" => {
+            crate::utils::log::set(crate::utils::log::NOTICE, 1 << 20, 1, true);
+            crate::utils::log::start("userbot_api.log");
+            crate::info!("too low");
+            crate::notice!("one\ntwo {} three", given().as_str().unwrap_or(""));
+            let _ = std::thread::spawn(|| panic!("something is\nbroken")).join();
             crate::utils::log::finish();
         }
         "pack" => {

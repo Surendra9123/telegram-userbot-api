@@ -190,4 +190,4 @@ And for the business account itself:
 
 * The `token` is the token of the bot, and works as `/bot<token>/method` too.
 * What only user accounts can do (`getChats`, `searchMessages`, contacts, stories, …) answers 400 "only user accounts can use this method, not bots".
-* A `file_id` from the Bot API or from Pyrogram does not work here, and the other way round. Send the file once, then use the new one.
+* A `file_id` of the same bot from the Bot API or from Pyrogram works here. A `file_id` from here does not work there.

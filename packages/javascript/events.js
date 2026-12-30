@@ -6,7 +6,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { ApiError, prepare } from "./engine.js";
+import { ApiError, log, prepare } from "./engine.js";
 import { every } from "./filters.js";
 import { ContinuePropagation, StopPropagation, camel, params, withStyle, wrap } from "./objects.js";
 import { methods, shortcuts, updates } from "./tables.js";
@@ -131,12 +131,16 @@ export class Desk {
       const handler = this.#placed.get(Math.abs(number));
       if (!handler || done === handler.group) continue;
       try {
-        if (number < 0 && !(await handler.filter(what))) continue;
+        if (number < 0 && !(await handler.filter(what))) {
+          log("the filters of handler %d do not fit", -number);
+          continue;
+        }
       } catch (problem) {
         await this.failed(problem, what);
         continue;
       }
       try {
+        log("handler %d is called for %s", Math.abs(number), kind);
         if (handler.steps) this.#ask("runHandler", { handler: Math.abs(number), update: update[kind] }).catch(() => {});
         else if (handler.life) await handler.call(this.#client);
         else await handler.call(what, this.#client);

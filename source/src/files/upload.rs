@@ -56,6 +56,8 @@ pub async fn upload(me: &Rc<Account>, given: &Given) -> Result<Value, ApiError> 
     if parts > MOST_PARTS {
         return Err(ApiError::new(413, "Request Entity Too Large: file is too big"));
     }
+    let began = utils::now();
+    crate::debug!("[{}] an upload of {size} bytes begins", me.id);
     let work = Rc::new(Work { me: me.clone(), given: given.clone(), id: utils::random_id(), parts: parts as u32, big: size > BIG });
     let mut flying = JoinSet::new();
     let mut next = 0;
@@ -67,6 +69,7 @@ pub async fn upload(me: &Rc<Account>, given: &Given) -> Result<Value, ApiError> 
         let Some(done) = flying.join_next().await else { break };
         done.unwrap_or_else(|_| Err(ApiError::new(500, "Internal Server Error: the upload failed inside the program")))?;
     }
+    crate::debug!("[{}] uploaded {}", me.id, utils::speed(size, began));
     Ok(match work.big {
         true => json!({ "_": "inputFileBig", "id": work.id, "parts": parts, "name": given.name }),
         false => json!({ "_": "inputFile", "id": work.id, "parts": parts, "name": given.name, "md5_checksum": "" }),

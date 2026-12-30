@@ -24,6 +24,7 @@ The third column is the usual value if `PUBLIC=yes`. 0 means no limit, except wh
 | **Logins** | | | |
 | `NEW_ACCOUNTS` | yes | yes | `no`: only accounts that are already here may log in |
 | `LOGIN_KEY` | | | if set, `/login` wants it as `key=…` when a login begins, at least 8 letters and digits |
+| `SESSION_STRINGS` | yes | no | accounts may [take their login with them](login.md#take-a-login-with-you) with `exportSessionString` |
 | `MAX_ACCOUNTS` | 0 | 1000 | accounts on this server |
 | `LOGINS_PER_HOUR` | 0 | 100 | logins that may be started |
 | `LOGINS_AT_ONCE` | 20 | 100 | unfinished logins, at least 1 |
@@ -43,7 +44,7 @@ The third column is the usual value if `PUBLIC=yes`. 0 means no limit, except wh
 | `HTTP_CONNECTIONS` | 0 | 2000 | open connections to this API |
 | `ADDRESS_CONNECTIONS` | 0 | 100 | open connections from one IP address (for IPv6 one /64 network). This server itself is not counted |
 | `MIN_FREE_DISK_MB` | 0 | 1000 | if less is free, new updates and big uploads are not stored |
-| `LOG_LEVEL` | notice | notice | `info`, `notice`, `warning` or `error` |
+| `LOG_LEVEL` | info | notice | `debug`, `info`, `notice`, `warning` or `error`, see [Logs](logs.md) |
 | `LOG_MAX_MB` | 10 | 10 | size of `userbot_api.log` before a new one is begun, at least 1 |
 | `LOG_BACKUPS` | 5 | 5 | older logs that are kept, 0 to 100 |
 | `LOG_SCREEN` | yes | yes | show the log in the terminal too |

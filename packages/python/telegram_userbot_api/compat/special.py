@@ -19,6 +19,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Dict, Iterable, List as Listing, Optional
 
+from ..program import place
 from . import calls, enums, errors, raw, types
 from .calls import both
 from .extras import FAR, Extras
@@ -968,6 +969,12 @@ class Special(Extras):
         work = self.request("downloadFile", {"file_id": file_id, "path": path})
         await (work if progress is None else self._watched(work, path, size, progress, more))
 
+    def _download_folder(self, wanted: str) -> Path:
+        usual = self.DEFAULT_DOWNLOAD_DIR
+        if self.download_dir is None:
+            return self.workdir / place(wanted or usual)
+        return self.download_dir if wanted in ("", usual.rstrip("/")) else self.download_dir / place(wanted)
+
     async def _download(self, media: Any, kind: str, file_name: str, in_memory: bool, progress: Any, more: Any) -> Any:
         from .client import StopTransmission
 
@@ -987,9 +994,9 @@ class Special(Extras):
                     held = io.BytesIO(await asyncio.to_thread(Path(path).read_bytes))
                 held.name = name
                 return held
-            place = self.workdir / (folder or self.DEFAULT_DOWNLOAD_DIR)
-            place.mkdir(parents=True, exist_ok=True)
-            path = str((place / name).absolute())
+            where = self._download_folder(folder)
+            where.mkdir(parents=True, exist_ok=True)
+            path = str((where / name).absolute())
             await self._fetched(file_id, path, size, progress, more)
             return path
         except StopTransmission:
@@ -1038,12 +1045,11 @@ class Special(Extras):
         return raw.read(answer["input_file"])
 
     @both
-    async def recover_gaps(self, ids: Any = None) -> Any:
-        return 0, 0
-
-    @both
-    async def export_session_string(self) -> str:
-        raise NotImplementedError("the sessions stay in the encrypted database of the engine, there is no session string")
+    async def export_session_string(self, remove: bool = False) -> str:
+        text = await self.request("exportSessionString", {"remove": remove})
+        if remove:
+            await self._left()
+        return text
 
     async def _step(self, about: Dict[str, Any]) -> Any:
         answer = await self._login(about)
@@ -1079,10 +1085,6 @@ class Special(Extras):
     async def sign_in_bot(self, bot_token: str) -> Any:
         self.bot_token = bot_token
         return await self._step({"bot_token": bot_token})
-
-    @both
-    async def sign_up(self, phone_number: str, phone_code_hash: str, first_name: str, last_name: str = "") -> Any:
-        raise errors.PhoneNumberUnoccupied("new accounts are made with the official Telegram apps")
 
     @both
     async def check_password(self, password: str) -> Any:
@@ -1129,12 +1131,15 @@ class Special(Extras):
     @both
     async def log_out(self) -> bool:
         await self.request("logOut")
+        await self._left()
+        return True
+
+    async def _left(self) -> None:
         self.names.forget()
         self.account = self.me = None
         if self.is_initialized:
             await self.terminate()
         await self.disconnect()
-        return True
 
     @both
     async def get_active_sessions(self) -> Any:

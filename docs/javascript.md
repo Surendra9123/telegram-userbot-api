@@ -9,7 +9,7 @@ nav_order: 1.2
 The package brings the finished program along. There is nothing to compile, no server to start and no other package to install. It works on Linux, Windows and macOS with Node.js 20.19 or newer. Types for TypeScript are included.
 
 ```bash
-npm install https://github.com/Surendra9123/telegram-userbot-api/releases/download/v0.3.0/telegram-userbot-api-0.3.0.tgz
+npm install https://github.com/Surendra9123/telegram-userbot-api/releases/download/v0.4.0/telegram-userbot-api-0.4.0.tgz
 ```
 
 ## The first program
@@ -150,16 +150,34 @@ An error in a handler is printed and the program goes on. After an outage it con
 | `apiId`, `apiHash` | asked for at the first start | also from the environment as `API_ID` and `API_HASH` |
 | `botToken` | | logs in a [bot](bots.md) |
 | `phoneNumber`, `password` | asked for | for a login without questions, only the code is still needed |
-| `sessionString` | | go on with a session of Pyrogram, Kurigram or Telethon. Stop the old program first |
+| `sessionString` | | go on with a login of a user or bot, [taken from here](login.md#take-a-login-with-you), Pyrogram, Kurigram or Telethon. Stop the old program first |
 | `proxy`, `transport` | those in the settings | one [proxy](proxies.md) or several |
 | `testMode` | `false` | log in on Telegram's test servers |
 | `parseMode` | plain text | `"HTML"` or `"MarkdownV2"` |
 | `skipUpdates` | `false` | leave out what arrived while the program was not running |
 | `sleepThreshold` | `60` | the longest break in seconds that is waited for by itself |
-| `workdir` | the current folder | where the folder of the account is |
+| `workdir` | the current folder | [where the folder of the account is](#where-login-and-files-are) |
+| `downloadDir` | `downloads` in the current folder | where `download()` puts files |
 | `plugins` | | a folder with files full of [handlers](handlers.md#several-files) |
 
-Everything else, such as limits and the log, can be written into `my_account/.env`, see [Settings](settings.md).
+Everything else, such as limits and the log, can be written into `my_account/.env`, see [Settings](settings.md). To see what the client does, look into its [log](logs.md).
+
+## Where login and files are
+
+Both can be anywhere:
+
+```js
+const app = new Client("shop", { workdir: "/data/logins", downloadDir: "/data/files" });
+const other = new Client("~/logins/other");
+
+await app.download(message); // /data/files/photo.jpg
+await app.download(message, "today/"); // /data/files/today/photo.jpg
+await app.download(message, "/tmp/first.jpg"); // /tmp/first.jpg
+```
+
+The folder of the account, here `/data/logins/shop`, holds everything that belongs to the login. While the program is stopped you can move it to another place or another computer. Never use a copy at the same time as the first one, Telegram ends such a login.
+
+Without `downloadDir` a relative path counts from the current folder.
 
 For several accounts create several clients, each with its own name.
 

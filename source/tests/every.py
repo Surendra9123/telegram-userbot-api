@@ -143,7 +143,7 @@ VALUES = {
     "day": 1, "month": 2, "year": 1990, "limit": 3, "subscription_period": 2592000, "live_period": 600, "heading": 90, "proximity_alert_radius": 50, "language_code": "en", "to_language_code": "de", "translate_to_language_code": "de", "position": 1, "tag": "tag", "style": "formal", "gift_name": "Gift-1", "session_id": "5", "call_id": "5", "open_period": 60, "close_date": None,
 }
 SPECIAL = {
-    "editMessageMedia": {"media": {"type": "photo", "media": "{photo}"}}, "setWalletCard": {}, "sendPoll": {"type": "quiz", "correct_option_id": 0}, "setStickerPositionInSet": {"position": 1}, "addStickerToSet": {"sticker": STICKER}, "replaceStickerInSet": {"sticker": STICKER},
+    "exportSessionString": {"remove": None}, "editMessageMedia": {"media": {"type": "photo", "media": "{photo}"}}, "setWalletCard": {}, "sendPoll": {"type": "quiz", "correct_option_id": 0}, "setStickerPositionInSet": {"position": 1}, "addStickerToSet": {"sticker": STICKER}, "replaceStickerInSet": {"sticker": STICKER},
 }
 
 

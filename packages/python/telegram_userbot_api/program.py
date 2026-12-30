@@ -23,6 +23,11 @@ class FloodWait(ApiError):
     pass
 
 
+def place(path: Any) -> Path:
+    given = Path(path)
+    return given if given.exists() else given.expanduser()
+
+
 def program_path() -> str:
     name = "userbot_api.exe" if os.name == "nt" else "userbot_api"
     path = os.environ.get("USERBOT_API_PROGRAM") or HERE / "bin" / name

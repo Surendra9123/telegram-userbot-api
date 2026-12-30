@@ -9,7 +9,7 @@ nav_order: 1.1
 The package brings the finished program along. There is nothing to compile, no server to start and nothing else to install. It works on Linux, Windows and macOS with Python 3.9 or newer.
 
 ```bash
-pip install telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.3.0
+pip install telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.4.0
 ```
 
 ## The first program
@@ -177,17 +177,35 @@ An error in a handler is printed and the program goes on. After an outage it con
 | `api_id`, `api_hash` | asked for at the first start | also from the environment as `API_ID` and `API_HASH` |
 | `bot_token` | | logs in a [bot](bots.md) |
 | `phone_number`, `password` | asked for | for a login without questions, only the code is still needed |
-| `session_string` | | go on with a session of Pyrogram, Kurigram or Telethon. Stop the old program first |
+| `session_string` | | go on with a login of a user or bot, [taken from here](login.md#take-a-login-with-you), Pyrogram, Kurigram or Telethon. Stop the old program first |
 | `proxy`, `transport` | those in the settings | one [proxy](proxies.md) or several |
 | `test_mode` | `False` | log in on Telegram's test servers |
 | `parse_mode` | plain text | `"HTML"` or `"MarkdownV2"` |
 | `skip_updates` | `False` | leave out what arrived while the program was not running |
 | `sleep_threshold` | `60` | the longest break in seconds that is waited for by itself |
 | `workers` | `16` | how many handlers without `async` run at the same time |
-| `workdir` | the current folder | where the folder of the account is |
+| `workdir` | the current folder | [where the folder of the account is](#where-login-and-files-are) |
+| `download_dir` | `downloads` in the current folder | where `download()` puts files |
 | `plugins` | | a folder with files full of [handlers](handlers.md#several-files) |
 
-Everything else, such as limits and the log, can be written into `my_account/.env`, see [Settings](settings.md).
+Everything else, such as limits and the log, can be written into `my_account/.env`, see [Settings](settings.md). To see what the client does, look into its [log](logs.md).
+
+## Where login and files are
+
+Both can be anywhere:
+
+```python
+app = Client("shop", workdir="/data/logins", download_dir="/data/files")
+app = Client("~/logins/shop")
+
+app.download(message)                    # /data/files/photo.jpg
+app.download(message, "today/")          # /data/files/today/photo.jpg
+app.download(message, "/tmp/first.jpg")  # /tmp/first.jpg
+```
+
+The folder of the account, here `/data/logins/shop`, holds everything that belongs to the login. While the program is stopped you can move it to another place or another computer. Never use a copy at the same time as the first one, Telegram ends such a login.
+
+Without `download_dir` a relative path counts from the current folder.
 
 ## Several accounts
 

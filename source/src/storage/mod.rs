@@ -26,6 +26,7 @@ const GATHER: Duration = Duration::from_millis(5);
 const TRY_AGAIN: Duration = Duration::from_secs(1);
 const TIDY_AFTER: Duration = Duration::from_secs(if cfg!(feature = "fake") { 1 } else { 30 });
 const TIDY_EVERY: Duration = Duration::from_secs(600);
+const SLOW_WRITE: Duration = Duration::from_secs(1);
 const READ_LIMIT: Duration = Duration::from_secs(10);
 const STACK: usize = 512 << 10;
 const CACHE_KB: i64 = 128;
@@ -317,6 +318,7 @@ impl Book {
             }
         }
         let sound: String = self.db.query_row("PRAGMA quick_check(1)", [], |r| r.get(0)).map_err(wrong)?;
+        crate::debug!("[{}] the database was read: {} people and chats, {} channels, {} waiting updates", self.account, out.peers.len(), out.channels.len(), out.updates.len());
         match (damaged, sound.as_str()) {
             (0, "ok") => Ok(()),
             (0, _) => Err(sound),
@@ -449,9 +451,14 @@ impl Book {
             }
             let removed = changes.iter().any(|c| matches!(c, Change::Remove));
             let closed = removed || changes.iter().any(|c| matches!(c, Change::Close));
-            let mut fails = 0u32;
+            let (mut fails, began) = (0u32, Instant::now());
             while !removed && !changes.is_empty() {
                 let Err(e) = self.write(&changes) else {
+                    if fails > 0 {
+                        crate::notice!("[Disk] the database of {} is written again after {} tries", self.account, fails + 1);
+                    } else if began.elapsed() > SLOW_WRITE {
+                        crate::warning!("[Disk] writing {} changes of {} took {:.1} s, the disk is slow", changes.len(), self.account, began.elapsed().as_secs_f64());
+                    }
                     changes.iter().for_each(|c| self.tell(c, true));
                     break;
                 };
@@ -498,7 +505,11 @@ impl Store {
     pub async fn read(&self, from: i64, to: i64) -> Option<Vec<(i64, String)>> {
         let (done, found) = tokio::sync::oneshot::channel();
         self.save(Change::Read { from, to, done });
-        tokio::time::timeout(READ_LIMIT, found).await.ok()?.ok()
+        let found = tokio::time::timeout(READ_LIMIT, found).await;
+        if found.is_err() {
+            crate::warning!("[Disk] the waiting updates were not read within {} s", READ_LIMIT.as_secs());
+        }
+        found.ok()?.ok()
     }
 
     pub async fn close(&self) {
@@ -509,6 +520,8 @@ impl Store {
     pub async fn flush(&self) {
         let (tx, rx) = tokio::sync::oneshot::channel();
         self.save(Change::Flush(tx));
-        let _ = tokio::time::timeout(Duration::from_secs(3), rx).await;
+        if tokio::time::timeout(Duration::from_secs(3), rx).await.is_err() {
+            crate::warning!("[Disk] the changes were not written within 3 s, it is tried further");
+        }
     }
 }

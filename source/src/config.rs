@@ -6,7 +6,7 @@
 use crate::engine::network::framing::Shape;
 use crate::engine::network::proxy::{read, Entry};
 use crate::utils::log;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::net::IpAddr;
 
 pub const LIMITS: usize = 11;
@@ -36,7 +36,9 @@ struct Rule {
 }
 
 const MANY: u64 = 1_000_000_000;
-const LEVELS: [(&str, u8); 4] = [("info", log::INFO), ("notice", log::NOTICE), ("warning", log::WARNING), ("error", log::ERROR)];
+const ONLY_AT_START: [&str; 4] = ["API_ID", "API_HASH", "LISTEN", "PORT"];
+const SECRET: [&str; 4] = ["API_HASH", "PROXY", "ADMIN_KEY", "LOGIN_KEY"];
+const LEVELS: [(&str, u8); 5] = [("debug", log::DEBUG), ("info", log::INFO), ("notice", log::NOTICE), ("warning", log::WARNING), ("error", log::ERROR)];
 
 const fn number(name: &'static str, usual: &'static str, public: &'static str, range: (u64, u64), about: &'static str) -> Rule {
     Rule { name, usual, public, range, about }
@@ -74,9 +76,10 @@ const PROGRAM: [Rule; 11] = [
     word("ADMIN_KEY", "", "", "opens the admin methods under /admin<key>/, 20 or more letters and digits; empty: closed"),
 ];
 
-const LOGINS: [Rule; 5] = [
+const LOGINS: [Rule; 6] = [
     word("NEW_ACCOUNTS", "yes", "yes", "no: only accounts that are already here may log in"),
     word("LOGIN_KEY", "", "", "if set, /login wants it as key=..."),
+    word("SESSION_STRINGS", "yes", "no", "accounts may take their login with them as a session string, with exportSessionString"),
     number("MAX_ACCOUNTS", "0", "1000", (0, MANY), "accounts on this server"),
     number("LOGINS_PER_HOUR", "0", "100", (0, MANY), "logins that may be started"),
     number("LOGINS_AT_ONCE", "20", "100", (1, 10_000), "unfinished logins"),
@@ -86,7 +89,7 @@ const SERVER: [Rule; 7] = [
     number("HTTP_CONNECTIONS", "0", "2000", (0, MANY), "open connections to this API"),
     number("ADDRESS_CONNECTIONS", "0", "100", (0, MANY), "open connections from one IP address (one /64 network for IPv6); this server itself is not counted"),
     number("MIN_FREE_DISK_MB", "0", "1000", (0, MANY), "if less is free, new updates and big uploads are not stored"),
-    word("LOG_LEVEL", "notice", "notice", "info, notice, warning or error"),
+    word("LOG_LEVEL", "info", "notice", "debug, info, notice, warning or error; debug writes a line for every request and update"),
     number("LOG_MAX_MB", "10", "10", (1, 100_000), "size of userbot_api.log before a new one is begun"),
     number("LOG_BACKUPS", "5", "5", (0, 100), "older logs that are kept"),
     word("LOG_SCREEN", "yes", "yes", "show the log in the terminal too"),
@@ -114,6 +117,7 @@ pub struct Config {
     pub admin_key: String,
     pub new_accounts: bool,
     pub login_key: String,
+    pub session_strings: bool,
     pub max_accounts: u64,
     pub logins_per_hour: u64,
     pub logins_at_once: u64,
@@ -125,6 +129,7 @@ pub struct Config {
     pub log_backups: u32,
     pub log_screen: bool,
     pub limits: Limits,
+    pub given: BTreeMap<String, String>,
 }
 
 struct Given<'a> {
@@ -173,11 +178,18 @@ pub fn load(path: &str, piped: bool) -> Result<Config, String> {
     if piped {
         found.extend(["API_ID", "API_HASH"].into_iter().filter_map(|name| Some((name.to_string(), std::env::var(name).ok().filter(|v| !v.is_empty())?))));
     }
+    #[cfg(feature = "fake")]
+    if let Ok(level) = std::env::var("TEST_LOG") {
+        found.entry("LOG_LEVEL".to_string()).or_insert(level);
+    }
+    let all: BTreeMap<String, String> = found.iter().filter(|(_, value)| !value.is_empty()).map(|(name, value)| (name.clone(), value.clone())).collect();
     let mut given = Given { path, found, public: false };
     let public = given.yes("PUBLIC")?;
     given.public = public;
-    let api_id = given.text("API_ID").0.parse().map_err(|_| format!("{path}: API_ID must be the number from my.telegram.org"))?;
-    let api_hash = Some(given.text("API_HASH").0).filter(|v| v.len() == 32).ok_or_else(|| format!("{path}: API_HASH must be the 32 letters from my.telegram.org"))?;
+    let (api_id, api_hash) = (given.text("API_ID").0, given.text("API_HASH").0);
+    let later = piped && api_id.is_empty() && api_hash.is_empty();
+    let api_id = if later { 0 } else { api_id.parse().map_err(|_| format!("{path}: API_ID must be the number from my.telegram.org"))? };
+    let api_hash = Some(api_hash).filter(|v| later || v.len() == 32).ok_or_else(|| format!("{path}: API_HASH must be the 32 letters from my.telegram.org"))?;
     let listen: IpAddr = given.text("LISTEN").0.parse().map_err(|_| format!("{path}: LISTEN must be an IP address"))?;
     if !listen.is_loopback() && !public {
         return Err(format!("{path}: LISTEN={listen} lets others reach this server, that needs PUBLIC=yes"));
@@ -201,17 +213,19 @@ pub fn load(path: &str, piped: bool) -> Result<Config, String> {
         admin_key: given.key("ADMIN_KEY", 20)?,
         new_accounts: given.yes("NEW_ACCOUNTS")?,
         login_key: given.key("LOGIN_KEY", 8)?,
+        session_strings: given.yes("SESSION_STRINGS")?,
         max_accounts: given.number("MAX_ACCOUNTS")?,
         logins_per_hour: given.number("LOGINS_PER_HOUR")?,
         logins_at_once: given.number("LOGINS_AT_ONCE")?,
         http_connections: given.number("HTTP_CONNECTIONS")?,
         address_connections: given.number("ADDRESS_CONNECTIONS")?,
         min_free_disk: given.number("MIN_FREE_DISK_MB")? << 20,
-        log_level: LEVELS.iter().find(|l| l.0 == level).map(|l| l.1).ok_or_else(|| format!("{path}: LOG_LEVEL must be info, notice, warning or error"))?,
+        log_level: LEVELS.iter().find(|l| l.0 == level).map(|l| l.1).ok_or_else(|| format!("{path}: LOG_LEVEL must be debug, info, notice, warning or error"))?,
         log_bytes: given.number("LOG_MAX_MB")? << 20,
         log_backups: given.number("LOG_BACKUPS")? as u32,
         log_screen: given.yes("LOG_SCREEN")? && !piped,
         limits,
+        given: all,
     };
     match given.found.keys().min() {
         Some(odd) => Err(format!("{path}: unknown setting {odd}")),
@@ -224,7 +238,23 @@ impl Config {
         let same = (self.api_id, &self.api_hash, self.listen, self.port) == (old.api_id, &old.api_hash, old.listen, old.port);
         (self.api_id, self.listen, self.port) = (old.api_id, old.listen, old.port);
         self.api_hash.clone_from(&old.api_hash);
+        for name in ONLY_AT_START {
+            match old.given.get(name) {
+                Some(value) => self.given.insert(name.into(), value.clone()),
+                None => self.given.remove(name),
+            };
+        }
         same
+    }
+
+    pub fn changes(&self, old: &BTreeMap<String, String>) -> String {
+        let names = old.keys().chain(self.given.keys().filter(|n| !old.contains_key(*n))).filter(|n| old.get(*n) != self.given.get(*n));
+        let shown = names.map(|name| match self.given.get(name) {
+            _ if SECRET.contains(&name.as_str()) => name.clone(),
+            Some(value) => format!("{name}={value}"),
+            None => format!("{name} as usual"),
+        });
+        shown.collect::<Vec<_>>().join(", ")
     }
 }
 

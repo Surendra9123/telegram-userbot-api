@@ -55,6 +55,7 @@ export interface Options {
   skipUpdates?: boolean;
   sleepThreshold?: number;
   workdir?: string;
+  downloadDir?: string;
   plugins?: string | { root: string; include?: string[]; exclude?: string[] };
 }
 

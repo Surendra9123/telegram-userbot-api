@@ -20,6 +20,7 @@ use crate::methods::bots::business;
 use crate::methods::params::Params;
 use crate::storage::Change;
 use crate::updates::{self, webhook};
+use crate::utils::{self, log};
 use serde_json::{json, Value};
 use std::rc::Rc;
 
@@ -48,6 +49,9 @@ const FOR_BOTS: [&str; 46] = [
 ];
 
 const MOST_UPDATES: i64 = 100;
+const SLOW: f64 = 10.0;
+const WAITING: [&str; 5] = ["getUpdates", "receiveUpdates", "downloadFile", "uploadFile", "runHandler"];
+const SHOWN: [&str; 12] = ["chat_id", "from_chat_id", "user_id", "message_id", "message_ids", "message_thread_id", "business_connection_id", "offset", "limit", "timeout", "handler", "drop_pending_updates"];
 
 pub async fn set(me: &Rc<Account>, method: &str, ask: Value) -> Result<Value, ApiError> {
     errors::unchanged(me.call(method, &ask).await).map_err(|e| errors::plainly(e, "")).map(|_| true.into())
@@ -58,7 +62,43 @@ pub async fn repeat(me: &Rc<Account>, method: &str, ask: Value) -> Result<Value,
     Ok(true.into())
 }
 
+pub fn shown(params: &Params) -> String {
+    if !log::on(log::INFO) {
+        return String::new();
+    }
+    let value = |name: &str, value: &Value| match value {
+        Value::Number(_) | Value::Bool(_) if SHOWN.contains(&name) => format!("{name}={value}"),
+        Value::String(text) if SHOWN.contains(&name) => format!("{name}={}", log::short(text)),
+        _ => log::short(name),
+    };
+    params.all.iter().map(|(name, given)| value(name, given)).chain(params.files.keys().map(|name| format!("{} as a file", log::short(name)))).collect::<Vec<_>>().join(", ")
+}
+
+pub fn noted(me: &Account, method: &str, given: String, began: f64, done: Result<String, ApiError>) -> Result<String, ApiError> {
+    let took = utils::now() - began;
+    let method = log::short(method);
+    match done {
+        Ok(answer) => {
+            let level = if took > SLOW && !WAITING.iter().any(|name| method.eq_ignore_ascii_case(name)) { log::INFO } else { log::DEBUG };
+            crate::log_at!(level, "[{}] {method}({given}) took {:.0} ms, {} bytes", me.id, took * 1000.0, answer.len());
+            Ok(answer)
+        }
+        Err(e) => {
+            let level = if e.code == 500 { log::WARNING } else { log::INFO };
+            let raw = if e.raw.is_empty() { String::new() } else { format!(", Telegram said {}", e.raw) };
+            crate::log_at!(level, "[{}] {method}({given}) failed after {:.0} ms: {} {}{raw}", me.id, took * 1000.0, e.code, e.text);
+            Err(ApiError { told: true, ..e })
+        }
+    }
+}
+
 pub async fn run(me: &Rc<Account>, method: &str, params: Params) -> Result<String, ApiError> {
+    let (given, began) = (shown(&params), utils::now());
+    let done = run_quietly(me, method, params).await;
+    noted(me, method, given, began, done)
+}
+
+async fn run_quietly(me: &Rc<Account>, method: &str, params: Params) -> Result<String, ApiError> {
     #[cfg(feature = "fake")]
     return crate::checks::unread(method, params.all.keys().cloned().collect(), carry_out(me, method, params)).await.map_err(|e| if me.is_bot { of_a_bot(e) } else { e });
     #[cfg(not(feature = "fake"))]
@@ -79,7 +119,7 @@ fn of_a_bot(e: ApiError) -> ApiError {
 async fn carry_out(me: &Rc<Account>, method: &str, params: Params) -> Result<String, ApiError> {
     let method = method.to_ascii_lowercase();
     match params.text("business_connection_id").filter(|_| method != "getbusinessconnection") {
-        Some(id) => business::within(me, &id, directly(me, &method, params)).await,
+        Some(id) => Box::pin(business::within(me, &id, directly(me, &method, params))).await,
         None => directly(me, &method, params).await,
     }
 }
@@ -141,6 +181,7 @@ async fn itself(me: &Rc<Account>, method: &str, p: &Params) -> Result<Option<Val
             user
         }
         "logout" => log_out(me).await?,
+        "exportsessionstring" => export(me, p.flag("remove")).await?,
         "reconnect" => {
             me.reconnect();
             true.into()
@@ -158,7 +199,9 @@ async fn itself(me: &Rc<Account>, method: &str, p: &Params) -> Result<Option<Val
 }
 
 pub async fn raw(me: &Rc<Account>, method: &str, params: Params) -> Result<String, ApiError> {
-    me.call(method, &Value::Object(params.all)).await.map(|v| v.to_string())
+    let (given, began) = (shown(&params), utils::now());
+    let done = me.call(method, &Value::Object(params.all)).await.map(|v| v.to_string());
+    noted(me, method, given, began, done)
 }
 
 pub fn allowed(params: &Params) -> Result<Option<Vec<String>>, ApiError> {
@@ -181,10 +224,31 @@ pub async fn log_out(me: &Rc<Account>) -> Result<Value, ApiError> {
     if me.gone.borrow().is_none() {
         me.call("auth.logOut", &json!({})).await?;
     }
+    remove(me).await;
+    crate::notice!("[{}] logged out", me.id);
+    Ok(true.into())
+}
+
+async fn export(me: &Rc<Account>, and_remove: bool) -> Result<Value, ApiError> {
+    if !me.app.cfg().session_strings {
+        return Err(ApiError::new(403, "Forbidden: this server gives out no session strings"));
+    }
+    if let Some((_, why)) = me.refusal() {
+        return Err(ApiError::new(401, format!("Unauthorized: Telegram refuses the login of this account: {why}")));
+    }
+    let text = me.session().text();
+    if and_remove {
+        remove(me).await;
+        crate::notice!("[{}] left this program with its session string, the login goes on", me.id);
+    } else {
+        crate::notice!("[{}] exported its session string", me.id);
+    }
+    Ok(text.into())
+}
+
+async fn remove(me: &Rc<Account>) {
     me.close();
     me.app.accounts.borrow_mut().remove(&*me.token.borrow());
     me.store.save(Change::Remove);
     me.store.flush().await;
-    crate::notice!("[{}] logged out", me.id);
-    Ok(true.into())
 }

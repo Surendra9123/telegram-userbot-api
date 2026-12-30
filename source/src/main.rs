@@ -21,7 +21,7 @@ mod utils;
 use accounts::App;
 use engine::network::Network;
 use server::pipe::Talk;
-use server::{http, pipe, terminal};
+use server::{admin, http, pipe, terminal};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::fs::{File, TryLockError};
@@ -45,9 +45,12 @@ const LOCK_WAIT: f64 = 5.0;
 const WRONG_SETTINGS: i32 = 2;
 const LOOK_EVERY: f64 = 2.0;
 const DISK_EVERY: f64 = 10.0;
+const STOOD_STILL: f64 = 1.0;
+const TELL_EVERY: f64 = if cfg!(feature = "fake") { 5.0 } else { 3600.0 };
 
 fn main() {
     system::prepare();
+    log::catch_panics();
     storage::small_databases();
     let mut given = std::env::args().skip(1);
     let (what, folder, more) = (given.next(), given.next(), given.collect::<Vec<_>>());
@@ -141,11 +144,45 @@ fn look_at_disk(app: &App) {
     }
 }
 
+fn tell(app: &App) {
+    let about = admin::stats(app, 0);
+    let mb = |name: &str| about[name].as_u64().unwrap_or(0) >> 20;
+    info!(
+        "[Program] running for {}, {} accounts ({} refused, {} blocked), {} requests, {} waiting updates, {} MB of memory, {} MB of accounts, {} MB of free disk",
+        utils::duration(utils::now() - app.began),
+        about["accounts"],
+        about["refused"],
+        about["blocked"],
+        about["requests"],
+        about["pending_update_count"],
+        mb("memory_bytes"),
+        mb("disk_bytes"),
+        mb("free_disk_bytes")
+    );
+}
+
+fn look_at_time(slept: f64, clock: &mut i128) {
+    if slept > LOOK_EVERY + STOOD_STILL {
+        warning!("[Program] it stood still for {:.1} s, the computer was too busy or asleep", slept - LOOK_EVERY);
+    }
+    let before = std::mem::replace(clock, utils::wall_offset_ns());
+    let moved = (*clock - before) as f64 / 1e9;
+    if moved.abs() > STOOD_STILL {
+        notice!("[Program] the clock of this computer was moved by {moved:.1} s");
+    }
+}
+
 async fn watch(app: Rc<App>, piped: bool) {
     let time = || std::fs::metadata(SETTINGS).and_then(|m| m.modified()).ok();
-    let (mut seen, mut disk_at) = (time(), utils::now());
+    let (mut seen, mut disk_at, mut told_at, mut clock) = (time(), utils::now(), utils::now(), utils::wall_offset_ns());
     loop {
+        let began = utils::now();
         engine::pause(LOOK_EVERY).await;
+        look_at_time(utils::now() - began, &mut clock);
+        if utils::now() - told_at > TELL_EVERY {
+            told_at = utils::now();
+            tell(&app);
+        }
         app.accounts.borrow().values().for_each(|a| a.look_at_dates());
         if utils::now() - disk_at > DISK_EVERY {
             disk_at = utils::now();
@@ -160,8 +197,9 @@ async fn watch(app: Rc<App>, piped: bool) {
             Ok(mut cfg) => {
                 let same = cfg.fixed_as(&app.cfg());
                 if cfg != *app.cfg() {
+                    let changes = cfg.changes(&app.cfg().given);
                     app.use_settings(cfg);
-                    notice!("The changed settings are in use now");
+                    notice!("The changed settings are in use now: {changes}");
                 }
                 if !same {
                     warning!("API_ID, API_HASH, LISTEN and PORT only change after a restart");
@@ -190,6 +228,9 @@ async fn run(how: How, home: Option<PathBuf>) -> Result<(), String> {
     let _lock = lock().await?;
     log::set(cfg.log_level, cfg.log_bytes, cfg.log_backups, cfg.log_screen);
     log::start(LOG);
+    let given = cfg.changes(&Default::default());
+    let given = if given.is_empty() { "all as usual" } else { &given };
+    info!("Userbot API {} starts on {} with process id {}, settings: {given}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::process::id());
     let (listen, port) = (cfg.listen, cfg.port);
     let listener = match home {
         None => Some(tokio::net::TcpListener::bind((listen, port)).await.map_err(|e| format!("{listen}, port {port} cannot be used: {e}"))?),
@@ -232,7 +273,7 @@ async fn run(how: How, home: Option<PathBuf>) -> Result<(), String> {
     let door = listener.as_ref().map_or("answers without a server".into(), |_| format!("listens on http://{}", std::net::SocketAddr::new(listen, port)));
     notice!("Userbot API {door}, {count} accounts, layer {} with {methods} methods and {types} types", app.schema.layer);
     tokio::task::spawn_local(watch(app.clone(), home.is_some()));
-    let server = Rc::new(http::Server { app: app.clone(), busy: Cell::new(0), open: RefCell::default() });
+    let server = Rc::new(http::Server { app: app.clone(), busy: Cell::new(0), open: RefCell::default(), refused: Cell::new((0, f64::NEG_INFINITY)) });
     let (pipe, mut talk) = match how {
         How::Pipe => (Some(pipe::Pipe::new(server.clone(), place.clone())), None),
         How::LogIn(_) | How::Call(_) => {
@@ -260,8 +301,14 @@ async fn run(how: How, home: Option<PathBuf>) -> Result<(), String> {
         }
     };
     let done = tokio::select! {
-        done = work => done,
-        _ = system::told_to_stop(by_hand) => Ok(()),
+        done = work => {
+            info!("[Program] the work is done, stopping");
+            done
+        }
+        signal = system::told_to_stop(by_hand) => {
+            info!("[Program] stopping because of {signal}, {} requests are still running", server.busy.get());
+            Ok(())
+        }
     };
     if matches!(how, How::LogIn(_)) {
         system::echo(true);
@@ -286,6 +333,6 @@ async fn run(how: How, home: Option<PathBuf>) -> Result<(), String> {
     for account in &accounts {
         account.store.close().await;
     }
-    notice!("Userbot API stopped");
+    notice!("Userbot API stopped after {}", utils::duration(utils::now() - app.began));
     done
 }
