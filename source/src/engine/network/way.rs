@@ -124,22 +124,26 @@ impl Way {
         Ok(Open { way: self.clone(), turn: route.turn, works: Cell::new(false) })
     }
 
-    fn stuck(&self) -> bool {
+    fn stuck(&self, at_once: bool) -> bool {
         let early = !self.worked.get() && !self.net.borrow().is_direct();
         let after = if early { CHANGE_EARLY } else { CHANGE_AFTER };
-        self.working.get() == 0 && utils::now() - self.good_at.get() > after * 2f64.powi(self.moves.get().min(LONGEST_DOUBLING) as i32)
+        self.working.get() == 0 && (at_once || utils::now() - self.good_at.get() > after * 2f64.powi(self.moves.get().min(LONGEST_DOUBLING) as i32))
     }
 
     pub fn has_left(&self, route: &Route) -> bool {
         self.turn.get() != route.turn
     }
 
+    pub fn has_worked(&self) -> bool {
+        self.worked.get()
+    }
+
     pub fn is_vain(&self) -> bool {
         self.vain.get()
     }
 
-    pub fn look_elsewhere(self: &Rc<Self>, dc: i32) {
-        if !self.stuck() || self.looking.replace(true) {
+    pub fn look_elsewhere(self: &Rc<Self>, dc: i32, at_once: bool) {
+        if !self.stuck(at_once) || self.looking.replace(true) {
             return;
         }
         let me = self.clone();
@@ -148,7 +152,7 @@ impl Way {
             let found = net.quickest(dc, 0..net.roads.len(), Some(road)).await;
             me.looking.set(false);
             me.vain.set(found.is_none() && me.turn.get() == turn);
-            if let Some(other) = found.filter(|_| me.stuck() && me.turn.get() == turn) {
+            if let Some(other) = found.filter(|_| me.stuck(at_once) && me.turn.get() == turn) {
                 crate::warning!("[Telegram] There is no answer over {}. Trying {}.", net.name(road), net.name(other));
                 me.moves.set(me.moves.get() + 1);
                 net.first.set(other);
@@ -171,6 +175,10 @@ impl Open {
             self.way.worked.set(true);
             self.way.vain.set(false);
         }
+    }
+
+    pub fn has_answered(&self) -> bool {
+        self.works.get()
     }
 
     pub fn moved(&self) -> &Notify {

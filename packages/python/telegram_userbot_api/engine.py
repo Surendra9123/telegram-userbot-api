@@ -54,7 +54,9 @@ def error_of(answer: Dict[str, Any]) -> ApiError:
     about = answer.get("parameters", {})
     wait = about.get("retry_after")
     kind = FloodWait if wait else OutcomeUnknown if about.get("outcome_unknown") else ApiError
-    return kind(answer["description"], answer.get("error_code", 0), wait)
+    problem = kind(answer["description"], answer.get("error_code", 0), wait)
+    problem.proxy_refused = bool(about.get("proxy_refused"))
+    return problem
 
 
 class Params:

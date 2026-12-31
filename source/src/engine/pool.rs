@@ -9,7 +9,7 @@ use super::network::proxy::Entry;
 use super::network::Network;
 use super::session::{Event, Kind, Session, Setup};
 use super::{put_bytes, Answer, Failure};
-use crate::constants::engine::{ASK_NEXT_AFTER, POOL_LOOK_AGAIN, SILENT_AFTER};
+use crate::constants::engine::{ASK_NEXT_AFTER, HOPE_FOR, POOL_LOOK_AGAIN, SILENT_AFTER};
 use crate::constants::network::NO_CONNECTION;
 use crate::constants::telegram::{CLIENT_PROXY, INIT_CONNECTION, INIT_FLAGS_AT, INVOKE_WITH_LAYER};
 use crate::utils;
@@ -99,11 +99,11 @@ impl Pool {
         self.sessions.iter().position(|s| s.up().is_some())
     }
 
-    fn best(&self, but: Option<&Rc<Session>>) -> Option<Rc<Session>> {
+    fn best(&self, kind: Kind, but: Option<&Rc<Session>>) -> Option<Rc<Session>> {
         let now = utils::now();
         let others = || self.sessions.iter().filter(|s| but.is_none_or(|b| !Rc::ptr_eq(b, s)));
         let good = others().filter_map(|s| s.up().map(|(rtt, heard)| (now - heard > SILENT_AFTER, rtt, s)));
-        good.min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))).map(|x| x.2).or_else(|| others().find(|s| s.connecting())).cloned()
+        good.min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))).map(|x| x.2).or_else(|| others().find(|s| s.takes_early(kind))).cloned()
     }
 
     fn idlest(&self) -> Option<Rc<Session>> {
@@ -111,9 +111,14 @@ impl Pool {
         up.or_else(|| self.sessions.iter().filter(|s| s.connecting()).min_by_key(|s| s.load())).cloned()
     }
 
-    async fn connected(&self, end: f64, pick: impl Fn() -> Option<Rc<Session>>) -> Result<Rc<Session>, Failure> {
+    fn is_hopeless(&self) -> bool {
+        self.sessions.iter().all(|s| s.hopeless.get()) && self.first_up().is_none()
+    }
+
+    async fn connected(&self, began: f64, end: f64, pick: impl Fn() -> Option<Rc<Session>>) -> Result<Rc<Session>, Failure> {
         loop {
-            if let Some(session) = pick() {
+            let is_hopeless = self.is_hopeless();
+            if let Some(session) = pick().filter(|_| !is_hopeless) {
                 return Ok(session);
             }
             if let Some(why) = self.sessions.iter().find_map(|s| s.lost.borrow().clone()) {
@@ -123,7 +128,8 @@ impl Pool {
                 return Err(Failure::down(self.why.borrow().as_deref().unwrap_or("the connection was closed")));
             }
             self.sessions.iter().for_each(|s| s.hurry());
-            if utils::now() > end || self.sessions.iter().all(|s| s.hopeless.get()) {
+            let now = utils::now();
+            if now > end || is_hopeless && (now > began + HOPE_FOR || !self.sessions.iter().any(|s| s.connecting())) {
                 return Err(self.out_of_reach());
             }
             let _ = tokio::time::timeout(Duration::from_secs_f64(POOL_LOOK_AGAIN), self.ready.notified()).await;
@@ -132,7 +138,7 @@ impl Pool {
 
     fn out_of_reach(&self) -> Failure {
         let why = self.sessions.iter().find_map(|s| s.trouble.borrow().clone());
-        Failure::down(why.unwrap_or_else(|| NO_CONNECTION.into()))
+        why.unwrap_or_else(|| Failure::down(NO_CONNECTION))
     }
 
     fn late(&self) -> Failure {
@@ -140,10 +146,11 @@ impl Pool {
     }
 
     pub async fn ask(&self, body: Vec<u8>, kind: Kind, limit: f64) -> Answer {
-        let end = utils::now() + limit;
+        let began = utils::now();
+        let end = began + limit;
         let body = Rc::new(body);
         loop {
-            let session = self.connected(end, || self.best(None)).await?;
+            let session = self.connected(began, end, || self.best(kind, None)).await?;
             let left = |now: f64| Duration::from_secs_f64((end - now).max(0.0));
             let mut first = session.ask(body.clone(), kind);
             if kind != Kind::Read {
@@ -154,7 +161,7 @@ impl Pool {
             }
             let answer = match tokio::time::timeout(Duration::from_secs_f64(ASK_NEXT_AFTER.min(limit)), &mut first).await {
                 Ok(answer) => answer,
-                Err(_) => match self.best(Some(&session)) {
+                Err(_) => match self.best(kind, Some(&session)) {
                     None => tokio::time::timeout(left(utils::now()), first).await.unwrap_or(Ok(Err(Failure::Timeout))),
                     Some(other) => {
                         crate::debug!("{} has not answered for {ASK_NEXT_AFTER} s; the request goes over connection {} too.", session.name(), other.number());
@@ -180,9 +187,10 @@ impl Pool {
     }
 
     pub async fn carry(&self, body: Rc<Vec<u8>>, limit: f64) -> Answer {
-        let end = utils::now() + limit;
+        let began = utils::now();
+        let end = began + limit;
         loop {
-            let session = self.connected(end, || self.idlest()).await?;
+            let session = self.connected(began, end, || self.idlest()).await?;
             let left = Duration::from_secs_f64((end - utils::now()).max(0.0));
             match tokio::time::timeout(left, session.ask(body.clone(), Kind::Read)).await {
                 Ok(Ok(Ok(data))) => return Ok(data),

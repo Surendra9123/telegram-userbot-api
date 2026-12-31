@@ -5,7 +5,7 @@
 
 use super::crypto::big::{self, Modulus, Num};
 use super::crypto::{lock, sha1, sha256, unlock, Key};
-use super::network::talk::Talk;
+use super::network::talk::{meet, Talk};
 use super::network::{way, Network};
 use super::{within, Failure};
 use crate::constants::engine::KEY_LIMIT;
@@ -191,9 +191,13 @@ async fn think<T: Send + 'static>(work: impl FnOnce() -> Result<T, Failure> + Se
 pub async fn new_key(who: &str, net: &Rc<Network>, dc: i32) -> Result<Made, Failure> {
     net.settle(dc).await;
     let mut last = Failure::Timeout;
+    let mut barred = None;
     for road in net.attempts() {
+        if barred == Some(road) {
+            continue;
+        }
         let began = utils::now();
-        match within(KEY_LIMIT, make_key(net, road, dc)).await {
+        match make_key(net, road, dc, began + KEY_LIMIT).await {
             Ok(made) => {
                 crate::info!("[{who}] A new login key was made with data center {dc} over {} in {:.0} ms.", net.name(road), (utils::now() - began) * 1000.0);
                 net.worked(road);
@@ -202,6 +206,7 @@ pub async fn new_key(who: &str, net: &Rc<Network>, dc: i32) -> Result<Made, Fail
             }
             Err(e) => {
                 crate::info!("[{who}] No login key could be made with data center {dc} over {}: {e}", net.name(road));
+                barred = matches!(e, Failure::Barred(..)).then_some(road);
                 last = e;
             }
         }
@@ -209,10 +214,13 @@ pub async fn new_key(who: &str, net: &Rc<Network>, dc: i32) -> Result<Made, Fail
     Err(last)
 }
 
-async fn make_key(net: &Rc<Network>, road: usize, dc: i32) -> Result<Made, Failure> {
-    let mut talk = Talk::open(net, road, dc).await?;
+async fn make_key(net: &Rc<Network>, road: usize, dc: i32, end: f64) -> Result<Made, Failure> {
     let nonce = secret()?;
-    let tl::enums::ResPq::Pq(offer) = talk.ask(&tl::functions::ReqPqMulti { nonce }).await?;
+    let (talk, offer) = meet(net, road, dc, nonce, end).await?;
+    within(end - utils::now(), exchange(talk, offer, nonce, dc)).await
+}
+
+async fn exchange(mut talk: Talk, offer: tl::types::ResPq, nonce: [u8; 16], dc: i32) -> Result<Made, Failure> {
     let way = Arc::new(Exchange { nonce, server: offer.server_nonce, fresh: secret()? });
     way.same(&offer.nonce, &offer.server_nonce)?;
     let me = way.clone();

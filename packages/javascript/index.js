@@ -253,11 +253,10 @@ export class Client {
     if (accounts.length && !this.sessionString) {
       if (this.proxy || this.transport) await engine.ask("setProxy", this.#way(), this.#account);
       try {
-        this.me = wrap(await engine.ask("getMe", {}, this.#account), "User", this);
+        this.me = wrap(await this.#found(engine, accounts[0]), "User", this);
         return;
       } catch (problem) {
-        this.me = wrap(accounts[0], "User", this);
-        if (problem.code !== 401) return;
+        if (problem.code !== 401) throw problem;
         console.log(problem.message);
         this.#account = undefined;
       }
@@ -267,7 +266,20 @@ export class Client {
     this.#account = this.me.id;
     log("Logged in as account %s.", this.#account);
     if (login) console.log(`Logged in as ${this.me.fullName}.`);
-    else if (this.proxy || this.transport) await engine.ask("setProxy", this.#way(), this.#account);
+    else if (this.proxy || this.transport) {
+      await engine.ask("setProxy", this.#way(), this.#account);
+      this.me = wrap(await this.#found(engine, user), "User", this);
+    }
+  }
+
+  async #found(engine, known) {
+    try {
+      return await engine.ask("getMe", {}, this.#account);
+    } catch (problem) {
+      if (problem.proxyRefused || problem.code === 401) throw problem;
+      console.error("There is no connection to Telegram yet. The program goes on trying.", problem.message);
+      return known;
+    }
   }
 
   #way() {

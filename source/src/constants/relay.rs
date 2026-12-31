@@ -29,3 +29,4 @@ pub const PONG: u8 = 0x06;
 pub const HELLO: u8 = 0x10;
 pub const WELCOME: u8 = 0x11;
 pub const BYE: u8 = 0x1f;
+pub const REFUSING: [u16; 4] = [400, 401, 403, 404];

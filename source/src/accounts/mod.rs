@@ -95,11 +95,12 @@ pub struct ApiError {
     pub raw: String,
     pub told: bool,
     pub unsure: bool,
+    pub barred: bool,
 }
 
 impl ApiError {
     pub fn new(code: u16, text: impl Into<String>) -> Self {
-        ApiError { code, text: text.into(), wait: 0, raw: String::new(), told: false, unsure: false }
+        ApiError { code, text: text.into(), wait: 0, raw: String::new(), told: false, unsure: false, barred: false }
     }
 
     pub fn after(wait: u32, why: &str) -> Self {
@@ -118,7 +119,7 @@ impl ApiError {
 impl From<Failure> for ApiError {
     fn from(e: Failure) -> Self {
         let raw = if let Failure::Refused(code, text) = &e { format!("{code} {text}") } else { String::new() };
-        ApiError { raw, unsure: matches!(e, Failure::Unsure), ..ApiError::in_words(e) }
+        ApiError { raw, unsure: matches!(e, Failure::Unsure), barred: matches!(e, Failure::Barred(..)), ..ApiError::in_words(e) }
     }
 }
 

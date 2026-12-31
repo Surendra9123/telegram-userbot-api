@@ -50,6 +50,7 @@ pub const UNEVEN_PAUSES: f64 = 0.25;
 pub const ASK_NEXT_AFTER: f64 = 1.5;
 pub const SILENT_AFTER: f64 = 1.5;
 pub const POOL_LOOK_AGAIN: f64 = 0.05;
+pub const HOPE_FOR: f64 = 1.0;
 
 pub const SALTS_LEFT: usize = 4;
 pub const SALTS_ASK_EVERY: f64 = 60.0;

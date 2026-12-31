@@ -14,6 +14,8 @@ HERE = Path(__file__).resolve().parent
 
 
 class ApiError(Exception):
+    proxy_refused = False
+
     def __init__(self, description: str, code: int = 0, retry_after: Optional[int] = None):
         super().__init__(description)
         self.description, self.code, self.retry_after = description, code, retry_after

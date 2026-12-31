@@ -109,6 +109,7 @@ export class ApiError extends Error {
   readonly description: string;
   readonly code: number;
   readonly retryAfter?: number;
+  readonly proxyRefused: boolean;
 }
 
 export class OutcomeUnknown extends ApiError {}

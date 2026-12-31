@@ -25,6 +25,7 @@ pub enum Failure {
     Down(String),
     KeyLost(String),
     TooMany(String),
+    Barred(String, bool),
     Refused(i32, String),
     Unsure,
     Timeout,
@@ -68,7 +69,7 @@ impl Failure {
 impl std::fmt::Display for Failure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Failure::Down(t) | Failure::KeyLost(t) | Failure::TooMany(t) => f.write_str(t),
+            Failure::Down(t) | Failure::KeyLost(t) | Failure::TooMany(t) | Failure::Barred(t, _) => f.write_str(t),
             Failure::Refused(code, text) => write!(f, "{code} {text}"),
             Failure::Unsure => f.write_str("the connection was lost; it is unknown whether Telegram carried out the request"),
             Failure::Timeout => f.write_str("Telegram did not answer in time"),

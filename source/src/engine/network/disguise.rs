@@ -3,7 +3,7 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
-use crate::constants::network::{TLS_ANSWER, TLS_CIPHERS, TLS_CURVE, TLS_FIELD, TLS_HYBRID, TLS_RANDOM_AT, TLS_SIGNATURES};
+use crate::constants::network::{SECRET_IN_DOUBT, TLS_ANSWER, TLS_CIPHERS, TLS_CURVE, TLS_FIELD, TLS_HYBRID, TLS_RANDOM_AT, TLS_SIGNATURES};
 use crate::engine::clock::telegram_time;
 use crate::engine::Failure;
 use crate::utils;
@@ -98,7 +98,7 @@ fn sign(secret: &[u8; 16], parts: &[&[u8]]) -> [u8; 32] {
 }
 
 pub async fn greet(stream: &mut TcpStream, domain: &str, secret: &[u8; 16]) -> Result<(), Failure> {
-    let lost = |e: std::io::Error| Failure::down(format!("the proxy did not answer the greeting: {e}"));
+    let lost = |e: std::io::Error| Failure::Barred(format!("the proxy did not answer the greeting ({e}); {SECRET_IN_DOUBT}"), false);
     let mut whole = hello(domain)?;
     let mut random = sign(secret, &[&whole]);
     let now = (telegram_time() as u32).to_le_bytes();
@@ -111,7 +111,7 @@ pub async fn greet(stream: &mut TcpStream, domain: &str, secret: &[u8; 16]) -> R
         answer.resize(at + start.len() + 2, 0);
         stream.read_exact(&mut answer[at..]).await.map_err(lost)?;
         if &answer[at..at + start.len()] != start {
-            return Err(Failure::down("the proxy did not answer the greeting as expected; its secret may be wrong"));
+            return Err(Failure::Barred(format!("the proxy did not answer the greeting as expected; {SECRET_IN_DOUBT}"), true));
         }
         let size = u16::from_be_bytes([answer[answer.len() - 2], answer[answer.len() - 1]]) as usize;
         let at = answer.len();
@@ -123,7 +123,7 @@ pub async fn greet(stream: &mut TcpStream, domain: &str, secret: &[u8; 16]) -> R
     }
     let theirs: [u8; 32] = std::array::from_fn(|i| std::mem::take(&mut answer[TLS_RANDOM_AT + i]));
     if sign(secret, &[&random, &answer]) != theirs {
-        return Err(Failure::down("the proxy does not know the secret"));
+        return Err(Failure::Barred("the proxy does not know the secret".into(), true));
     }
     Ok(())
 }

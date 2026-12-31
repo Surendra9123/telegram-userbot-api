@@ -166,6 +166,7 @@ class Proxy:
         self.world, self.kind, self.port, self.exit, self.login, self.secret = world, kind, port, exit, login, secret
         self.domain, self.cert, self.host, self.delay = domain, cert, host, delay
         self.seen, self.writers, self.sessions, self.hellos, self.astray = collections.Counter(), set(), {}, [], None
+        self.is_silent = self.is_mute = False
 
     async def start(self):
         context = None
@@ -199,7 +200,7 @@ class Proxy:
     async def both(self, a, b, there=lambda data: data, back=lambda data: data):
         self.writers.add(b[1])
         try:
-            await asyncio.gather(self.copy(a[0], b[1], there), self.copy(b[0], a[1], back))
+            await asyncio.gather(self.copy(a[0], b[1], there), self.copy(b[0], a[1], lambda data: b"" if self.is_mute else back(data)))
         finally:
             self.writers.discard(b[1])
 
@@ -286,13 +287,17 @@ class Proxy:
             hidden, there = await self.hidden(await reader.readexactly(64))
         except AssertionError:
             self.seen["refused"] += 1
-            return await reader.read(100)
+            while await reader.read(100) and self.is_silent:
+                pass
+            return
         await self.both((reader, writer), there, hidden.read, hidden.write)
 
     async def disguised(self, reader, writer):
         head = await reader.readexactly(5)
         hello = head + await reader.readexactly(struct.unpack(">H", head[3:])[0])
         self.hellos.append(hello)
+        if self.is_silent:
+            return writer.write(b"\x15\x03\x03\0\x02\x02\x28")
         writer.write(greeting(hello, self.secret[-16:], self.domain))
         assert await reader.readexactly(6) == CCS, "no change of ciphers"
 

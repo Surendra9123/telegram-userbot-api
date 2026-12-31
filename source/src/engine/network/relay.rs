@@ -5,7 +5,8 @@
 
 use super::dial::pair;
 use super::proxy::Proxy;
-use crate::constants::relay::{ANSWER_LIMIT, BIGGEST_FRAME, BYE, CLOSE, CONTROL, CREDIT, CREDIT_LIMIT, DATA, GRANT, HEAD, HELLO, LAST_CALL, NOTHING, OPEN, PIECE, PIECES, PING, POLL, PONG, PURPOSE, SESSION, STREAM, TRIES, WELCOME, WELCOME_LIMIT, WINDOW};
+use crate::constants::relay::{ANSWER_LIMIT, BIGGEST_FRAME, BYE, CLOSE, CONTROL, CREDIT, CREDIT_LIMIT, DATA, GRANT, HEAD, HELLO, LAST_CALL, NOTHING, OPEN, PIECE, PIECES, PING, POLL, PONG, PURPOSE, REFUSING, SESSION, STREAM, TRIES, WELCOME, WELCOME_LIMIT, WINDOW};
+use crate::constants::network::SECRET_IN_DOUBT;
 use crate::engine::Failure;
 use crate::utils::web::{Address, Line, Trust};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -189,7 +190,8 @@ pub async fn open(proxy: &Proxy, trust: &Rc<Trust>) -> Result<TcpStream, Failure
     let ask = json!({ "bridge": URL_SAFE_NO_PAD.encode(proof) }).to_string();
     let reply = up.call("POST", &session, ask.into_bytes(), ANSWER_LIMIT).await?;
     if reply.status != 200 {
-        return Err(down(format!("it answered with status {}; its secret may be wrong", reply.status)));
+        let why = down(format!("it answered with status {}; {SECRET_IN_DOUBT}", reply.status));
+        return Err(if REFUSING.contains(&reply.status) { Failure::Barred(why.to_string(), true) } else { why });
     }
     let about: Value = serde_json::from_slice(&reply.body).map_err(down)?;
     let id = about["id"].as_str().filter(|id| id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))).ok_or_else(|| down("it named no session"))?;

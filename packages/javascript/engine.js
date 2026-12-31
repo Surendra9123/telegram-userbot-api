@@ -26,6 +26,7 @@ export class ApiError extends Error {
     this.description = description;
     this.code = code;
     this.retryAfter = retryAfter;
+    this.proxyRefused = false;
   }
 }
 
@@ -36,7 +37,11 @@ export class OutcomeUnknown extends ApiError {
   }
 }
 
-const problemOf = ({ description, error_code: code, parameters }) => (parameters?.outcome_unknown ? new OutcomeUnknown(description, code) : new ApiError(description, code, parameters?.retry_after));
+const problemOf = ({ description, error_code: code, parameters }) => {
+  const problem = parameters?.outcome_unknown ? new OutcomeUnknown(description, code) : new ApiError(description, code, parameters?.retry_after);
+  problem.proxyRefused = Boolean(parameters?.proxy_refused);
+  return problem;
+};
 
 export function programPath() {
   const own = process.env.USERBOT_API_PROGRAM;

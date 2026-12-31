@@ -27,6 +27,10 @@ fn down(why: impl std::fmt::Display) -> Failure {
     Failure::down(format!("the proxy cannot be used: {why}"))
 }
 
+fn barred(why: &str) -> Failure {
+    Failure::Barred(down(why).to_string(), true)
+}
+
 pub async fn pair() -> std::io::Result<(TcpStream, TcpStream)> {
     let door = TcpListener::bind((IpAddr::from([127, 0, 0, 1]), 0)).await?;
     let ours = TcpStream::connect(door.local_addr()?).await?;
@@ -101,10 +105,10 @@ async fn socks5(line: &mut impl Both, proxy: &Proxy, to: SocketAddr) -> Result<(
             line.write_all(&login).await.map_err(down)?;
             line.read_exact(&mut answer).await.map_err(down)?;
             if answer[1] != 0 {
-                return Err(down("it refused the username and password"));
+                return Err(barred("it refused the username and password"));
             }
         }
-        ([5, _], None) => return Err(down("it wants a username and password")),
+        ([5, _], None) => return Err(barred("it wants a username and password")),
         _ => return Err(down("it is no SOCKS5 proxy")),
     }
     let ip = match to.ip() {
@@ -145,7 +149,7 @@ async fn tunnel(line: &mut impl Both, proxy: &Proxy, to: SocketAddr) -> Result<(
     let first = String::from_utf8_lossy(&answer).lines().next().unwrap_or("").to_string();
     match first.split_whitespace().nth(1).and_then(|code| code.parse::<u16>().ok()) {
         Some(200..300) => Ok(()),
-        Some(407) => Err(down("it wants another username and password")),
+        Some(407) => Err(barred("it wants another username and password")),
         Some(code) => Err(down(format!("it answered with status {code}"))),
         None => Err(down("it is no HTTP proxy")),
     }

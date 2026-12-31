@@ -57,12 +57,16 @@ impl Talk {
     }
 }
 
+pub async fn meet(net: &Rc<Network>, road: usize, dc: i32, nonce: [u8; 16], end: f64) -> Result<(Talk, tl::types::ResPq), Failure> {
+    let mut talk = within(end - utils::now(), Talk::open(net, road, dc)).await?;
+    let answer = within(end - utils::now(), talk.ask(&tl::functions::ReqPqMulti { nonce })).await;
+    let tl::enums::ResPq::Pq(offer) = answer.map_err(|e| net.unanswered(road, e))?;
+    Ok((talk, offer))
+}
+
 pub async fn probe(net: &Rc<Network>, road: usize, dc: i32) -> Result<f64, Failure> {
     let began = utils::now();
     let nonce = utils::random();
-    let check = async {
-        let tl::enums::ResPq::Pq(offer) = Talk::open(net, road, dc).await?.ask(&tl::functions::ReqPqMulti { nonce }).await?;
-        if offer.nonce == nonce { Ok(utils::now() - began) } else { Err(Failure::down("the answer belongs to another login")) }
-    };
-    within(PROBE_LIMIT, check).await
+    let (_, offer) = meet(net, road, dc, nonce, began + PROBE_LIMIT).await?;
+    if offer.nonce == nonce { Ok(utils::now() - began) } else { Err(Failure::down("the answer belongs to another login")) }
 }

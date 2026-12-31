@@ -894,6 +894,42 @@ async def unheard():
     return world, program
 
 
+@test
+async def late_answers():
+    a, b = anna(), ben()
+    world, program = await world_and_program("late_answers", a, b)
+    me = await program.login(a)
+    world.say(b, a, "hello")
+    await me.updates(1)
+    texts = []
+
+    async def write(text):
+        texts.append(text)
+        has(await asyncio.wait_for(me("sendMessage", chat_id=1002, text=text), 20), {"text": text})
+
+    async def calm():
+        for i in range(20):
+            await write(f"soon {len(texts)}")
+        return set(world.conns)
+    before = await calm()
+    world.muted, began = True, time.time()
+    asked = asyncio.create_task(write("after the silence"))
+    await until(lambda: not before & world.conns, "a dead connection stays", 5)
+    took = time.time() - began
+    world.muted = False
+    await asked
+    print(f"      a dead connection is given up after {took:.1f} s, the message was sent after {time.time() - began:.1f} s")
+    kept = await calm()
+    for round in range(3):
+        world.rtt = 1.0
+        await write(f"late {round}")
+        world.rtt = 0.002
+        await asyncio.sleep(1.5)
+    same(set(world.conns), kept, "connections stay if an answer takes 1 s")
+    same([q["message"] for to, q in world.sent if q["_"] == "messages.sendMessage"], texts, "messages sent once")
+    return world, program
+
+
 def blocked(on, network="4", ports="443,80,5222", how="DROP"):
     subprocess.run(f"{'iptables' if network == '4' else 'ip6tables'} -w -{'I' if on else 'D'} INPUT -p tcp -m multiport --dports {ports} -j {how}".split(), check=True)
 
@@ -6668,6 +6704,157 @@ async def refused_proxy():
         same((answer.get("error_code"), "4008" in str(answer), "over the proxy of this server" in str(answer)), (503, False, True), str(answer))
     stop()
     return world, program
+
+
+@test
+async def delivered_unanswered():
+    a, b = anna(), ben()
+    world, program, found, _ = await with_proxies("delivered_unanswered", (a, b))
+    proxy, link = found["socks5"]
+    await proxy.start()
+    await program.start()
+    me = await program.login(a)
+    unknown = {"error_code": 500, "parameters": {"outcome_unknown": True}}
+    texts = []
+
+    def write(name):
+        texts.append(name)
+        return asyncio.create_task(me("sendMessage", False, chat_id="me", text=name))
+
+    async def ends(way, trouble):
+        has(await write(f"{way} works"), {"ok": True})
+        proxy.is_mute = True
+        waiting = [write(f"{way} {i}") for i in range(3)]
+        await asyncio.sleep(1)
+        proxy.is_mute = False
+        began, stop = time.time(), await trouble()
+        for answer in await asyncio.gather(*waiting):
+            has(answer, unknown)
+        print(f"      {way}: told after {time.time() - began:.1f}s")
+        return stop
+
+    async def refused():
+        stop = refusals(world, {proxy.exit}, (-404,))
+        world.drop_all()
+        return stop
+
+    async def moved():
+        same(await me("deleteProxy"), True)
+    same(await me("setProxy", proxy=link, transport="intermediate"), True)
+    stop = await ends("refused", refused)
+    answer = await me("sendMessage", False, chat_id="me", text="never sent")
+    same((answer["error_code"], "parameters" in answer), (503, False), answer)
+    stop()
+    same(await me("setProxy", proxy=link, transport="default"), True)
+    await ends("moved", moved)
+    has(await write("the end"), {"ok": True})
+    same([q["message"] for _, q in world.sent if q["_"] == "messages.sendMessage"], texts, "every message once")
+    return world, program
+
+
+@test
+async def barred_proxy():
+    a, b = anna(), ben()
+    world, program, found, _ = await with_proxies("barred_proxy", (a, b))
+    names = {"socks5 with a login": ("me%40home", "me"), "http with a login": ("me%40home", "me"), "mtproxy": (KEY.hex(), KEY[::-1].hex()), "mtproxy disguised": (KEY.hex(), KEY[::-1].hex()), "web": (KEY.hex(), KEY[::-1].hex())}
+    for name in [*names, "socks4"]:
+        await found[name][0].start()
+    await program.start()
+    me = await program.login(a)
+    write = lambda text, **more: me("sendMessage", False, chat_id="me", text=text, **more)
+
+    async def told(name, most, reason=""):
+        began = time.time()
+        for answer in await asyncio.gather(me("raw/help.getNearestDc", False), write("never sent")):
+            has(answer, {"error_code": 503, "parameters": {"proxy_refused": True}})
+            assert reason in answer["description"] and "over " in answer["description"], answer
+        took = time.time() - began
+        print(f"      {name} is told after {took:.1f}s: {answer['description']}")
+        assert took < most, "the reason comes too late"
+        began = time.time()
+        has(await write("never sent"), {"error_code": 503, "parameters": {"proxy_refused": True}})
+        assert time.time() - began < 2, "later requests wait again"
+    for name, (right, wrong) in names.items():
+        proxy, link = found[name]
+        for proxy.is_silent in (False, True)[:1 + ("mtproxy" in name)]:
+            same(await me("setProxy", proxy=link.replace(right, wrong)), True)
+            await told(name, 13 if name == "mtproxy" or name == "mtproxy disguised" and not proxy.is_silent else 3, "username and password" if "login" in name else "secret")
+            proxy.is_silent = False
+            same(await me("setProxy", proxy=link), True)
+            began = time.time()
+            has(await write("works"), {"ok": True})
+            assert time.time() - began < 3, "the right one takes too long"
+    proxy, link = found["socks5 with a login"]
+    began = time.time()
+    same(await me("setProxy", proxy=[link.replace("me%40home", "me"), found["socks4"][1]]), True)
+    has(await write("works"), {"ok": True})
+    print(f"      the other proxy is used after {time.time() - began:.1f}s")
+    assert time.time() - began < 4
+    same(await me("setProxy", proxy=link), True)
+    has(await write("works"), {"ok": True})
+    proxy.login = ("somebody", "else")
+    world.drop_all()
+    await asyncio.sleep(1)
+    await told("a login that is no longer good", 5, "username and password")
+    proxy.login = LOGIN
+    await asyncio.sleep(10)
+    has(await write("works"), {"ok": True})
+    same({q["message"] for _, q in world.sent if q["_"] == "messages.sendMessage"}, {"works"})
+    found["mtproxy"][0].is_silent = True
+    checked = await me("checkProxy", proxy=found["mtproxy"][1].replace(KEY.hex(), KEY[::-1].hex()))
+    has(checked[0], {"is_working": False, "error": "Telegram did not answer in time; its secret may be wrong."})
+    world.log[:] = [line for line in world.log if "the greeting does not know the secret" not in line]
+    return world, program
+
+
+@test
+async def start_without_a_way():
+    a, b = anna(), ben()
+    world, _, found, _ = await with_proxies("start_without_a_way", (a, b))
+    world.places = [{"dc": 2, "ip": "149.154.167.41"}]
+    home = os.path.join(RUNS, "start_without_a_way")
+    (socks, login), (hidden, secret) = found["socks5 with a login"], found["mtproxy"]
+    hidden.is_silent, up = True, set() if shutil.which(NODE) else {"JavaScript"}
+    for proxy in (socks, hidden):
+        await proxy.start()
+
+    async def tries(way, command):
+        folder = f"{home}/{way}"
+        os.makedirs(folder)
+        _, text = logged_in(world, a)
+        talk = Talk(folder, *command, API_ID="12345", API_HASH="0123456789abcdef" * 2)
+        if way == "JavaScript":
+            os.makedirs(folder + "/node_modules")
+            os.symlink(os.path.join(EXAMPLES, "../packages/javascript"), folder + "/node_modules/telegram-userbot-api")
+            talk.command[:2] = [NODE, shutil.copy(os.path.join(HERE, command[0]), folder)]
+        await talk.start()
+
+        async def begin(**given):
+            count = len(talk.notes["start"])
+            talk.process.stdin.write(json.dumps({"folder": "one", **given}).encode() + b"\n")
+            return await talk.until("start", count + 1, seconds=60)
+        name, problem, _ = await begin(session_string=text)
+        same((name, problem), ("Anna", None), way)
+        for given, reason, most in ((login.replace("me%40home", "me"), "it refused the username and password", 5), (secret.replace(KEY.hex(), KEY[::-1].hex()), "its secret may be wrong", 15)):
+            for more in ({}, {"session_string": text}) if way != "layer" else ({"session_string": text},):
+                name, problem, took = await begin(proxy=given, **more)
+                same((name, problem and reason in problem[1]), (None, True), f"{way}: {problem}")
+                assert took < most, f"{way}: told after {took} s"
+                print(f"      {way}: {took:.1f}s, {problem[0]}: {problem[1]}")
+        name, problem, _ = await begin(proxy=login, session_string=text)
+        same((name, problem), ("Anna", None), way)
+        up.add(way)
+        if way != "layer":
+            await until(lambda: len(up) == 3, "the others are as far", 90)
+            socks.server.close()
+            name, problem, took = await begin(proxy=login)
+            same((name, problem), ("Anna", None), "without a network the program goes on trying")
+            assert any("There is no connection to Telegram yet." in line for line in talk.said), talk.said
+        talk.process.stdin.close()
+        await talk.process.wait()
+    ways = {"package": ["start_check.py", "telegram_userbot_api"], "layer": ["start_check.py", "telegram_userbot_api.compat"], **({"JavaScript": ["start_check.mjs"]} if shutil.which(NODE) else {})}
+    await asyncio.gather(*(tries(*one) for one in ways.items()))
+    return world, None
 
 
 @test

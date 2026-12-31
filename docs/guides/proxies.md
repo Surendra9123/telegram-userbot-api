@@ -74,7 +74,17 @@ For an MTProto or a web proxy the program takes care of this itself.
 
 ## When a proxy does not work
 
-Requests wait up to 30 seconds for the connection. The error then names the proxy and the reason, for example `no connection to Telegram over socks5://10.0.0.1:1080: Telegram refused the connection with code -429 because too many come from this address.` If Telegram refuses a proxy from the start, the error comes after 10 to 15 seconds. The program goes on trying in both cases.
+Requests wait up to 30 seconds for the connection. The error then names the proxy and the reason, for example `no connection to Telegram over socks5://10.0.0.1:1080: Telegram refused the connection with code -429 because too many come from this address.` It comes sooner if waiting makes no sense:
+
+| What is wrong | The error comes after |
+|---|---|
+| The proxy refuses the username, the password or the secret. | 1 to 2 seconds |
+| An MTProto proxy does not answer at all. Its secret may be wrong. | 10 to 15 seconds |
+| Telegram refuses the proxy from the start. | 10 to 15 seconds |
+
+The program goes on trying in all cases, so requests work again as soon as the proxy does.
+
+{{In the first two cases `start()` raises the error, and its `proxy_refused` is `True`. If there is just no connection at the moment and the account is already logged in, `start()` prints a warning and returns, so a program may start before the network does.||In the first two cases `start()` throws the error, and its `proxyRefused` is `true`. If there is just no connection at the moment and the account is already logged in, `start()` prints a warning and returns, so a program may start before the network does.||In the first two cases the answer has `"parameters": {"proxy_refused": true}`.}}
 
 ## Change and check
 

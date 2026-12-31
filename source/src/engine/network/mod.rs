@@ -13,7 +13,7 @@ pub mod talk;
 pub mod way;
 
 use super::{pause, Failure};
-use crate::constants::network::{FORGIVE_AFTER, HIDDEN_PROXY, NEXT_ADDRESS_AFTER, NEXT_THROUGH_PROXY, NO_CONNECTION, UNFIT_FOR};
+use crate::constants::network::{CLOSED, CLOSED_UNANSWERED, FORGIVE_AFTER, HIDDEN_PROXY, NEXT_ADDRESS_AFTER, NEXT_THROUGH_PROXY, NO_CONNECTION, SECRET_IN_DOUBT, UNFIT_FOR};
 use crate::utils;
 use crate::utils::web::Trust;
 use book::Target;
@@ -87,11 +87,24 @@ impl Network {
         if self.hidden.get() { HIDDEN_PROXY.into() } else { proxy::name(self.entry(road)) }
     }
 
-    pub fn trouble(&self, road: usize, why: &Failure) -> String {
+    pub fn trouble(&self, road: usize, why: &Failure) -> Failure {
         match self.entry(road) {
-            None => format!("{NO_CONNECTION}: {why}"),
-            Some(_) if self.hidden.get() => format!("{NO_CONNECTION} over {HIDDEN_PROXY}"),
-            Some(_) => format!("{NO_CONNECTION} over {}: {why}", self.told(road)),
+            None => Failure::Down(format!("{NO_CONNECTION}: {why}")),
+            Some(_) if self.hidden.get() => Failure::Down(format!("{NO_CONNECTION} over {HIDDEN_PROXY}")),
+            Some(_) => {
+                let text = format!("{NO_CONNECTION} over {}: {why}", self.told(road));
+                if let Failure::Barred(_, is_sure) = why { Failure::Barred(text, *is_sure) } else { Failure::Down(text) }
+            }
+        }
+    }
+
+    pub fn unanswered(&self, road: usize, why: Failure) -> Failure {
+        match &why {
+            Failure::Down(_) | Failure::Timeout if self.entry(road).as_ref().is_some_and(|p| p.kind == Kind::MtProxy) => {
+                let text = why.to_string();
+                Failure::Barred(format!("{}; {SECRET_IN_DOUBT}", if text == CLOSED { CLOSED_UNANSWERED } else { &text }), false)
+            }
+            _ => why,
         }
     }
 
@@ -172,6 +185,7 @@ impl Network {
             tokio::select! {
                 done = tries.join_next() => match done {
                     Some(Ok((Ok(line), target))) => return Ok((line, target)),
+                    Some(Ok((Err(e @ Failure::Barred(_, true)), _))) => return Err(e),
                     Some(Ok((Err(e), target))) => {
                         crate::debug!("[Telegram] {}:{} cannot be used over {}: {e}", target.address.0, target.address.1, self.name(road));
                         self.mark(road, &target, 0.0);

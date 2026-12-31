@@ -563,12 +563,11 @@ class Client(Methods, Handlers):
             if self._way():
                 ask("setProxy", **self._way())
             try:
-                self.me = shaped(ask("getMe"), "User", self)
+                self.me = shaped(self._found(ask, accounts[0]), "User", self)
                 return
             except ApiError as problem:
                 if problem.code != 401:
-                    self.me = shaped(accounts[0], "User", self)
-                    return
+                    raise
                 print(problem)
                 self._account = None
         state = self._log_in(ask)
@@ -578,6 +577,16 @@ class Client(Methods, Handlers):
             print(f"Logged in as {self.me.full_name}.")
         elif self._way():
             ask("setProxy", **self._way())
+            self.me = shaped(self._found(ask, state["user"]), "User", self)
+
+    def _found(self, ask: Callable[..., Any], known: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            return ask("getMe")
+        except ApiError as problem:
+            if problem.proxy_refused or problem.code == 401:
+                raise
+            log.warning("There is no connection to Telegram yet. The program goes on trying. %s", problem)
+            return known
 
     def _way(self) -> Dict[str, Any]:
         return {name: value for name, value in (("proxy", self.proxy), ("transport", self.transport)) if value}

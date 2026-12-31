@@ -11,12 +11,13 @@ use super::network::{Line, Network};
 use super::pool::hello_through;
 use super::{bytes_at, i32_at, i64_at, no_entry, pause, u32_at, Answer, Failure, HEARD_AT};
 use crate::constants::engine::{ACKS_TOGETHER, AWAY_SHARE, BOXES_KEPT, BOX_BYTES, BULK_AGAIN_AFTER, BULK_PATIENCE, BULK_READ_SIZE, BUSY_FOR, CLOCK_SLACK, CONNECT_LIMIT, DEEPEST_CONTAINER, DISCONNECT_AFTER, FAILS_AT_ONCE, FAILS_SHOWN, FIRST_MESSAGE_AT, FIRST_TRIES_SOONER, FLOOD_RETRY, FLOOD_RETRY_MAX, GRACE, LOST_KEYS, MOST_IN_BOX, PACKET_START, PING_BUSY, PING_IDLE, PONG_LATE, PROXY_LIMIT, READ_AGAIN_AFTER, READ_SIZE, REFUSED_WITHIN, REPEATED, RESEND_LIMIT, SALTS_WANTED, SEEN_KEPT, TICK, TRY_EVERY, TRY_RARELY, UNEVEN_PAUSES, UNSENT_LIMIT, YOUNG_KEY, YOUNG_LOST_KEYS};
-use crate::constants::network::{ADDRESSES_AT_ONCE, ROOM, WAY_JUDGED_EVERY};
+use crate::constants::network::{ADDRESSES_AT_ONCE, BARRED_FOR_SURE, CLOSED, ROOM, WAY_JUDGED_EVERY};
 use crate::constants::telegram::{ACKS, BAD_MSG, BAD_SALT, BIGGEST_PACKET, CONTAINER, DETAILS, GZIP, NEW_DETAILS, NEW_SESSION, PING, PONG, RESEND_PLEASE, RESULT, RPC_ERROR, SALTS, SALTS_PLEASE, STATE, STATE_PLEASE, UNUSUAL_CODE, VECTOR};
 use crate::utils::{self, log, system};
 use bytes::{Buf, BytesMut};
 use grammers_tl_types as tl;
 use std::cell::{Cell, RefCell};
+use std::convert::Infallible;
 use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 use tl::Deserializable;
@@ -143,8 +144,9 @@ pub struct Session {
     wanted: Notify,
     closed: Cell<bool>,
     pub lost: RefCell<Option<String>>,
-    pub trouble: RefCell<Option<String>>,
+    pub trouble: RefCell<Option<Failure>>,
     pub hopeless: Cell<bool>,
+    is_proven: Cell<bool>,
     busy_at: Cell<f64>,
     born: f64,
     place: RefCell<String>,
@@ -175,9 +177,9 @@ impl Lane {
             return self.grace;
         }
         if !self.waiting.is_empty() {
-            return (1.2 * self.rtt + 4.0 * self.jitter + 0.1).max(0.25);
+            return (1.2 * self.rtt + 4.0 * self.jitter + 0.1).max(1.5);
         }
-        (2.5 * self.rtt + 0.4).max(0.7)
+        (2.5 * self.rtt + 0.4).max(1.5)
     }
 
     fn start_over(&mut self) {
@@ -265,6 +267,7 @@ impl Session {
             lost: RefCell::new(None),
             trouble: RefCell::new(None),
             hopeless: Cell::new(false),
+            is_proven: Cell::new(false),
             busy_at: Cell::new(utils::now()),
             born: utils::now(),
             place: RefCell::default(),
@@ -298,6 +301,10 @@ impl Session {
         self.lane.borrow().stream.is_some()
     }
 
+    pub fn takes_early(&self, kind: Kind) -> bool {
+        self.connecting() && (kind == Kind::Read || self.is_proven.get())
+    }
+
     pub fn is_closed(&self) -> bool {
         self.closed.get()
     }
@@ -326,49 +333,56 @@ impl Session {
             return;
         }
         let way = way::of(self.setup.key.id, &self.setup.net);
-        let (mut is_new, mut is_clean, mut is_refused) = (self.setup.careful, true, false);
+        let (mut is_new, mut is_refused, mut barred, mut is_doubtful) = (self.setup.careful, false, 0u32, false);
+        let mut ended = Failure::down("the connection was closed");
         while !self.closed.get() {
             way.rest().await;
             let route = way.route();
             let limit = if route.is_direct() { (2.0 + 0.5 * fails as f64).min(CONNECT_LIMIT) } else { (3.0 + fails as f64).min(PROXY_LIMIT) };
             let began = utils::now();
             self.began.set(began);
+            self.is_proven.set(route.is_direct() || way.has_worked());
             *self.place.borrow_mut() = format!("data center {} over {}", self.setup.dc, route.net.name(route.road));
             crate::debug!("{} to {} begins (try {}, limit {limit:.1} s).", self.name(), self.place.borrow(), fails + 1);
-            let mut has_asked = false;
-            let why = match route.net.connect(route.road, self.setup.dc, self.setup.bulk, most, limit).await {
-                Ok((line, target)) => match way.enter(&route) {
-                    Ok(open) => {
-                        let (ip, port) = &target.address;
-                        *self.place.borrow_mut() = format!("{ip}:{port} (data center {}) over {}", self.setup.dc, route.net.name(route.road));
-                        self.lane.borrow_mut().rtt = (utils::now() - began).max(0.001);
-                        let hello = hello_through(&self.setup.hello, route.net.entry(route.road));
-                        let stream = self.begin(line, hello, fails);
-                        has_asked = true;
-                        let why = self.serve(&stream, &open).await;
-                        self.end();
-                        let was_up = self.lane.borrow().greeted;
-                        let no_media = target.media && matches!(why, Failure::KeyLost(_));
-                        route.net.note(route.road, &target, was_up, no_media);
-                        if no_media { Failure::down("this address does not know the login") } else { why }
-                    }
-                    Err(e) => e,
-                },
-                Err(e) => e,
+            let attempt = async {
+                let (line, target) = route.net.connect(route.road, self.setup.dc, self.setup.bulk, most, limit).await.map_err(|e| (e, false))?;
+                let open = way.enter(&route).map_err(|e| (e, false))?;
+                let (ip, port) = &target.address;
+                *self.place.borrow_mut() = format!("{ip}:{port} (data center {}) over {}", self.setup.dc, route.net.name(route.road));
+                self.lane.borrow_mut().rtt = (utils::now() - began).max(0.001);
+                let hello = hello_through(&self.setup.hello, route.net.entry(route.road));
+                let stream = self.begin(line, hello, fails);
+                let why = self.serve(&stream, &open).await;
+                self.end(matches!(why, Failure::KeyLost(_) | Failure::TooMany(_)));
+                let was_up = self.lane.borrow().greeted;
+                let no_media = target.media && matches!(why, Failure::KeyLost(_));
+                route.net.note(route.road, &target, was_up, no_media);
+                let why = if no_media { Failure::down("this address does not know the login") } else { why };
+                Err::<Infallible, _>((why, !open.has_answered()))
+            };
+            let look_on = async {
+                self.look_on(&way, &route, barred >= BARRED_FOR_SURE).await;
+                std::future::pending::<Infallible>().await
+            };
+            let (why, is_unanswered) = tokio::select! {
+                Err(end) = attempt => end,
+                never = look_on, if is_doubtful => match never {},
             };
             let was_up = self.lane.borrow_mut().greeted;
             self.lane.borrow_mut().greeted = false;
             if self.closed.get() {
                 break;
             }
+            let why = if is_unanswered && !way.has_left(&route) { route.net.unanswered(route.road, why) } else { why };
             let level = if was_up || fails < FAILS_SHOWN || fails.is_power_of_two() { log::INFO } else { log::DEBUG };
             let (what, load) = (if was_up { "ended after" } else { "failed after" }, self.load());
             crate::log_at!(level, "{} to {} {what} {}: {why}. {load} requests are waiting.", self.name(), self.place.borrow(), utils::duration(utils::now() - self.began.get()));
-            way.look_elsewhere(self.setup.dc);
-            let is_refusal = matches!(why, Failure::KeyLost(_) | Failure::TooMany(_));
-            (is_new, is_clean, is_refused) = (is_new && !was_up, is_clean && (is_refusal || !has_asked), is_refused || is_refusal);
+            barred = if let Failure::Barred(_, true) = why { barred + 1 } else { 0 };
+            way.look_elsewhere(self.setup.dc, barred > 0);
+            is_new &= !was_up;
+            is_refused |= matches!(why, Failure::KeyLost(_) | Failure::TooMany(_) | Failure::Barred(..));
             *self.trouble.borrow_mut() = Some(route.net.trouble(route.road, &why));
-            let is_doubtful = is_new && is_refused && !route.is_direct();
+            is_doubtful = !route.is_direct() && (is_new && is_refused || barred >= BARRED_FOR_SURE && !self.setup.bulk);
             if !is_doubtful {
                 self.hopeless.set(false);
             }
@@ -382,6 +396,7 @@ impl Session {
                             *self.lost.borrow_mut() = Some(text.clone());
                         }
                         let _ = self.events.send(Event::KeyLost(self.setup.key.id, text.clone(), is_sure));
+                        ended = if is_sure { why } else { route.net.trouble(route.road, &why) };
                         break;
                     }
                     1.0
@@ -399,41 +414,48 @@ impl Session {
                     }
                     most = if fails >= FAILS_AT_ONCE && now - began < REFUSED_WITHIN { 1 } else { ADDRESSES_AT_ONCE };
                     let usual = if fails > 1 { (0.05 * 2f64.powi(fails.min(10) as i32)).min(TRY_EVERY) } else { 0.0 };
-                    usual.max(((now - good_at) * AWAY_SHARE).min(TRY_RARELY) - (now - began))
+                    let least = if barred >= BARRED_FOR_SURE { TRY_EVERY } else { 0.0 };
+                    usual.max(least).max(((now - good_at) * AWAY_SHARE).min(TRY_RARELY) - (now - began))
                 }
             };
             tokio::select! {
                 _ = self.rest(rest, matches!(why, Failure::TooMany(_))) => {}
-                _ = self.look_on(&way, &route, is_clean), if is_doubtful => {}
+                _ = self.look_on(&way, &route, barred >= BARRED_FOR_SURE), if is_doubtful => {}
             }
         }
         let mut lane = self.lane.borrow_mut();
-        let waiting: Vec<Ask> = std::mem::take(&mut lane.waiting).into_values().chain(std::mem::take(&mut lane.queue)).collect();
+        let (waiting, queue) = (std::mem::take(&mut lane.waiting), std::mem::take(&mut lane.queue));
         drop(lane);
-        waiting.into_iter().for_each(|a| a.answer(Err(Failure::down("the connection was closed"))));
+        for ask in waiting.into_values() {
+            let why = if ask.old && ask.kind != Kind::Read { Failure::Unsure } else { ended.clone() };
+            ask.answer(Err(why));
+        }
+        queue.into_iter().for_each(|ask| ask.answer(Err(ended.clone())));
     }
 
-    async fn look_on(&self, way: &Rc<Way>, route: &Route, is_clean: bool) {
-        while !way.has_left(route) {
+    async fn look_on(&self, way: &Rc<Way>, route: &Route, at_once: bool) {
+        while !way.has_left(route) && self.up().is_none() {
             if way.is_vain() {
                 self.hopeless.set(true);
-                self.give_back(is_clean);
+                self.give_back();
             } else {
-                way.look_elsewhere(self.setup.dc);
+                way.look_elsewhere(self.setup.dc, at_once);
             }
             pause(WAY_JUDGED_EVERY).await;
         }
         self.hopeless.set(false);
     }
 
-    fn give_back(&self, is_clean: bool) {
-        let is_safe = |ask: &Ask| is_clean || ask.kind == Kind::Read;
+    fn give_back(&self) {
         let mut lane = self.lane.borrow_mut();
+        let is_open = lane.stream.is_some();
+        let is_ours = |ask: &Ask| matches!(ask.reply, Reply::Greeting);
+        let is_safe = |ask: &Ask| !is_ours(ask) && (ask.kind == Kind::Read || !ask.old && !is_open);
         let (waiting, kept): (BTreeMap<_, _>, _) = std::mem::take(&mut lane.waiting).into_iter().partition(|(_, ask)| is_safe(ask));
-        let (queue, left): (Vec<_>, _) = std::mem::take(&mut lane.queue).into_iter().partition(is_safe);
+        let (left, queue): (Vec<_>, _) = std::mem::take(&mut lane.queue).into_iter().partition(is_ours);
         (lane.waiting, lane.queue) = (kept, left);
         drop(lane);
-        let why = Failure::down(self.trouble.borrow().as_deref().unwrap_or_default());
+        let Some(why) = self.trouble.borrow().clone() else { return };
         waiting.into_values().chain(queue).for_each(|ask| ask.answer(Err(why.clone())));
     }
 
@@ -473,7 +495,6 @@ impl Session {
         (lane.asked, lane.heard, lane.pinged) = (0.0, now, now);
         (lane.unanswered, lane.ahead) = (0.0, None);
         let ids: Vec<i64> = lane.waiting.keys().copied().collect();
-        lane.waiting.values_mut().for_each(|a| a.old = true);
         let greeting = Ask { kind: Kind::Read, body: self.setup.greeting.clone(), reply: Reply::Greeting, sent: 0.0, old: false, tries: 0 };
         lane.queue.insert(0, greeting);
         drop(lane);
@@ -484,8 +505,11 @@ impl Session {
         stream
     }
 
-    fn end(&self) {
+    fn end(&self, is_refusal: bool) {
         let mut lane = self.lane.borrow_mut();
+        if lane.greeted || !is_refusal {
+            lane.waiting.values_mut().for_each(|a| a.old = true);
+        }
         if let Some(stream) = lane.stream.take() {
             let _ = stream.set_zero_linger();
         }
@@ -506,7 +530,7 @@ impl Session {
                         return lost(e);
                     }
                     match stream.try_read(&mut buf) {
-                        Ok(0) => return Failure::down("closed by Telegram"),
+                        Ok(0) => return Failure::down(CLOSED),
                         Ok(n) => {
                             if let Err(e) = self.on_data(&mut buf[..n]) {
                                 return e;
