@@ -117,6 +117,8 @@ getPostSearchLimits (users): Says how many free searches for public posts are le
   query: The search you plan.
 readChatHistory (users): Marks a chat as read.
   message_id: Up to this message. Everything if left out.
+watchChat (users): Asks Telegram for new messages of a big group or channel again and again. Telegram does not tell a user account about every message there by itself.
+  seconds: How long, up to a day. 10 minutes if left out, 0 ends it. At most 10 chats at a time.
 readMentions (users): Marks all mentions of you in a chat as read.
 readReactions (users): Marks all reactions to your messages in a chat as read.
 getMediaGroup: Gives all parts of an album.
@@ -403,7 +405,18 @@ startVideoChat (users): Starts a video chat, now or later.
 endVideoChat (users): Ends the video chat of a chat for all.
 setVideoChatTitle (users): Changes the name of a video chat.
   title: The new name.
+setVideoChatSettings (users): Chooses who may write and speak in a video chat.
+  allow_messages: Everybody in the video chat may write messages.
+  mute_new_members: Whoever comes in cannot speak until an administrator allows it.
 inviteToVideoChat (users): Invites people to the video chat.
+sendVideoChatMessage (users): Writes a message inside a running video chat, for those who are in it. This account has to be in it too.
+  text: The text. A single emoji is shown as a reaction.
+  sender_chat_id: Write in the name of this channel or group.
+deleteVideoChatMessages (users): Deletes messages of a video chat for all.
+  report_spam: Tell Telegram that they are spam.
+deleteAllVideoChatMessages (users): Deletes everything one person has written in a video chat, as an administrator.
+  user_id: The person, or the channel or group that has written.
+  report_spam: Tell Telegram that they are spam.
 getVideoChatMembers (users): Says who is in the video chat.
 declineCall (users): Declines a phone call.
 

@@ -5,13 +5,29 @@
 
 use super::{Kind, Schema};
 use base64::Engine;
-use crate::constants::methods::DEEPEST_OBJECT;
+use crate::constants::methods::{DEEPEST_OBJECT, MENDED_BYTES, MENDING_TRIES, UNREADABLE};
 use crate::constants::telegram::{FLAG_FIELDS, NO, VECTOR, YES};
-use serde_json::{Map, Number, Value};
+use serde_json::{json, Map, Number, Value};
+
+const ANY: &Kind = &Kind::Query;
+
+struct Open<'a> {
+    start: usize,
+    kind: &'a Kind,
+    is_last: bool,
+}
 
 struct Reader<'a> {
     data: &'a [u8],
     at: usize,
+    open: Vec<Open<'a>>,
+    skips: &'a [(usize, usize)],
+}
+
+struct Broken<'a> {
+    text: String,
+    at: usize,
+    open: Vec<Open<'a>>,
 }
 
 impl<'a> Reader<'a> {
@@ -44,19 +60,112 @@ pub fn base64_of(data: &[u8]) -> String {
 
 impl Schema {
     pub fn read(&self, kind: &Kind, data: &[u8]) -> Result<Value, String> {
-        let mut from = Reader { data, at: 0 };
-        let out = self.value(kind, &mut from, 0)?;
-        match from.at == data.len() {
-            true => Ok(out),
-            false => Err(format!("{} bytes too many in the answer", data.len() - from.at)),
+        self.attempt(kind, data, &[]).map_err(|broken| broken.text)
+    }
+
+    fn attempt<'a>(&'a self, kind: &'a Kind, data: &'a [u8], skips: &'a [(usize, usize)]) -> Result<Value, Broken<'a>> {
+        let mut from = Reader { data, at: 0, open: Vec::new(), skips };
+        let out = self.value(kind, &mut from, 0).and_then(|out| match data.len() - from.at {
+            0 => Ok(out),
+            more => Err(format!("{more} bytes too many in the answer")),
+        });
+        out.map_err(|text| Broken { text, at: from.at, open: from.open })
+    }
+
+    pub fn read_readable(&self, kind: &Kind, data: &[u8]) -> Result<Value, String> {
+        let broken = match self.attempt(kind, data, &[]) {
+            Ok(out) => return Ok(out),
+            Err(broken) => broken,
+        };
+        let mut tries = (MENDED_BYTES / data.len().max(1)).min(MENDING_TRIES);
+        match self.mend(kind, data, &[], &broken, &mut tries) {
+            Some(out) => {
+                crate::warning!("A part of what Telegram sent cannot be read ({}). It is left out, the rest is used.", broken.text);
+                Ok(out)
+            }
+            None => Err(broken.text),
         }
     }
 
+    fn mend(&self, kind: &Kind, data: &[u8], skips: &[(usize, usize)], broken: &Broken, tries: &mut usize) -> Option<Value> {
+        for open in broken.open.iter().rev() {
+            for next in (broken.at.next_multiple_of(4).max(open.start + 4)..=data.len()).step_by(4) {
+                if !self.may_go_on(data, next, open) {
+                    continue;
+                }
+                *tries = tries.checked_sub(1)?;
+                let skips = [skips, &[(open.start, next)]].concat();
+                let found = match self.attempt(kind, data, &skips) {
+                    Ok(out) => Some(out),
+                    Err(later) if later.open.last().is_some_and(|o| o.start >= next) => self.mend(kind, data, &skips, &later, tries),
+                    Err(_) => None,
+                };
+                if found.is_some() {
+                    return found;
+                }
+            }
+        }
+        None
+    }
+
+    fn may_go_on(&self, data: &[u8], at: usize, open: &Open) -> bool {
+        let known = |word: u32| self.by_id.get(&word);
+        match data.get(at..at + 4).and_then(|word| word.try_into().ok()).map(u32::from_le_bytes) {
+            None => open.is_last,
+            Some(word) if open.is_last => word == VECTOR || known(word).is_some() || data.len() - at <= 16,
+            Some(word) => known(word).is_some_and(|def| *open.kind == Kind::Query || def.gives == *open.kind),
+        }
+    }
+
+    fn readable_part<'a>(&'a self, from: &mut Reader<'a>, depth: usize) -> Option<Value> {
+        let id = from.word().ok()?;
+        let def = self.by_id.get(&id)?;
+        let is_message = def.name.starts_with("message");
+        if !is_message && !def.name.starts_with("update") {
+            return None;
+        }
+        let mut out = Map::new();
+        out.insert("_".into(), Value::from(&*def.name));
+        let (mut flags, mut found) = ([0u32; FLAG_FIELDS], 0);
+        for field in &def.fields {
+            if field.kind == Kind::Flags {
+                flags[found] = from.word().ok()?;
+                found += 1;
+                continue;
+            }
+            if field.flag.is_some_and(|(place, bit)| flags[place] >> bit & 1 == 0) {
+                continue;
+            }
+            let start = from.at;
+            if let Ok(value) = self.value(&field.kind, from, depth + 1) {
+                out.insert(field.name.clone(), value);
+                continue;
+            }
+            from.at = start;
+            let part = match (&*def.name, field.name.as_str()) {
+                ("message", "media") => Some(json!({ "_": "messageMediaUnsupported" })),
+                ("messageService", "action") => Some(json!({ "_": "messageActionUnsupported" })),
+                _ if matches!(field.kind, Kind::Object(_)) => self.readable_part(from, depth + 1),
+                _ => None,
+            };
+            if let Some(part) = part {
+                out.insert(field.name.clone(), part);
+            }
+            break;
+        }
+        if is_message && !out.contains_key("date") {
+            out.insert("_".into(), "messageEmpty".into());
+        }
+        out.insert(UNREADABLE.into(), true.into());
+        (!is_message || out.contains_key("id")).then_some(Value::Object(out))
+    }
+
+    #[cfg(feature = "fake")]
     pub fn read_object(&self, data: &[u8]) -> Result<Value, String> {
         self.read(&Kind::Query, data)
     }
 
-    fn value(&self, kind: &Kind, from: &mut Reader, depth: usize) -> Result<Value, String> {
+    fn value<'a>(&'a self, kind: &'a Kind, from: &mut Reader<'a>, depth: usize) -> Result<Value, String> {
         if depth > DEEPEST_OBJECT {
             return Err("the answer is nested too deeply".into());
         }
@@ -85,7 +194,7 @@ impl Schema {
                 match id {
                     YES => return Ok(Value::Bool(true)),
                     NO => return Ok(Value::Bool(false)),
-                    VECTOR => return self.list(&Kind::Query, from, depth),
+                    VECTOR => return self.list(ANY, from, depth),
                     _ => {}
                 }
                 let def = self.by_id.get(&id).ok_or_else(|| format!("unknown object {id:08x}"))?;
@@ -108,11 +217,25 @@ impl Schema {
         })
     }
 
-    fn list(&self, inner: &Kind, from: &mut Reader, depth: usize) -> Result<Value, String> {
+    fn list<'a>(&'a self, inner: &'a Kind, from: &mut Reader<'a>, depth: usize) -> Result<Value, String> {
         let count = from.word()? as usize;
         if count > from.data.len() {
             return Err("a list is longer than the answer".into());
         }
-        (0..count).map(|_| self.value(inner, from, depth + 1)).collect::<Result<Vec<Value>, String>>().map(Value::Array)
+        let mut out = Vec::with_capacity(count.min(from.data.len() / 4));
+        for left in (0..count).rev() {
+            let start = from.at;
+            if let Some((_, next)) = from.skips.iter().find(|(skipped, _)| *skipped == start) {
+                let open = from.open.len();
+                out.extend(self.readable_part(from, depth + 1));
+                from.open.truncate(open);
+                from.at = *next;
+                continue;
+            }
+            from.open.push(Open { start, kind: inner, is_last: left == 0 });
+            out.push(self.value(inner, from, depth + 1)?);
+            from.open.pop();
+        }
+        Ok(Value::Array(out))
     }
 }

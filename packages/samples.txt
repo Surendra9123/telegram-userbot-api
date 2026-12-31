@@ -185,6 +185,7 @@ forwardMediaGroup: {"chat_id": "me"}
 getChatHistory: {"chat_id": "@telegram", "limit": 20}
 getMessages: {"chat_id": "@telegram"}
 searchMessages: {"chat_id": "@telegram", "query": "premium", "limit": 20}
+watchChat: {"chat_id": "@telegram", "seconds": 3600}
 searchPosts: {"query": "eclipse", "limit": 20}
 getMediaGroup: {"chat_id": "@news"}
 getMessageLink: {"chat_id": "@news"}
@@ -320,6 +321,10 @@ endVideoChat: {"chat_id": "@team_room"}
 setVideoChatTitle: {"chat_id": "@team_room", "title": "Weekly call"}
 inviteToVideoChat: {"chat_id": "@team_room"}
 getVideoChatMembers: {"chat_id": "@team_room"}
+setVideoChatSettings: {"chat_id": "@team_room", "allow_messages": true}
+sendVideoChatMessage: {"chat_id": "@team_room", "text": "Hello everybody!"}
+deleteVideoChatMessages: {"chat_id": "@team_room", "message_ids": [17]}
+deleteAllVideoChatMessages: {"chat_id": "@team_room", "user_id": "@anna"}
 resolvePeer: {"chat_id": "@telegram"}
 checkUsername: {"username": "my_new_name"}
 addContact: {"user_id": "@anna"}
@@ -482,7 +487,10 @@ user_updated: {"show": ["user.full_name", "changed"], "name": "renamed"}
 user_blocked: {"show": ["user.full_name", "is_blocked"], "name": "blocked"}
 call: {"show": ["user.full_name", "state"], "name": "rings"}
 video_chat: {"show": ["chat.title", "is_active"], "name": "talk"}
+video_chat_message: {"show": ["from.full_name", "text"], "name": "said"}
+deleted_video_chat_messages: {"show": ["chat.title", "message_ids"], "name": "gone"}
 new_login: {"show": ["device", "location"], "name": "login"}
+updates_missed: {"show": ["chat.title", "after_message_id", "before_message_id"], "name": "gap"}
 callback_query: {"show": ["from.full_name", "data"], "name": "pressed"}
 inline_query: {"show": ["from.full_name", "query"], "name": "asked"}
 chosen_inline_result: {"show": ["result_id", "query"], "name": "chosen"}
@@ -961,6 +969,8 @@ Blocked: ["user"]
 UserBlocked: ["user"]
 Call: ["user"]
 VideoChat: ["chat", "title", "member_count"]
+VideoChatMessage: ["message_id", "chat", "from"]
+DeletedVideoChatMessages: ["chat"]
 NewLogin: ["date", "device", "location"]
 MessageReaction: ["user"]
 MessageViews: ["views"]

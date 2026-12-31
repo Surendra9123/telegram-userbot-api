@@ -192,7 +192,7 @@ async fn watch(login: Rc<Login>, mut events: mpsc::UnboundedReceiver<Event>) {
         };
         let scanned = tokio::select! {
             event = events.recv() => match event {
-                Some(Event::Updates(_, data)) => login.app.schema.read_object(&data).is_ok_and(|u| u.to_string().contains("\"updateLoginToken\"")),
+                Some(Event::Updates(_, data)) => login.app.schema.read(&crate::schema::Kind::Query, &data).is_ok_and(|u| u.to_string().contains("\"updateLoginToken\"")),
                 Some(_) => false,
                 None => return,
             },

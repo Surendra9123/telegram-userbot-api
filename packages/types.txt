@@ -33,7 +33,7 @@ entities:MessageEntity[]? Bold words, links and so on in `text`
 caption:str? The text under the media
 caption_entities:MessageEntity[]? The same for `caption`
 show_caption_above_media:bool? The caption stands above the media
-media_type:str? Which kind of media it has: `photo`, `live_photo`, `video`, `animation`, `audio`, `voice`, `video_note`, `document`, `sticker`, `location`, `venue`, `contact`, `dice`, `poll`, `checklist`, `paid_media`, `story`, `game`, `invoice`, `giveaway`, `giveaway_winners`, `widget` or `unsupported`
+media_type:str? Which kind of media it has: `photo`, `live_photo`, `video`, `animation`, `audio`, `voice`, `video_note`, `document`, `sticker`, `location`, `venue`, `contact`, `dice`, `poll`, `checklist`, `paid_media`, `story`, `game`, `invoice`, `giveaway`, `giveaway_winners`, `widget`, `video_stream` or `unsupported`
 media_group_id:str? All parts of an album have the same one
 photo:PhotoSize[]? The photo in all its sizes, the largest is the last
 live_photo:LivePhoto? A photo that moves. `photo` is filled in too
@@ -62,6 +62,7 @@ invoice:Invoice? A bill that can be paid
 giveaway:Giveaway? Prizes are given away
 giveaway_winners:GiveawayWinners? The winners of a giveaway
 widget:Widget? A small web page inside the message
+video_stream:VideoStream? A live video
 -- Answers and forwards
 reply_to_message:Message? The message it answers. If the program has not seen that one since its start, only `message_id`, `chat` and `date: 0`
 external_reply:ExternalReply? The message it answers, if that is in another chat
@@ -134,6 +135,8 @@ custom_action:str? A text Telegram shows as it is
 connected_website:str? The login on this website was allowed
 write_access_allowed:WriteAccessAllowed? A bot may write now
 web_app_data:WebAppData? What a web app has sent to the bot
+web_app_data_sent:str? The same for the person who has used the web app: the text of the button
+bot_invited_by:User? Somebody has invited the bot, and this is who
 users_shared:UsersShared? People were chosen with a button
 chat_shared:ChatShared? A chat was chosen with a button
 managed_bot_created:ManagedBotCreated? A bot was made that this bot manages
@@ -1445,6 +1448,9 @@ option_persistent_id:str Number of the answer
 option_text:str The answer
 option_text_entities:MessageEntity[]? Custom emoji in it
 
+VideoStream: A live video inside a message
+is_rtmp:bool It comes from a program such as OBS
+
 GameScore: Somebody has scored in a game
 game_message:Message? The message with the game
 score:int How many points
@@ -2611,8 +2617,11 @@ gift_auction:GiftAuctionUpdate? Something has happened in an auction
 gift_craft_failed:GiftCraftFailed? A gift could not be made out of others
 call:Call? A phone call
 video_chat:VideoChat? A video chat has started, changed or ended
+video_chat_message:VideoChatMessage? Somebody has written a message in a video chat
+deleted_video_chat_messages:DeletedVideoChatMessages? Such messages were deleted
 new_login:NewLogin? Somebody has logged in to this account
 connection:Connection? The connection to Telegram was lost or is there again
+updates_missed:UpdatesMissed? Telegram has left out some updates
 -- Only for bots
 callback_query:CallbackQuery? A button was pressed
 inline_query:InlineQuery? Somebody asks in inline mode
@@ -2771,6 +2780,26 @@ title:str? Its name
 member_count:int? How many are in it
 start_date:int? When it will begin, if it is planned
 duration:int? How many seconds it took
+are_messages_allowed:bool? Everybody in it may write messages
+paid_message_star_count:int? How many Telegram Stars such a message costs in a live story
+
+VideoChatMessage: A message somebody has written inside a video chat or a live story. It is not in the history of the chat
+message_id:int? Its number, for `deleteVideoChatMessages`
+video_chat_id:str The number of the video chat
+chat:Chat? The chat it belongs to. Missing if that is not known yet, see [Video chats](guide:video-chats)
+from:User? Who has written it
+sender_chat:Chat? The same, if it was a channel or group
+date:int When
+text:str The text. It is empty if only Telegram Stars were sent
+entities:MessageEntity[]? Bold words, links and so on in `text`
+is_from_admin:bool The writer is an administrator
+outgoing:bool This account has written it
+paid_star_count:int? How many Telegram Stars were paid for it in a live story
+
+DeletedVideoChatMessages: Messages of a video chat that were deleted
+message_ids:int[] Their numbers
+video_chat_id:str The number of the video chat
+chat:Chat? The chat it belongs to
 
 NewLogin: Somebody has logged in to this account
 session_id:str Give this to `confirmSession` or `terminateSession`
@@ -2778,6 +2807,12 @@ is_unconfirmed:bool Nobody has said yet that it is right
 date:int? When
 device:str? With which device
 location:str? From where
+
+UpdatesMissed: More was missed than Telegram gives afterwards. `getChatHistory` with `min_id` and `max_id` fills the gap for a user account
+date:int When this was noticed
+chat:Chat? The channel or supergroup with the gap. Without it, the private chats and small groups are meant
+after_message_id:int? The last message this program has seen there
+before_message_id:int? The first one that comes after the gap
 
 Connection: The connection to Telegram was lost or is there again
 is_connected:bool It is there

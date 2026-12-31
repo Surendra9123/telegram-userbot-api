@@ -132,6 +132,10 @@ pub fn add_media(out: &mut Out, media: &Value, place: Place, peers: &Peers, rece
             out.put("checklist", poll::checklist(media, peers));
             "checklist"
         }
+        "messageMediaVideoStream" => {
+            out.put("video_stream", json!({ "is_rtmp": media["rtmp_stream"] == true }));
+            "video_stream"
+        }
         _ => "unsupported",
     };
     out.put("media_type", kind);

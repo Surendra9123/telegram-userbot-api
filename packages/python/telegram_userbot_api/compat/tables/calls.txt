@@ -59,6 +59,10 @@ create_folder_invite_link chat_folder_id chat_ids name? | createChatFolderInvite
 create_forum_topic chat_id name icon_color? icon_custom_emoji_id? | createForumTopic | ForumTopic
 create_group title users | createGroup users>user_ids | Chat
 create_supergroup title description='' is_forum? message_auto_delete_time? for_import? | createSupergroup | Chat
+delete_all_video_chat_messages chat_id user_id report_spam? | deleteAllVideoChatMessages | bool
+delete_video_chat_messages chat_id message_ids report_spam? | deleteVideoChatMessages | bool
+send_video_chat_message chat_id text parse_mode? entities? send_as? | sendVideoChatMessage send_as>sender_chat_id | VideoChatMessage
+set_video_chat_settings chat_id allow_messages? mute_new_members? | setVideoChatSettings | bool
 delete_all_message_reactions chat_id user_id? actor_chat_id? | deleteAllMessageReactions | bool
 delete_channel chat_id | deleteChat | bool
 delete_chat_photo chat_id | deleteChatPhoto | bool

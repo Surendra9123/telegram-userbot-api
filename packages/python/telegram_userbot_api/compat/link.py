@@ -239,7 +239,7 @@ class Engine:
         waiting, self.answers = self.answers, {}
         for future in waiting.values():
             if not future.done():
-                future.set_result({"ok": False, "error_code": 503, "description": "Service Unavailable: the engine was restarted.", "telegram_error": "503 ENGINE_RESTARTED"})
+                future.set_result({"ok": False, "error_code": 503, "description": "Service Unavailable: the engine was restarted.", "telegram_error": "503 ENGINE_RESTARTED", "parameters": {"outcome_unknown": True}})
         if self.is_wanted and self.coming_back is None:
             log.warning("The connection to the engine is gone. Opening it again.")
             self.coming_back = asyncio.get_running_loop().create_task(self._come_back())

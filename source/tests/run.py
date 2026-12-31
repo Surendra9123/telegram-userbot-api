@@ -4782,6 +4782,450 @@ async def skipped_when_it_says_so():
 
 
 @test
+async def skipped_on_the_way():
+    world, counter, folder, a, b, c, (bot,), room, news = robots("skipped_on_the_way")
+    await world.start()
+    solo = await Piped("skipped_on_the_way").start()
+    has(await solo.ask("login", bot_token=bot.token), {"state": "ready"})
+    world.rtt = 0.3
+    for number in range(3):
+        asked = world.calls["updates.getDifference"]
+        world.drop_all()
+        await until(lambda: world.calls["updates.getDifference"] > asked, "no question for missed updates", 10)
+        solo.updates.clear()
+        same(await solo.ask("receiveUpdates", allowed_updates=["message", "my_chat_member"], skip_waiting=True), True)
+        fresh = world.add(Room(600 + number, "New room"))
+        counter.seat(fresh, bot, a, "channelParticipantAdmin")
+        world.say(b, bot, f"hello {number}")
+        await until(lambda: {kind for _, u in solo.updates for kind in u} >= {"message", "my_chat_member"}, "an update is missing", 6)
+    same(world.calls["empty date"], 0, "questions without a date")
+    asked = world.calls["updates.getState"]
+    world.refuse["updates.getDifference"] = [400, "DATE_EMPTY", 1]
+    world.drop_all()
+    await until(lambda: world.calls["updates.getState"] > asked, "the program does not begin anew", 6)
+    await asyncio.sleep(2 * world.rtt)
+    world.say(b, bot, "the end")
+    await until(lambda: any(u.get("message", {}).get("text") == "the end" for _, u in solo.updates), "the last message is missing", 6)
+    return world, None
+
+
+@test
+async def bot_far_behind():
+    world, counter, folder, a, b, c, (bot,), room, news = robots("bot_far_behind")
+    world.is_strict = True
+    await world.start()
+    solo = await Piped("bot_far_behind").start()
+    has(await solo.ask("login", bot_token=bot.token), {"state": "ready"})
+    await solo.login(world, b)
+    world.post(room, a, "known")
+    for person in (bot, b):
+        same(await solo.ask("receiveUpdates", account=person.id, allowed_updates=["message"]), True)
+    texts = lambda person: [u["message"]["text"] for to, u in solo.updates if to == person.id]
+    await until(lambda: "known" in texts(bot) and "known" in texts(b), "the first message is missing")
+    await solo.end()
+    said = [f"command {n}" for n in range(250)]
+    for text in said:
+        world.post(room, a, text)
+    solo = await Piped("bot_far_behind").start()
+    solo.updates.clear()
+    for person in (bot, b):
+        same(await solo.ask("receiveUpdates", account=person.id, allowed_updates=["message"]), True)
+    await until(lambda: len(texts(bot)) >= len(said), "the bot has skipped messages")
+    same(texts(bot), said)
+    same(world.limits, {(True, 100_000), (False, 100)})
+    return world, None
+
+
+def in_order(solo, person, *kinds):
+    out = []
+    for to, update in solo.updates:
+        for kind in kinds:
+            if to == person.id and kind in update:
+                out.append((kind, update[kind].get("text", update[kind].get("media_type"))))
+    return out
+
+
+@test
+async def edited_at_once():
+    world, counter, folder, a, b, c, (bot,), room, news = robots("edited_at_once")
+    d, e = (world.add(Person(1004 + n, f"1555000100{4 + n}", name=name)) for n, name in enumerate(("Dan", "Eve")))
+    world.gives_current, world.hidden = True, lambda person, update: person.token and update.get("message", {}).get("message", "").startswith("talk")
+    await world.start()
+    solo = await Piped("edited_at_once").start()
+    has(await solo.ask("login", bot_token=bot.token), {"state": "ready"})
+    same(await solo.ask("receiveUpdates", allowed_updates=["message", "edited_message"]), True)
+    world.post(room, b, "known")
+    await until(lambda: in_order(solo, bot, "message"), "the first message is missing")
+    seen = lambda: in_order(solo, bot, "message", "edited_message")
+    world.rtt, waits = 0.1, []
+    for n in range(4):
+        solo.updates.clear()
+        [world.post(room, b, f"talk {i}") for i in range(2)]
+        number, _ = world.post(room, b, f"/start {n}")
+        began = time.time()
+        while time.time() < began + 0.15:
+            await asyncio.sleep(0.01)
+            waits += [time.time() - began] * (len(waits) == n and bool(seen()))
+        world.edit(room, number, f"changed {n}")
+        waits += [9] * (len(waits) == n)
+        await until(lambda: len(seen()) >= 2, f"only {seen()}", 5)
+        await asyncio.sleep(1)
+        same(seen(), [("message", f"/start {n}"), ("edited_message", f"changed {n}")])
+    assert max(waits[1:]) < 0.15, f"a command waits although nothing is missing: {waits}"
+    solo.updates.clear()
+    world.post(room, b, "/lost", quiet=True)
+    world.post(room, b, "/next")
+    await until(lambda: len(seen()) >= 2, "a lost message is not fetched", 5)
+    world.post(room, b, "/lost too", quiet=True)
+    world.post(room, b, "/last")
+    await until(lambda: len(seen()) >= 4, "the second lost message is not fetched", 5)
+    same((sorted(seen()[:2]), seen()[2:]), ([("message", "/lost"), ("message", "/next")], [("message", "/lost too"), ("message", "/last")]))
+    world.only_named = True
+    for person, short in ((d, True), (e, False)):
+        solo.updates.clear()
+        if short:
+            number = world.say(person, bot, "/start me", short=True)
+        else:
+            [(_, m, update)] = [one for one in world.private(person, bot, "/start me") if one[0] is bot]
+            number = m["id"]
+            world.push(bot, {**world.wrap(bot, [update]), "users": []})
+        m = {"_": "message", "id": number, "peer_id": {"_": "peerUser", "user_id": person.id}, "from_id": {"_": "peerUser", "user_id": person.id}, "date": int(world.time()), "edit_date": int(world.time()), "message": "changed"}
+        world.push(bot, world.wrap(bot, [world.record(bot, {"_": "updateEditMessage", "message": m})], [person, bot]))
+        await until(lambda: len(seen()) >= 2, f"only {seen()}", 5)
+        await asyncio.sleep(0.5)
+        same(seen(), [("message", "/start me"), ("edited_message", "changed")])
+    return world, None
+
+
+@test
+async def unreadable_objects():
+    world, counter, folder, a, b, c, (bot,), room, news = robots("unreadable_objects")
+    await world.start()
+    solo = await Piped("unreadable_objects").start()
+    has(await solo.ask("login", bot_token=bot.token), {"state": "ready"})
+    await solo.login(world, a)
+    listen = lambda: asyncio.gather(*(solo.ask("receiveUpdates", account=person.id, allowed_updates=["message"]) for person in (a, bot)))
+    await listen()
+    new = lambda: {"_": "unknown object", "data": struct.pack("<iq", 5, 77) + b"\x05words\0\0"}
+    ends = {"media": {"media": new()}, "last": {"media": new(), "views": 5, "forwards": 1}, "entity": {"entities": [{"_": "messageEntityBold", "offset": 0, "length": 2}, new(), {"_": "messageEntityItalic", "offset": 2, "length": 1}]}, "sender": {"fwd_from": new()}}
+    for n, (name, more) in enumerate(ends.items()):
+        for place in ("group", "private"):
+            solo.updates.clear()
+            send = (lambda text, **more: world.post(room, b, text, **more)) if place == "group" else (lambda text, **more: [world.say(b, person, text, **more) for person in (a, bot)])
+            send(f"{name} odd", **more)
+            [send(f"{name} {i}") for i in range(3)]
+            wanted = [f"{name} {i}" for i in range(3)]
+            for person in (a, bot):
+                await until(lambda: [text for _, text in in_order(solo, person, "message") if text != "unsupported" and text != f"{name} odd"] == wanted, f"{place}, {name}, {person.name}: {in_order(solo, person, 'message')}", 10)
+                odd = [u["message"] for to, u in solo.updates if to == person.id and u["message"].get("media_type") == "unsupported" or to == person.id and u["message"].get("text") == f"{name} odd"]
+                if name != "sender":
+                    same(len(odd), 1, f"{place}, {name}, {person.name}")
+                    same(odd[0].get("caption", odd[0].get("text")), f"{name} odd")
+                if name == "entity":
+                    same([e["type"] for e in odd[0]["entities"]], ["bold", "italic"])
+    await solo.end()
+    solo = await Piped("unreadable_objects").start()
+    await listen()
+    for n in range(3):
+        world.post(room, b, f"after {n}")
+    for person in (a, bot):
+        await until(lambda: [text for _, text in in_order(solo, person, "message")][-3:] == [f"after {n}" for n in range(3)], f"after a restart {in_order(solo, person, 'message')}", 10)
+    history = (await solo.ask("getChatHistory", account=a.id, chat_id=-1000000000501, limit=50))["messages"]
+    kinds = [m.get("text", m.get("media_type")) for m in history]
+    same((kinds.count("unsupported"), sum(str(k).startswith("after") for k in kinds)), (2, 3), kinds)
+    return world, None
+
+
+@test
+async def many_replies():
+    world, counter, folder, a, b, c, (bot,), room, news = robots("many_replies")
+    await world.start()
+    old = [world.post(room, b, f"old {n}")[0] for n in range(60)]
+    solo = await Piped("many_replies").start()
+    has(await solo.ask("login", bot_token=bot.token), {"state": "ready"})
+    world.rtt = 0.16
+    answer = lambda n, text: world.post(room, b, text, reply_to={"_": "messageReplyHeader", "reply_to_msg_id": n})
+    took = []
+    asked = lambda: world.calls["channels.getMessages"]
+    ping, about = ["command", ["ping"], ["/"]], ["there", "reply_to_message.text"]
+    for number, (rule, wanted) in enumerate(((ping, 0), (["and", ping, about], 0), (["or", ping, ["in", "reply_to_message.text", "old 7"]], 60))):
+        solo.updates.clear()
+        before = asked()
+        await solo.ask("receiveUpdates", handlers=[{"id": 1, "kinds": ["message"], "filter": rule}])
+        [answer(n, f"talk {n}") for n in old]
+        answer(old[5], "/ping")
+        began = time.time()
+        await until(lambda: any(text == "/ping" for _, text in in_order(solo, bot, "message")), "no answer", 15)
+        took.append((time.time() - began, asked() - before))
+        found = [u["message"] for _, u in solo.updates]
+        same([m["text"] for m in found], [f"talk {old[7]}", "/ping"] if wanted else ["/ping"])
+        if number:
+            same(found[-1]["reply_to_message"]["text"], "old 5")
+    print("      /ping after " + ", ".join(f"{seconds:.2f} s with {count} requests" for seconds, count in took))
+    assert max(seconds for seconds, _ in took) < 1.5 and max(count for _, count in took) <= 3 and took[0][1] <= 1, took
+    solo.updates.clear()
+    before = asked()
+    same(await solo.ask("receiveUpdates", allowed_updates=["message"]), True)
+    [answer(n, f"again {n}") for n in old]
+    await until(lambda: len(in_order(solo, bot, "message")) == 60, "answers are missing", 10)
+    same([(u["message"]["text"], u["message"]["reply_to_message"]["text"]) for _, u in solo.updates], [(f"again {n}", f"old {i}") for i, n in enumerate(old)])
+    assert asked() - before <= 3, asked() - before
+    return world, None
+
+
+@test
+async def too_long_is_told():
+    world, counter, folder, a, b, c, (bot,), room, news = robots("too_long_is_told")
+    world.newest = 20
+    await world.start()
+    solo = await Piped("too_long_is_told").start()
+    has(await solo.ask("login", bot_token=bot.token), {"state": "ready"})
+    await solo.login(world, a)
+    listen = lambda: asyncio.gather(*(solo.ask("receiveUpdates", account=person.id, allowed_updates=["message", "updates_missed"]) for person in (a, bot)))
+    await listen()
+    first, _ = world.post(room, b, "known")
+    for person in (a, bot):
+        await until(lambda: in_order(solo, person, "message"), "the first message is missing")
+    for way in ("running", "restarted"):
+        for person in (a, bot):
+            if way == "restarted":
+                await asyncio.sleep(1.1)
+                await solo.end()
+                await asyncio.sleep(1.1)
+            solo.updates.clear()
+            ids = [world.post(room, b, f"{way} {n}", quiet=True)[0] for n in range(150)]
+            world.room_too_long = True
+            if way == "restarted":
+                solo = await Piped("too_long_is_told").start()
+                await listen()
+            else:
+                world.push(person, world.wrap(person, [{"_": "updateChannelTooLong", "channel_id": 501, "pts": room.pts}]))
+            await until(lambda: len(in_order(solo, person, "message")) >= 20 or way == "restarted" and in_order(solo, bot, "message"), f"{way}, {person.name}: {in_order(solo, person, 'message', 'updates_missed')}", 10)
+            await asyncio.sleep(0.5)
+            told = [(to, u["updates_missed"]) for to, u in solo.updates if "updates_missed" in u]
+            same(len(told), 1, way)
+            to, told = told[0]
+            same([u["message"]["message_id"] for who, u in solo.updates if who == to and "message" in u], ids[-20:], f"{way}, {person.name}")
+            same((told["chat"]["id"], told["before_message_id"]), (-1000000000501, ids[-20]))
+            if way == "running":
+                assert told["after_message_id"] < ids[0], told
+            for other in (a, bot):
+                world.push(other, world.wrap(other, [{"_": "updateChannelTooLong", "channel_id": 501, "pts": room.pts}]))
+            await asyncio.sleep(0.8)
+    return world, None
+
+
+@test
+async def unusual_counting():
+    world, counter, folder, a, b, c, (bot,), room, news = robots("unusual_counting")
+    await world.start()
+    for n in range(5):
+        world.post(room, b, f"long ago {n}")
+    await asyncio.sleep(1.1)
+    solo = await Piped("unusual_counting").start()
+    await solo.login(world, a)
+    same(await solo.ask("receiveUpdates", allowed_updates=["message", "user_status"]), True)
+    await asyncio.sleep(1.1)
+    texts = lambda: [text for _, text in in_order(solo, a, "message")]
+    for n in range(3):
+        world.post(room, b, f"waiting {n}", quiet=True)
+    world.push(a, world.wrap(a, [{"_": "updateChannelTooLong", "channel_id": 501}], [], [room]))
+    await until(lambda: texts() == [f"waiting {n}" for n in range(3)], f"a group not seen yet: {texts()}", 5)
+    world.post(room, b, "then")
+    await until(lambda: texts()[3:] == ["then"], texts(), 5)
+    solo.updates.clear()
+    asked = world.calls["updates.getState"]
+    a.pts, a.log = 5000, []
+    world.push(a, {"_": "updateShort", "update": {"_": "updatePtsChanged"}, "date": int(world.time())})
+    world.say(b, a, "counted anew")
+    await until(lambda: texts() == ["counted anew"] and world.calls["updates.getState"] > asked, f"after updatePtsChanged {texts()}", 5)
+    world.say(b, a, "and on")
+    await until(lambda: texts() == ["counted anew", "and on"], texts(), 5)
+    online = {"_": "updateUserStatus", "user_id": 1002, "status": {"_": "userStatusOffline", "was_online": 5}}
+    count = lambda number: world.push(a, {**world.wrap(a, [online]), "seq": number})
+    await asyncio.sleep(0.5)
+    solo.updates.clear()
+    [count(n) for n in (1, 2, 3)]
+    await asyncio.sleep(0.6)
+    asked = world.calls["updates.getDifference"]
+    count(5), count(4)
+    await asyncio.sleep(0.6)
+    same(world.calls["updates.getDifference"], asked, "nothing is missing, only the order was wrong")
+    world.private(b, a, "never pushed")
+    count(7)
+    await until(lambda: texts() == ["never pushed"], "a gap in seq is not noticed", 3)
+    asked = world.calls["updates.getDifference"]
+    for n in range(9, 29, 2):
+        count(n)
+        await asyncio.sleep(0.2)
+    assert world.calls["updates.getDifference"] - asked <= 1, "too many questions"
+    return world, None
+
+
+@test
+async def watched_chats():
+    world, counter, folder, a, b, c, (bot,), room, news = robots("watched_chats")
+    world.look_again = 1
+    rooms = [world.add(Room(610 + n, f"Room {n}")) for n in range(11)]
+    a.rooms |= {one.id for one in rooms}
+    await world.start()
+    [world.post(room, b, f"before {n}", quiet=True) for n in range(3)]
+    await asyncio.sleep(1.1)
+    solo = await Piped("watched_chats").start()
+    await solo.login(world, a)
+    same(await solo.ask("receiveUpdates", allowed_updates=["message"]), True)
+    texts = lambda: [text for _, text in in_order(solo, a, "message")]
+    same(await solo.ask("watchChat", chat_id=-1000000000501, seconds=6), True)
+    began = time.time()
+    await asyncio.sleep(1)
+    for n in range(3):
+        world.post(room, b, f"silent {n}", quiet=True)
+        await until(lambda: f"silent {n}" in texts(), f"not found: {texts()}", 4)
+    same(texts(), [f"silent {n}" for n in range(3)])
+    await asyncio.sleep(max(0, began + 7 - time.time()))
+    asked = world.calls["updates.getChannelDifference"]
+    await asyncio.sleep(2)
+    same(world.calls["updates.getChannelDifference"], asked, "it is over")
+    for one in rooms[:10]:
+        same(await solo.ask("watchChat", chat_id=-1000000000000 - one.id), True)
+    has(await solo.ask("watchChat", False, chat_id=-1000000000000 - rooms[10].id), {"error_code": 400})
+    same(await solo.ask("watchChat", chat_id=-1000000000000 - rooms[0].id, seconds=0), True)
+    same(await solo.ask("watchChat", chat_id=-1000000000000 - rooms[10].id), True)
+    for more in ({"chat_id": 1002}, {"chat_id": -1000000000501, "seconds": -1}, {"chat_id": -1000000000501, "seconds": 90000}):
+        has(await solo.ask("watchChat", False, **more), {"error_code": 400})
+    return world, None
+
+
+def video_chat(number=55, **more):
+    return {"_": "groupCall", "id": 2 ** number, "access_hash": 9, "participants_count": 2, "unmuted_video_limit": 1, "version": 1, **more}
+
+
+def call_of(number=55):
+    return {"_": "inputGroupCall", "id": 2 ** number, "access_hash": 9}
+
+
+def spoken(id, words, by=BEN_HERE, number=55, entities=(), **more):
+    return {"_": "updateGroupCallMessage", "call": call_of(number), "message": {"_": "groupCallMessage", "id": id, "from_id": by, "date": 100 + id, "message": {"_": "textWithEntities", "text": words, "entities": list(entities)}, **more}}
+
+
+@test
+async def video_chat_messages():
+    world, program, solo, a, b, room, news = await piped("video_chat_messages")
+    here = {"_": "peerChannel", "channel_id": 501}
+    same(await solo.ask("receiveUpdates", allowed_updates=["video_chat", "video_chat_message", "deleted_video_chat_messages"]), True)
+    seen = lambda kind: [u[kind] for _, u in solo.updates if kind in u]
+    said = lambda: seen("video_chat_message")
+    world.tell(a, spoken(1, "who is this?"))
+    await until(lambda: said(), "no message")
+    has(said()[0], {"message_id": 1, "video_chat_id": str(2 ** 55), "chat": None, "from": {"id": 1002, "first_name": "Ben"}, "date": 101, "text": "who is this?", "entities": None, "is_from_admin": False, "outgoing": False, "paid_star_count": None})
+    world.tell(a, {"_": "updateGroupCall", "peer": here, "call": video_chat(messages_enabled=True, send_paid_messages_stars=3)})
+    await until(lambda: seen("video_chat"), "no video chat")
+    has(seen("video_chat")[0], {"are_messages_allowed": True, "paid_message_star_count": 3})
+    bold = {"_": "messageEntityBold", "offset": 0, "length": 3}
+    world.tell(a, spoken(2, "now here", {"_": "peerChannel", "channel_id": 502}, entities=[bold], from_admin=True, paid_message_stars=50))
+    world.tell(a, spoken(3, "", {"_": "peerUser", "user_id": 1001}, paid_message_stars=7))
+    await until(lambda: len(said()) >= 3, "no second message")
+    await asyncio.sleep(0.2)
+    same(len(said()), 3, "each once")
+    has(said()[1], {"chat": {"id": TEAM, "title": "Team"}, "from": None, "sender_chat": {"id": NEWS}, "entities": [{"type": "bold", "offset": 0, "length": 3}], "is_from_admin": True, "paid_star_count": 50})
+    has(said()[2], {"text": "", "outgoing": True, "paid_star_count": 7})
+    world.tell(a, {"_": "updateDeleteGroupCallMessages", "call": call_of(), "messages": [1, 2]})
+    await until(lambda: seen("deleted_video_chat_messages"), "nothing was deleted")
+    has(seen("deleted_video_chat_messages")[0], {"message_ids": [1, 2], "video_chat_id": str(2 ** 55), "chat": {"id": TEAM}})
+
+    asked, answers = [], []
+
+    def ready(person, q):
+        asked.append(q)
+        now = answers.pop(0) if answers else []
+        if isinstance(now, str):
+            raise telegram.Refusal(400, now)
+        return world.wrap(person, now(q) if callable(now) else now, chats=[room])
+    names = ["phone.sendGroupCallMessage", "phone.deleteGroupCallMessages", "phone.deleteGroupCallParticipantMessages", "phone.toggleGroupCallSettings"]
+    world.ready = {name: ready for name in names}
+    looked = lambda: world.calls["channels.getFullChannel"]
+    before = looked()
+    told = lambda q: [{"_": "updateMessageID", "id": 9, "random_id": q["random_id"]}]
+    answers.append(told)
+    has(await solo.ask("sendVideoChatMessage", chat_id=TEAM, text="<b>hi</b> all", parse_mode="HTML"), {"message_id": 9, "chat": {"id": TEAM}, "video_chat_id": str(2 ** 55), "from": {"id": 1001}, "text": "hi all", "entities": [{"type": "bold", "offset": 0, "length": 2}], "outgoing": True})
+    has(asked[-1], {"call": call_of(), "message": {"text": "hi all"}, "allow_paid_stars": None, "send_as": None})
+    answers.append(lambda q: [spoken(10, "as the channel", {"_": "peerChannel", "channel_id": 502}, from_admin=True)])
+    has(await solo.ask("sendVideoChatMessage", chat_id="@team_room", text="as the channel", sender_chat_id=NEWS), {"message_id": 10, "sender_chat": {"id": NEWS}, "is_from_admin": True, "date": 110})
+    has(asked[-1]["send_as"], {"channel_id": 502})
+    same(await solo.ask("deleteVideoChatMessages", chat_id=TEAM, message_ids=[9, 10], report_spam=True), True)
+    has(asked[-1], {"call": call_of(), "messages": [9, 10], "report_spam": True})
+    same(await solo.ask("deleteAllVideoChatMessages", chat_id=TEAM, user_id="@ben_b"), True)
+    has(asked[-1], {"participant": {"user_id": 1002}, "report_spam": None})
+    same(await solo.ask("deleteAllVideoChatMessages", chat_id=TEAM, user_id=NEWS), True)
+    has(asked[-1], {"participant": {"channel_id": 502}})
+    answers.append("GROUPCALL_NOT_MODIFIED")
+    same(await solo.ask("setVideoChatSettings", chat_id=TEAM, allow_messages=False, mute_new_members=True), True)
+    has(asked[-1], {"messages_enabled": False, "send_paid_messages_stars": None, "join_muted": True, "reset_invite_hash": None})
+    has(await solo.ask("setVideoChatSettings", False, chat_id=TEAM), {"error_code": 400, "description": "Bad Request: no setting was given."})
+    same(looked(), before, "the video chat is known, so it is not asked for")
+    count = len(asked)
+    world.office.look["full", 501] = {"call": call_of(56)}
+    answers.extend(["GROUPCALL_INVALID", told])
+    has(await solo.ask("sendVideoChatMessage", chat_id=TEAM, text="the next one"), {"message_id": 9, "video_chat_id": str(2 ** 56), "chat": {"id": TEAM}})
+    same(([q["call"]["id"] for q in asked[count:]], looked() - before), ([2 ** 55, 2 ** 56], 1))
+    answers.append("GROUPCALL_JOIN_MISSING")
+    before = looked()
+    has(await solo.ask("sendVideoChatMessage", False, chat_id=TEAM, text="from outside"), {"error_code": 400, "description": "Bad Request: this account has to be in the video chat to do that."})
+    same(looked(), before, "nothing is looked up for that")
+    answers.append("GROUPCALL_FORBIDDEN")
+    has(await solo.ask("sendVideoChatMessage", False, chat_id=TEAM, text="no"), {"error_code": 400, "description": "Bad Request: GROUPCALL_FORBIDDEN"})
+    world.tell(a, {"_": "updateGroupCall", "peer": here, "call": {"_": "groupCallDiscarded", "id": 2 ** 56, "access_hash": 9, "duration": 60}})
+    await until(lambda: len(seen("video_chat")) >= 2, "not over")
+    world.office.look["full", 501] = {}
+    has(await solo.ask("sendVideoChatMessage", False, chat_id=TEAM, text="too late"), {"error_code": 400, "description": "Bad Request: the chat has no video chat."})
+    world.tell(a, {"_": "updateGroupCall", "live_story": True, "peer": here, "call": video_chat(57)}, spoken(4, "on the story", number=57))
+    await until(lambda: len(said()) >= 4, "no message on a story")
+    has(said()[3], {"chat": {"id": TEAM}, "video_chat_id": str(2 ** 57)})
+    has(await solo.ask("sendVideoChatMessage", False, chat_id=TEAM, text="not there"), {"error_code": 400, "description": "Bad Request: the chat has no video chat."})
+    await solo.end()
+    return world, program
+
+
+@test
+async def video_chat_programs():
+    ways = {"package": ["video_chat_check.py", "telegram_userbot_api"], "layer": ["video_chat_check.py", "telegram_userbot_api.compat"], **({"JavaScript": ["video_chat_check.mjs"]} if shutil.which(NODE) else {})}
+    for way, (script, *more) in ways.items():
+        world, counter, folder, a, b, c, (bot,), room, news = robots(f"video_chat_programs_{way}")
+        asked = []
+
+        def ready(person, q):
+            asked.append(q)
+            return world.wrap(person, [{"_": "updateMessageID", "id": 9, "random_id": q["random_id"]}] if "random_id" in q else [])
+        world.ready = {name: ready for name in ("phone.sendGroupCallMessage", "phone.deleteGroupCallMessages", "phone.deleteGroupCallParticipantMessages", "phone.toggleGroupCallSettings")}
+        await world.start()
+        talk = Talk(folder, script, *more, logged_in(world, a)[1], API_ID="12345", API_HASH="0123456789abcdef" * 2)
+        if way == "JavaScript":
+            os.makedirs(folder + "/node_modules")
+            os.symlink(os.path.join(EXAMPLES, "../packages/javascript"), folder + "/node_modules/telegram-userbot-api")
+            talk.command[:2] = [NODE, shutil.copy(os.path.join(HERE, script), folder)]
+        await talk.start()
+        await talk.until("up")
+        await asyncio.sleep(0.3)
+        world.tell(a, {"_": "updateGroupCall", "peer": {"_": "peerChannel", "channel_id": 501}, "call": video_chat(messages_enabled=True)})
+        world.tell(a, spoken(1, "/hello"))
+        same(await talk.until("answered"), [9, "hi there", TEAM, 1001], way)
+        has(asked[-1], {"call": call_of(), "message": {"text": "hi there"}}, way)
+        same(await talk.until("message"), [1, "/hello", "Team", "Ben", False, 0, []], way)
+        world.tell(a, spoken(2, "now here", {"_": "peerChannel", "channel_id": 502}, entities=[{"_": "messageEntityBold", "offset": 0, "length": 3}], from_admin=True, paid_message_stars=50))
+        same(await talk.until("message", 2), [2, "now here", "Team", "News", True, 50, ["bold"]], way)
+        world.tell(a, spoken(3, "bad"))
+        same(await talk.until("removed"), [True, True, True], way)
+        for q, wanted in zip(asked[-3:], [{"messages": [3]}, {"participant": {"user_id": 1002}, "report_spam": True}, {"messages_enabled": False}]):
+            has(q, {"call": call_of(), **wanted}, way)
+        world.tell(a, {"_": "updateDeleteGroupCallMessages", "call": call_of(), "messages": [3]})
+        same(await talk.until("gone"), [TEAM, [3]], way)
+        same(await talk.end(), 0, way)
+        if way != "JavaScript":
+            await world.stop()
+    return world, None
+
+
+@test
 async def killed_without_server():
     world, program, solo, a, b, room, news = await piped("killed_without_server")
     said, seen, count = [], [], 0
@@ -5491,7 +5935,10 @@ class Talk:
     async def end(self):
         if self.process.returncode is None:
             self.process.stdin.write(b"\n")
-            await asyncio.wait_for(self.process.wait(), 20)
+            try:
+                await asyncio.wait_for(self.process.wait(), 20)
+            except TimeoutError:
+                raise Wrong("the program does not end\n" + "\n".join(self.said[-20:])) from None
         await self.reader
         return self.process.returncode
 
@@ -5616,11 +6063,26 @@ async def bots_errors():
         (420, "FLOOD_PREMIUM_WAIT_7", "FloodPremiumWait", "Flood"), (420, "FROZEN_METHOD_INVALID", "FrozenMethodInvalid", "Flood"), (403, "CHAT_WRITE_FORBIDDEN", "ChatWriteForbidden403", "ChatWriteForbidden", "BadRequest", "Forbidden"),
         (400, "SOMETHING_NEW_INVALID", "BadRequest"), (500, "SOMETHING_BROKEN", "InternalServerError"), (503, "TIMEOUT_NOW", "ServiceUnavailable"), (406, "AUTH_KEY_DUPLICATED", "AuthKeyDuplicated", "NotAcceptable"),
     ]
-    for number, (code, text, name, *above) in enumerate(wanted, 1):
+
+    def lost():
+        world.sessions.clear()
+        world.drop_all()
+
+    def killed():
+        [pid] = engines(folder)
+        os.kill(pid, signal.SIGKILL)
+    for number, (trouble, name) in enumerate(((lost, "InternalServerError"), (killed, "ServiceUnavailable")), 1):
+        world.rtt = 2.0
+        talk.process.stdin.write(b"link\n")
+        await until(lambda: world.calls["messages.exportChatInvite"] == number, "the request has not arrived", 10)
+        world.rtt = 0.002
+        trouble()
+        same(await talk.until("error", number), [name, None, [name, *usual], [True, False]])
+    for number, (code, text, name, *above) in enumerate(wanted, 3):
         world.refuse["messages.sendMessage"] = [code, text, 1]
         talk.process.stdin.write(b"go\n")
         found = await talk.until("error", number)
-        same(found, [name, int(re.sub(r"\D", "", text)) if name in ("FloodWait", "FloodPremiumWait") else None, [name, *above, *usual]])
+        same(found, [name, int(re.sub(r"\D", "", text)) if name in ("FloodWait", "FloodPremiumWait") else None, [name, *above, *usual], [False, False]])
     same(world.calls["messages.sendMessage"], len(wanted))
     talk.process.stdin.write(b"end\n")
     same(await talk.end(), 0)
@@ -6838,7 +7300,7 @@ async def start_without_a_way():
         for given, reason, most in ((login.replace("me%40home", "me"), "it refused the username and password", 5), (secret.replace(KEY.hex(), KEY[::-1].hex()), "its secret may be wrong", 15)):
             for more in ({}, {"session_string": text}) if way != "layer" else ({"session_string": text},):
                 name, problem, took = await begin(proxy=given, **more)
-                same((name, problem and reason in problem[1]), (None, True), f"{way}: {problem}")
+                same((name, problem and reason in problem[1], problem and problem[2]), (None, True, True), f"{way}: {problem}")
                 assert took < most, f"{way}: told after {took} s"
                 print(f"      {way}: {took:.1f}s, {problem[0]}: {problem[1]}")
         name, problem, _ = await begin(proxy=login, session_string=text)

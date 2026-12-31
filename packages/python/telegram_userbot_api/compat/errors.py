@@ -20,6 +20,8 @@ class RPCError(Exception):
     CODE: Optional[int] = None
     NAME: Optional[str] = None
     MESSAGE = "{value}"
+    outcome_unknown = False
+    proxy_refused = False
 
     def __init__(self, value: Any = None, rpc_name: Optional[str] = None, is_unknown: bool = False, is_signed: bool = False, raw_error: Any = None):
         words = self.MESSAGE.replace("{value}", str(value))
@@ -124,6 +126,13 @@ def split(text: str) -> Tuple[str, Optional[str]]:
 
 
 def of(answer: Dict[str, Any], method: str) -> Exception:
+    problem, about = matching(answer, method), answer.get("parameters", {})
+    for name in ("outcome_unknown", "proxy_refused"):
+        setattr(problem, name, bool(about.get(name)))
+    return problem
+
+
+def matching(answer: Dict[str, Any], method: str) -> Exception:
     text = answer.get("description", "")
     code, _, name = answer.get("telegram_error", "").partition(" ")
     if not name:

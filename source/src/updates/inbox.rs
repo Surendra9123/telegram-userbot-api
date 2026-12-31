@@ -7,7 +7,7 @@ use super::alone;
 use super::kinds::Memory;
 use super::rules::{Handler, Handlers};
 use super::webhook::Hook;
-use crate::constants::updates::{BOT, CATCH_UP_TRIES, CHANNELS_AT_ONCE, COMMON, COMPLAIN_EVERY, CONNECTION, GAP_WAIT, MARKS_KEPT, PATIENCE, SILENCE, TEXTS_IN_MEMORY, USUAL_FOR_BOTS, USUAL_LENGTH, USUAL_UPDATES};
+use crate::constants::updates::{BOT, CATCH_UP_TRIES, CHANNELS_AT_ONCE, COMMON, COMPLAIN_EVERY, CONNECTION, COUNT_REST, GAP_WAIT, MARKS_KEPT, PATIENCE, SILENCE, TEXTS_IN_MEMORY, USUAL_FOR_BOTS, USUAL_LENGTH, USUAL_UPDATES, WATCH_EVERY};
 use crate::shapes::recent::Recent;
 use crate::storage::{Change, Waiting};
 use crate::utils;
@@ -47,6 +47,22 @@ pub struct Line {
     busy: bool,
     fails: u32,
     try_at: f64,
+    pub sparse: bool,
+    pub newest: i64,
+    pub unplaced: Option<i64>,
+}
+
+#[derive(Default)]
+struct Counted {
+    last: i64,
+    ahead: Vec<(i64, i64)>,
+    gap_since: Option<f64>,
+    try_at: f64,
+}
+
+struct Watched {
+    until: f64,
+    next: f64,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -80,6 +96,9 @@ pub struct Inbox {
     lines: HashMap<i64, Line>,
     moved: HashSet<i64>,
     date: i64,
+    pub since: i64,
+    counted: Counted,
+    watched: HashMap<i64, Watched>,
     changed: bool,
     queue: VecDeque<Entry>,
     bytes: usize,
@@ -157,6 +176,10 @@ impl Line {
         if self.behind > 0 { self.behind } else { self.pts }
     }
 
+    pub fn is_ahead(&self) -> bool {
+        self.behind > 0
+    }
+
     fn due_at(&self) -> Option<f64> {
         if self.busy {
             return None;
@@ -164,6 +187,27 @@ impl Line {
         let gap = self.gap_since.map(|t| t + GAP_WAIT);
         let start = if self.wanted { Some(0.0) } else { gap };
         start.map(|t| t.max(self.try_at))
+    }
+}
+
+impl Counted {
+    fn go_on(&mut self) {
+        while let Some((_, last)) = self.ahead.first().copied().filter(|(first, _)| *first <= self.last + 1) {
+            self.last = self.last.max(last);
+            self.ahead.remove(0);
+        }
+        self.gap_since = if self.ahead.is_empty() { None } else { self.gap_since.or(Some(utils::now())) };
+    }
+
+    fn give_up(&mut self, now: f64) {
+        self.last = self.ahead.iter().map(|(_, last)| *last).fold(self.last, i64::max);
+        self.ahead.clear();
+        (self.gap_since, self.try_at) = (None, now + COUNT_REST);
+    }
+
+    fn start(&mut self, last: i64) {
+        self.last = self.last.max(last);
+        self.go_on();
     }
 }
 
@@ -180,6 +224,9 @@ impl Inbox {
             lines,
             moved: HashSet::new(),
             date: number("date"),
+            since: number(if state["at"].is_i64() { "at" } else { "date" }),
+            counted: Counted::default(),
+            watched: HashMap::new(),
             changed: false,
             bytes: updates.iter().map(|u| u.size).sum(),
             in_memory: 0,
@@ -227,7 +274,11 @@ impl Inbox {
             line.pts = (step.pts - step.count).max(1);
         }
         line.waiting.push(step);
-        let ready = line.drain((line.behind > 0).then_some(f64::INFINITY));
+        let mut ready = line.drain((line.behind > 0).then_some(f64::INFINITY));
+        if line.sparse && !line.busy && !line.waiting.is_empty() && !line.waiting.iter().any(|s| s.strange) {
+            ready.extend(line.let_go());
+            (line.wanted, line.try_at) = (true, line.try_at.max(utils::now() + GAP_WAIT));
+        }
         if line.gap_since.is_some() || line.wanted {
             self.news.notify_one();
         }
@@ -267,6 +318,67 @@ impl Inbox {
         self.advanced(place, true);
     }
 
+    pub fn held_in(&self, place: i64, from: i64, to: i64) -> (Vec<Value>, i64) {
+        let mut all: Vec<&Step> = self.lines.get(&place).into_iter().flat_map(|l| &l.waiting).filter(|s| s.pts > from && s.pts <= to).collect();
+        all.sort_by_key(|s| (s.pts, !s.own));
+        all.dedup_by(|later, first| later.pts == first.pts && later.count > 0 && first.count > 0);
+        (all.iter().filter(|s| !s.own).filter_map(|s| s.update.clone()).collect(), all.iter().map(|s| s.count).sum())
+    }
+
+    pub fn take_early(&mut self, place: i64, to: i64) -> Vec<Step> {
+        let line = self.line(place);
+        let (mut early, later): (Vec<Step>, Vec<Step>) = std::mem::take(&mut line.waiting).into_iter().partition(|s| s.pts <= to);
+        line.waiting = later;
+        early.sort_by_key(|s| (s.pts, !s.own));
+        early.dedup_by(|later, first| later.pts == first.pts && later.count > 0 && first.count > 0);
+        early
+    }
+
+    pub fn count(&mut self, first: i64, last: i64) {
+        let counted = &mut self.counted;
+        if last == 0 || counted.last > 0 && last <= counted.last {
+            return;
+        }
+        if counted.last == 0 {
+            counted.last = last;
+            return;
+        }
+        counted.ahead.push((first, last));
+        counted.ahead.sort_unstable();
+        counted.go_on();
+        if counted.gap_since.is_some() {
+            self.news.notify_one();
+        }
+    }
+
+    pub fn count_from(&mut self, last: i64) {
+        self.counted.start(last);
+    }
+
+    pub fn watch(&mut self, place: i64, seconds: f64) {
+        if seconds <= 0.0 {
+            self.watched.remove(&place);
+            return;
+        }
+        let now = utils::now();
+        self.watched.insert(place, Watched { until: now + seconds, next: now });
+        self.news.notify_one();
+    }
+
+    pub fn watches(&self, place: i64) -> bool {
+        self.watched.contains_key(&place)
+    }
+
+    pub fn watched(&self) -> usize {
+        self.watched.len()
+    }
+
+    pub fn looked(&mut self, place: i64, rest: Option<f64>) {
+        if let Some(watched) = self.watched.get_mut(&place) {
+            watched.next = utils::now() + rest.unwrap_or(WATCH_EVERY);
+        }
+    }
+
     pub fn hurry(&mut self) {
         for line in self.lines.values_mut() {
             (line.fails, line.try_at) = (0, 0.0);
@@ -289,13 +401,33 @@ impl Inbox {
             self.line(COMMON).wanted = true;
         }
         let mut next = f64::INFINITY;
+        if let Some(at) = self.counted.gap_since.map(|t| (t + GAP_WAIT).max(self.counted.try_at)) {
+            if at <= now {
+                self.counted.give_up(now);
+                self.line(COMMON).wanted = true;
+            } else {
+                next = at - now;
+            }
+        }
+        self.watched.retain(|_, watched| watched.until > now);
+        for (place, watched) in &mut self.watched {
+            if watched.next <= now {
+                watched.next = now + WATCH_EVERY;
+                let line = self.lines.entry(*place).or_default();
+                line.wanted = true;
+                if line.pts == 0 && line.unplaced.is_none() {
+                    line.unplaced = Some(utils::wall() as i64);
+                }
+            }
+            next = next.min(watched.next - now);
+        }
         let line = self.line(BOT);
         match line.due_at() {
             Some(at) if at <= now => {
                 (line.wanted, line.gap_since) = (false, None);
                 self.line(COMMON).wanted = true;
             }
-            Some(at) => next = at - now,
+            Some(at) => next = next.min(at - now),
             None => {}
         }
         let mut free = CHANNELS_AT_ONCE.saturating_sub(self.lines.values().filter(|l| l.busy).count());
@@ -360,6 +492,8 @@ impl Inbox {
         self.fetched(COMMON, number("pts").max(1), last);
         self.fetched(BOT, number("qts") + 1, last);
         self.date = number("date");
+        self.since = if self.since == 0 { self.date } else { self.since };
+        self.counted.start(number("seq"));
     }
 
     pub fn moved(&mut self) -> Vec<(i64, i32)> {
@@ -373,7 +507,7 @@ impl Inbox {
         }
         let (pts, qts, _) = self.position();
         let hook = self.hook.as_ref().map(|h| h.settings());
-        Some(json!({ "pts": pts, "qts": qts, "date": self.date, "next": self.next, "allowed": self.allowed, "webhook": hook }).to_string())
+        Some(json!({ "pts": pts, "qts": qts, "date": self.date, "at": utils::wall() as i64, "next": self.next, "allowed": self.allowed, "webhook": hook }).to_string())
     }
 
     pub fn wants(&self, kind: &str) -> bool {
@@ -424,6 +558,7 @@ impl Inbox {
         self.unfinished.clear();
         for (place, line) in &mut self.lines {
             (line.pts, line.behind, line.wanted, line.gap_since) = (0, 0, *place == COMMON, None);
+            (line.newest, line.unplaced) = (0, None);
             line.waiting.clear();
             line.still.clear();
             if *place > COMMON {
@@ -431,7 +566,7 @@ impl Inbox {
             }
         }
         self.remove_first(self.queue.len());
-        (self.changed, self.date) = (true, 0);
+        (self.changed, self.date, self.since, self.counted) = (true, 0, 0, Counted::default());
         self.news.notify_one();
         self.next
     }

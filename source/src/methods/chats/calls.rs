@@ -6,20 +6,85 @@
 use super::info::full;
 use crate::accounts::peers::chat_id_of;
 use crate::accounts::{Account, ApiError};
-use crate::constants::methods::PAGE;
-use crate::methods::errors::plainly;
-use crate::methods::params::{people, target, Params};
-use crate::methods::set;
-use crate::methods::table::{listed, picked};
+use crate::constants::methods::{PAGE, VIDEO_CHAT_GONE};
+use crate::methods::errors::{name_in, plainly, unchanged};
+use crate::methods::feed::peer_of;
+use crate::methods::params::{people, person, target, Params};
+use crate::methods::table::{listed, picked, text_of};
+use crate::methods::{agreed, set};
 use crate::shapes;
+use crate::updates::kinds::video_chat_message;
 use crate::utils;
 use serde_json::{json, Value};
 use std::rc::Rc;
 
 async fn running(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
-    let chat = target(me, params, "chat_id").await?;
+    running_in(me, target(me, params, "chat_id").await?).await
+}
+
+async fn running_in(me: &Rc<Account>, chat: i64) -> Result<Value, ApiError> {
     let call = full(me, chat).await?.0["call"].take();
     if call.is_object() { Ok(call) } else { Err(ApiError::bad("the chat has no video chat.")) }
+}
+
+async fn inside(me: &Rc<Account>, params: &Params, method: &str, ask: &mut Value) -> Result<Value, ApiError> {
+    let chat = target(me, params, "chat_id").await?;
+    let known = me.inbox.borrow().memory.room_of(chat);
+    ask["call"] = match &known {
+        Some(call) => call.clone(),
+        None => running_in(me, chat).await?,
+    };
+    let mut answer = me.call(method, ask).await;
+    if known.is_some() && answer.as_ref().is_err_and(|e| VIDEO_CHAT_GONE.contains(&name_in(e))) {
+        me.inbox.borrow_mut().memory.room_closed(&ask["call"]);
+        let now = running_in(me, chat).await?;
+        if now["id"] != ask["call"]["id"] {
+            ask["call"] = now;
+            answer = me.call(method, ask).await;
+        }
+    }
+    unchanged(answer).map_err(|e| plainly(e, ""))
+}
+
+pub async fn send(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
+    let random_id = utils::random_id();
+    let mut ask = json!({ "random_id": random_id, "message": text_of(me, params, "text", "parse_mode", "entities")? });
+    if params.get("sender_chat_id").is_some() {
+        ask["send_as"] = target(me, params, "sender_chat_id").await?.into();
+    }
+    let answer = inside(me, params, "phone.sendGroupCallMessage", &mut ask).await?;
+    let all = || answer["updates"].as_array().into_iter().flatten();
+    let id = all().find(|u| u["_"] == "updateMessageID" && u["random_id"] == random_id).map(|u| u["id"].clone());
+    let found = all().filter(|u| u["_"] == "updateGroupCallMessage").find(|u| id.as_ref().is_none_or(|id| u["message"]["id"] == *id));
+    if let Some(found) = found {
+        return Ok(video_chat_message(me, &found["call"], &found["message"]));
+    }
+    let from = peer_of(ask["send_as"].as_i64().unwrap_or(me.id));
+    let made = json!({ "id": id, "from_id": from, "date": utils::wall() as i64, "message": ask["message"] });
+    Ok(video_chat_message(me, &ask["call"], &made))
+}
+
+pub async fn delete(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
+    let mut ask = json!({ "messages": params.ids("message_ids")?, "report_spam": params.flag("report_spam") });
+    inside(me, params, "phone.deleteGroupCallMessages", &mut ask).await.map(agreed)
+}
+
+pub async fn delete_all(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
+    let mut ask = json!({ "participant": person(me, params, "user_id").await?, "report_spam": params.flag("report_spam") });
+    inside(me, params, "phone.deleteGroupCallParticipantMessages", &mut ask).await.map(agreed)
+}
+
+pub async fn settings(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
+    let mut ask = json!({});
+    for (name, there) in [("allow_messages", "messages_enabled"), ("mute_new_members", "join_muted")] {
+        if params.get(name).is_some() {
+            ask[there] = params.flag(name).into();
+        }
+    }
+    if ask.as_object().is_some_and(|all| all.is_empty()) {
+        return Err(ApiError::bad("no setting was given."));
+    }
+    inside(me, params, "phone.toggleGroupCallSettings", &mut ask).await.map(agreed)
 }
 
 pub async fn start(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {

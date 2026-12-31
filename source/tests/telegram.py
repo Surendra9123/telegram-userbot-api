@@ -173,6 +173,8 @@ class World:
         self.slow_dialogs, self.lost_most = 0, float("inf")
         self.salt, self.ahead, self.order = 77, 0, []
         self.slice, self.too_long, self.muted = 100, False, False
+        self.limits, self.is_strict = set(), False
+        self.gives_current, self.hidden, self.newest, self.look_again = False, lambda person, update: False, 0, 30
         self.servers, self.told_proxies, self.homes = [], set(), HOMES
         self.parts, self.files, self.tickets, self.photo_dc, self.trouble = {}, {}, {}, None, {}
         self.totals = {}
@@ -469,6 +471,8 @@ class World:
     def tell_room(self, room, update, sender=None, but=None):
         for person in self.members(room):
             seen = update
+            if self.hidden(person, update):
+                continue
             if person is sender and "message" in update:
                 seen = dict(update, message=dict(update["message"], out=True))
             self.push(person, self.wrap(person, [seen], [sender] if sender else [], [room]), but)
@@ -617,7 +621,7 @@ class World:
             return self.send_media(session, person, q)
         if name == "messages.uploadMedia":
             return self.media(person, q["media"])
-        if name in ("messages.getMessages", "channels.getMessages"):
+        if name in ("messages.getMessages", "channels.getMessages") and (not self.counter or all(i["_"] == "inputMessageID" for i in q["id"])):
             return self.messages(person, q)
         if not session.quiet and (not self.counter or name.startswith("updates.")):
             session.listening = True
@@ -641,6 +645,9 @@ class World:
         if name == "updates.getState":
             return {"_": "updates.state", "pts": person.pts, "qts": self.counter.qts.get(person.id, 0) if self.counter else 0, "date": now, "seq": 0, "unread_count": 0}
         if name == "updates.getDifference":
+            if not q["date"]:
+                self.calls["empty date"] += 1
+                raise Refusal(400, "DATE_EMPTY")
             return self.difference(person, q, now)
         if name == "updates.getChannelDifference":
             self.asked.append((round(time.time() % 1000, 3), q["pts"], self.find(q["channel"], person).pts))
@@ -688,7 +695,9 @@ class World:
 
     def split(self, updates):
         new = [u["message"] for u in updates if u["_"].startswith("updateNew")]
-        return new, [u for u in updates if not u["_"].startswith("updateNew")]
+        ids = {m["id"] for m in new}
+        current = {u["message"]["id"]: u["message"] for u in updates if u["_"].startswith("updateEdit") and u["message"]["id"] in ids and self.gives_current}
+        return [{**m, **current.get(m["id"], {})} for m in new], [u for u in updates if not u["_"].startswith("updateNew") and u.get("message", {}).get("id") not in current]
 
     def difference(self, person, q, now):
         missed = [u for u in person.log if u["pts"] > q["pts"]]
@@ -709,18 +718,20 @@ class World:
 
     def room_difference(self, person, room, q):
         missed = [u for u in room.log if u["pts"] > q["pts"]]
-        if getattr(self, "room_too_long", False) and missed:
+        self.limits.add((bool(person.token), q["limit"]))
+        if getattr(self, "room_too_long", False) and missed or self.is_strict and room.pts - q["pts"] > q["limit"]:
             self.room_too_long = False
             no = {"_": "peerNotifySettings"}
             dialog = {"_": "dialog", "peer": {"_": "peerChannel", "channel_id": room.id}, "top_message": 1, "read_inbox_max_id": 0, "read_outbox_max_id": 0, "unread_count": 0, "unread_mentions_count": 0,
                       "unread_reactions_count": 0, "unread_poll_votes_count": 0, "notify_settings": no, "pts": room.pts}
-            return {"_": "updates.channelDifferenceTooLong", "final": True, "dialog": dialog, "messages": [], "chats": [room.chat(person)], "users": []}
+            newest = self.split(room.log)[0][-self.newest:] if self.newest else []
+            return {"_": "updates.channelDifferenceTooLong", "final": True, "dialog": dialog, "messages": newest[::-1], "chats": [room.chat(person)], "users": [p.user(person) for p in self.people.values()] if newest else []}
         if not missed:
-            return {"_": "updates.channelDifferenceEmpty", "final": True, "pts": room.pts, "timeout": 30}
+            return {"_": "updates.channelDifferenceEmpty", "final": True, "pts": room.pts, "timeout": self.look_again}
         part = missed[:min(self.slice, q["limit"])]
-        new, others = self.split(part)
+        new, others = self.split([u for u in part if not self.hidden(person, u)])
         mine = [dict(m, out=True) if m.get("from_id", {}).get("user_id") == person.id else m for m in new]
-        out = {"_": "updates.channelDifference", "pts": part[-1]["pts"], "timeout": 30, "new_messages": mine, "other_updates": others, "chats": [room.chat(person)], "users": [p.user(person) for p in self.people.values() if not getattr(self, "only_named", False) or f"'user_id': {p.id}" in str(mine)]}
+        out = {"_": "updates.channelDifference", "pts": part[-1]["pts"], "timeout": self.look_again, "new_messages": mine, "other_updates": others, "chats": [room.chat(person)], "users": [p.user(person) for p in self.people.values() if not getattr(self, "only_named", False) or f"'user_id': {p.id}" in str(mine)]}
         if len(part) == len(missed):
             out["final"] = True
         return out

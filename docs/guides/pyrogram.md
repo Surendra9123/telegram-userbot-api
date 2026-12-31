@@ -43,6 +43,8 @@ from pyrogram.types import *
 
 Names, parameters, defaults and behaviour are those of Kurigram 2.2.28: handler groups, `StopPropagation`, plugins, the Markdown with `**`, `__`, `--`, `~~` and `||`, `message.text.markdown`, bound methods such as `message.reply_text`, and the classes of all errors. A `FloodWait` of up to 10 seconds is waited for, a longer one is raised. `sleep_threshold` changes that, for the client or for one `invoke`.
 
+Two attributes are added to every error. `outcome_unknown` is `True` if the connection broke off after the request was on its way, so nobody can say whether Telegram carried it out. Look before you repeat it, or a message may be there twice. `proxy_refused` is `True` if the [proxy](guide:proxies) itself said no, so waiting does not help. The classes stay the same: both come as `ServiceUnavailable` or `InternalServerError`.
+
 The rest of this documentation is about the package's own `Client`, which has fewer names and [actions](guide:actions).
 
 ## One program for all bots

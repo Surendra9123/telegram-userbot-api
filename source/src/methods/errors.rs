@@ -11,7 +11,7 @@ pub fn unknown_number() -> ApiError {
     ApiError::new(500, "Internal Server Error: the message was sent, but Telegram did not describe it.")
 }
 
-fn name_in(e: &ApiError) -> &str {
+pub fn name_in(e: &ApiError) -> &str {
     e.raw.split_once(' ').map_or_else(|| e.text.rsplit(": ").next().unwrap_or(""), |(_, name)| name)
 }
 
@@ -29,6 +29,7 @@ pub fn plainly(e: ApiError, what: &str) -> ApiError {
         "USER_NOT_PARTICIPANT" => "user is not a member of the chat".into(),
         "USER_ID_INVALID" | "PARTICIPANT_ID_INVALID" | "USER_INVALID" => "user not found".into(),
         "CHAT_ABOUT_NOT_MODIFIED" => "chat description is not modified".into(),
+        "GROUPCALL_JOIN_MISSING" => "this account has to be in the video chat to do that.".into(),
         "INVITE_HASH_EMPTY" | "INVITE_HASH_INVALID" | "INVITE_HASH_EXPIRED" => "the invite link is wrong or has expired.".into(),
         _ => return friendly(e, "text"),
     };

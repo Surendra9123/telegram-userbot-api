@@ -63,7 +63,7 @@ impl Drop for Pass {
 fn sent_by(method: &str, params: &Value) -> u64 {
     let length = |name: &str| params[name].as_array().map_or(1, Vec::len) as u64;
     match method {
-        "messages.sendMessage" | "messages.sendMedia" | "messages.sendInlineBotResult" | "messages.startBot" => 1,
+        "messages.sendMessage" | "messages.sendMedia" | "messages.sendInlineBotResult" | "messages.startBot" | "phone.sendGroupCallMessage" => 1,
         "messages.sendMultiMedia" => length("multi_media"),
         "messages.forwardMessages" | "messages.sendScheduledMessages" | "messages.sendQuickReplyMessages" => length("id"),
         _ => params["query"]["_"].as_str().map_or(0, |inner| sent_by(inner, &params["query"])),

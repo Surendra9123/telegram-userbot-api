@@ -55,6 +55,7 @@ struct Update<'a> {
     body: &'a Value,
     me: i64,
     round: u64,
+    stub: Option<&'a str>,
     words: OnceCell<&'a str>,
     small: OnceCell<String>,
     named: RefCell<Vec<(Vec<String>, Option<(&'a str, String)>)>>,
@@ -127,8 +128,15 @@ fn known_or<T>(all: &'static std::thread::LocalKey<RefCell<HashMap<String, Weak<
 }
 
 impl<'a> Update<'a> {
-    fn new(body: &'a Value, me: i64) -> Self {
-        Update { body, me, round: ROUND.replace(ROUND.get() + 2) + 2, words: OnceCell::new(), small: OnceCell::new(), named: RefCell::default() }
+    fn new(body: &'a Value, me: i64, stub: Option<&'a str>) -> Self {
+        Update { body, me, stub, round: ROUND.replace(ROUND.get() + 2) + 2, words: OnceCell::new(), small: OnceCell::new(), named: RefCell::default() }
+    }
+
+    fn is_open(&self, path: &[Box<str>]) -> bool {
+        self.stub.is_some_and(|stub| match path {
+            [first, field, ..] if &**first == stub => !["message_id", "chat"].contains(&&**field),
+            _ => false,
+        })
     }
 
     fn words(&self) -> &'a str {
@@ -202,6 +210,7 @@ impl Rule {
         let sure = |yes: bool| if yes { Answer::Yes } else { Answer::No };
         let nearly = |yes: bool| if yes && !alone { Answer::Ask } else { sure(yes) };
         match self {
+            Rule::There(path) | Rule::In(path, _) | Rule::Who(path, ..) if update.is_open(path) => Answer::Ask,
             Rule::There(path) => sure(at(body, path).is_some_and(|v| !v.is_null())),
             Rule::In(path, wanted) => sure(at(body, path).is_some_and(|v| wanted.contains(v))),
             Rule::Who(path, ids, names, myself) => sure(at(body, path).is_some_and(|who| {
@@ -288,10 +297,15 @@ impl Handlers {
         self.all.iter().find(|h| h.id == id).cloned()
     }
 
+    pub fn may_want(&self, me: i64, kind: &str, body: &Value, stub: &str) -> bool {
+        let update = Update::new(body, me, Some(stub));
+        self.all.iter().filter(|h| h.kinds.iter().any(|k| k == kind)).any(|h| h.rule.look(&update, h.alone) != Answer::No)
+    }
+
     pub fn sort(&self, me: i64, kind: &str, body: &Value) -> Found {
         let mut out = Found::default();
         let mut done = None;
-        let update = Update::new(body, me);
+        let update = Update::new(body, me, None);
         for handler in self.all.iter().filter(|h| h.kinds.iter().any(|k| k == kind)) {
             let group = Some(handler.group);
             if done == group {

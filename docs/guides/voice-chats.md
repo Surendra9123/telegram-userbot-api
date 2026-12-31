@@ -31,4 +31,6 @@ It says which raw updates `on_raw_update` gets, by name or by class, such as `ra
 
 ## Without music
 
-To start, end or set up a video chat no other library is needed. The methods are under [Calls and video chats](page:methods#calls).
+To start, end or set up a video chat, and to read and write the messages in it, no other library is needed. See [Video chats](guide:video-chats).
+
+In a group call that belongs to no chat the messages are encrypted. They only come as the raw update `UpdateGroupCallEncryptedMessage`.

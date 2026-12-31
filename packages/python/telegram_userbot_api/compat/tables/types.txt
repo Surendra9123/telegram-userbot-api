@@ -511,6 +511,8 @@ Folder() id<folder_id name entities:[MessageEntity] animate_custom_emoji icon<ic
 FolderInviteLink() invite_link name chat_ids:@ids_of<chats
 FoundContacts() my_results:[Chat]<my_chats global_results:[Chat]<chats
 GlobalPrivacySettings() archive_and_mute_new_chats keep_unmuted_chats_archived keep_chats_from_folders_archived show_read_date allow_new_chats_from_unknown_users incoming_paid_message_star_count show_gift_button accepted_gift_types:AcceptedGiftTypes
+DeletedVideoChatMessages(Update) message_ids video_chat_id chat:Chat
+VideoChatMessage(Update) id<message_id video_chat_id chat:Chat from_user:User<from sender_chat:Chat date:date text:@text entities:@entities is_from_admin outgoing:flag paid_star_count
 GroupCallMember() chat:@who date:date active_date:date volume can_self_unmute is_muted is_left is_just_joined is_muted_by_you<is_muted_by_me is_volume_by_admin<is_volume_set_by_admin is_self<is_me is_video_joined<has_joined_video is_hand_raised is_video_enabled<has_video is_screen_sharing_enabled<has_screen
 HistoryCleared()
 PhoneCallEnded() id is_video reason:e.PhoneCallDiscardReason duration

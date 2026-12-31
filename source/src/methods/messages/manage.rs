@@ -10,6 +10,7 @@ use crate::accounts::peers::channel_id;
 use crate::accounts::{Account, ApiError};
 use crate::constants::methods::MESSAGES_AT_ONCE;
 use crate::constants::names::CHAT_ACTIONS;
+use crate::constants::updates::{LONGEST_WATCH, USUAL_WATCH, WATCHED_CHATS};
 use crate::methods::chats::info;
 use crate::methods::errors::{plainly, unchanged};
 use crate::methods::params::{target, Params};
@@ -108,6 +109,21 @@ pub async fn read(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> 
         _ => me.call("messages.readHistory", &json!({ "peer": chat, "max_id": last })).await,
     };
     answer.map_err(|e| plainly(e, "read"))?;
+    Ok(true.into())
+}
+
+pub async fn watch(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
+    let seconds = params.int("seconds").unwrap_or(USUAL_WATCH);
+    if !(0..=LONGEST_WATCH).contains(&seconds) {
+        return Err(ApiError::bad(format!("seconds must be 0 to {LONGEST_WATCH}.")));
+    }
+    let chat = target(me, params, "chat_id").await?;
+    let place = channel_id(chat).ok_or_else(|| ApiError::bad("only supergroups and channels can be watched. Telegram sends everything of other chats by itself."))?;
+    let mut inbox = me.inbox.borrow_mut();
+    if seconds > 0 && !inbox.watches(place) && inbox.watched() >= WATCHED_CHATS {
+        return Err(ApiError::bad(format!("{WATCHED_CHATS} chats are watched already. End one of them with seconds=0.")));
+    }
+    inbox.watch(place, seconds as f64);
     Ok(true.into())
 }
 

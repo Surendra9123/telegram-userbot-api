@@ -150,6 +150,14 @@ class ChatJoinRequest:
         return self._client.decline_chat_join_request(self.chat.id, self.from_user.id)
 
 
+class VideoChatMessage:
+    def answer(self, text: str, **more: Any) -> Any:
+        return self._client.send_video_chat_message(self.chat.id, text, **more)
+
+    def delete(self, report_spam: Any = None) -> Any:
+        return self._client.delete_video_chat_messages(self.chat.id, self.id, report_spam=report_spam)
+
+
 class ActiveSession:
     def reset(self) -> Any:
         return self._client.reset_session(self.id)

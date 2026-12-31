@@ -27,6 +27,12 @@ pub struct Phone {
     user: i64,
 }
 
+struct Room {
+    chat: i64,
+    call: Value,
+    is_story: bool,
+}
+
 #[derive(Default)]
 struct Away {
     since: Option<f64>,
@@ -43,6 +49,45 @@ pub struct Memory {
     pub is_up: bool,
     away: Away,
     albums: HashMap<(i64, String), (f64, Vec<Value>)>,
+    rooms: HashMap<i64, Room>,
+}
+
+impl Memory {
+    pub fn room_opened(&mut self, chat: i64, call: &Value, is_story: bool) {
+        let (Some(id), Some(hash)) = (call["id"].as_i64().filter(|_| chat != 0), call["access_hash"].as_i64()) else { return };
+        if self.rooms.len() >= REMEMBERED_CALLS {
+            self.rooms.clear();
+        }
+        self.rooms.retain(|other, room| *other == id || room.chat != chat || room.is_story != is_story);
+        self.rooms.insert(id, Room { chat, call: json!({ "_": "inputGroupCall", "id": id, "access_hash": hash }), is_story });
+    }
+
+    pub fn room_of(&self, chat: i64) -> Option<Value> {
+        self.rooms.values().find(|room| room.chat == chat && !room.is_story).map(|room| room.call.clone())
+    }
+
+    pub fn room_closed(&mut self, call: &Value) {
+        call["id"].as_i64().and_then(|id| self.rooms.remove(&id));
+    }
+
+    fn chat_with(&self, call: &Value) -> Option<i64> {
+        call["id"].as_i64().and_then(|id| self.rooms.get(&id)).map(|room| room.chat)
+    }
+}
+
+pub fn note_room(me: &Account, update: &Value) {
+    let (call, memory) = (&update["call"], &mut me.inbox.borrow_mut().memory);
+    if call["_"] == "groupCall" {
+        memory.room_opened(place(update), call, update["live_story"] == true);
+    } else {
+        memory.room_closed(call);
+    }
+}
+
+pub fn note_room_in(me: &Account, full: &Value) {
+    let id = full["id"].as_i64().unwrap_or(0);
+    let chat = if full["_"] == "channelFull" { -CHANNEL_BASE - id } else { -id };
+    me.inbox.borrow_mut().memory.room_opened(chat, &full["call"], false);
 }
 
 pub fn others(me: &Account, name: &str, update: &Value, state: Value) {
@@ -271,6 +316,12 @@ fn shaped(me: &Account, kind: &str, name: &str, update: &Value, state: &Value) -
         }
         "call" => return call(me, &update["phone_call"]).into_iter().collect(),
         "video_chat" => video_chat(me, update),
+        "video_chat_message" => return vec![video_chat_message(me, &update["call"], &update["message"])],
+        "deleted_video_chat_messages" => {
+            let mut out = in_room(me, &update["call"]);
+            out["message_ids"] = update["messages"].clone();
+            return vec![out];
+        }
         "message_views" => {
             let mut out = json!({ "chat": chat(), "message_id": update["id"] });
             copy(&mut out, "views", &update["views"]);
@@ -432,6 +483,32 @@ fn video_chat(me: &Account, update: &Value) -> Value {
     for (name, there) in [("title", "title"), ("member_count", "participants_count"), ("start_date", "schedule_date"), ("duration", "duration")] {
         copy(&mut out, name, &call[there]);
     }
+    if call["_"] == "groupCall" && call["min"] != true {
+        out["are_messages_allowed"] = (call["messages_enabled"] == true).into();
+        copy(&mut out, "paid_message_star_count", &call["send_paid_messages_stars"]);
+    }
+    out
+}
+
+fn in_room(me: &Account, call: &Value) -> Value {
+    let mut out = json!({ "video_chat_id": call["id"].to_string() });
+    if let Some(chat) = me.inbox.borrow().memory.chat_with(call) {
+        out["chat"] = me.peers.borrow().chat(chat);
+    }
+    out
+}
+
+pub fn video_chat_message(me: &Account, call: &Value, message: &Value) -> Value {
+    let (mut out, peers) = (in_room(me, call), me.peers.borrow());
+    let (from, words) = (chat_id_of(&message["from_id"]).unwrap_or(0), &message["message"]);
+    out["message_id"] = message["id"].clone();
+    shapes::who(&mut out, from, &peers, ["from", "sender_chat"]);
+    (out["date"], out["text"]) = (message["date"].clone(), words["text"].as_str().unwrap_or("").into());
+    if words["entities"].as_array().is_some_and(|all| !all.is_empty()) {
+        out["entities"] = from_telegram(&words["entities"], &peers);
+    }
+    (out["is_from_admin"], out["outgoing"]) = ((message["from_admin"] == true).into(), (from == me.id).into());
+    copy(&mut out, "paid_star_count", &message["paid_message_stars"]);
     out
 }
 

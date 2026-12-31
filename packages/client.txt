@@ -129,7 +129,10 @@ user_updated: Somebody has changed name, username, phone number or emoji status.
 user_blocked (users): You have blocked or unblocked somebody.
 call (users): A phone call rings, was accepted or has ended.
 video_chat: A video chat in a group has started, changed or ended.
+video_chat_message (users): Somebody has written a message inside a video chat you are in.
+deleted_video_chat_messages (users): Messages inside a video chat were deleted.
 new_login (users): Somebody has logged in to your account.
+updates_missed: Telegram has left out some updates, so there is a gap.
 callback_query (bots): A button was pressed.
 inline_query (bots): Somebody asks in inline mode.
 chosen_inline_result (bots): Somebody has sent a result of the inline mode.

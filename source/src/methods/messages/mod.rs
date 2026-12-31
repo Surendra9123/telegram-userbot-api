@@ -99,6 +99,7 @@ pub async fn run(me: &Rc<Account>, method: &str, p: &Params) -> Result<Option<Va
         "searchmessages" => history::search(me, p).await?,
         "searchposts" => history::posts(me, p).await?,
         "readchathistory" => manage::read(me, p).await?,
+        "watchchat" => manage::watch(me, p).await?,
         "getmessagebylink" => links::by_link(me, p).await?,
         "getmessagelink" => links::link(me, p).await?,
         "getdiscussionmessage" => links::discussion(me, p).await?,

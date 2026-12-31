@@ -45,7 +45,7 @@ UPDATE_SHAPES = {
     "chat_member": "ChatMemberUpdated", "my_chat_member": "ChatMemberUpdated", "chat_join_request": "ChatJoinRequest", "poll": "Poll", "poll_answer": "Poll", "user_status": "User", "story": "Story",
     "message_reaction": "MessageReactionUpdated", "message_reaction_count": "MessageReactionCountUpdated", "chat_boost": "ChatBoostUpdated", "removed_chat_boost": "ChatBoostUpdated",
     "purchased_paid_media": "PurchasedPaidMedia", "business_connection": "BusinessConnection", "managed_bot": "ManagedBotUpdated", "widget_query": "WidgetQuery", "shared_widget_query": "SharedWidgetQuery",
-    "stopped_message_generation": "MessageGenerationStopped",
+    "stopped_message_generation": "MessageGenerationStopped", "video_chat_message": "VideoChatMessage", "deleted_video_chat_messages": "DeletedVideoChatMessages",
 }
 WITH_MESSAGE = ("callback_query",)
 
@@ -112,6 +112,8 @@ HANDLER_KINDS: Dict[str, Tuple[str, ...]] = {
     "WidgetQuery": ("widget_query",),
     "SharedWidgetQuery": ("shared_widget_query",),
     "StoppedMessageGeneration": ("stopped_message_generation",),
+    "VideoChatMessage": ("video_chat_message",),
+    "DeletedVideoChatMessages": ("deleted_video_chat_messages",),
     "RawUpdate": ("raw_update",),
     "Error": (),
     "Connect": (),

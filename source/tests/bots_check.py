@@ -69,11 +69,11 @@ async def errors():
     await app.start()
     await app.get_users(1001)
     note("up")
-    while (await asyncio.get_running_loop().run_in_executor(None, sys.stdin.readline)).strip() == "go":
+    while (what := (await asyncio.get_running_loop().run_in_executor(None, sys.stdin.readline)).strip()) in ("go", "link"):
         try:
-            await app.send_message(1001, "x")
+            await (app.send_message(1001, "x") if what == "go" else app.create_chat_invite_link(-1000000000501))
         except Exception as problem:
-            note("error", [type(problem).__name__, getattr(problem, "value", None) if "Wait" in type(problem).__name__ else None, [k.__name__ for k in type(problem).__mro__ if k.__module__.endswith("errors")]])
+            note("error", [type(problem).__name__, getattr(problem, "value", None) if "Wait" in type(problem).__name__ else None, [k.__name__ for k in type(problem).__mro__ if k.__module__.endswith("errors")], [problem.outcome_unknown, problem.proxy_refused]])
     await app.stop()
 
 

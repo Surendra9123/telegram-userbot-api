@@ -15,12 +15,14 @@ use crate::accounts::peers::chat_id_of;
 use crate::accounts::{Account, ApiError, App};
 use crate::constants::accounts::LONGEST_WAIT;
 use crate::constants::telegram::{CHANNEL_BASE, TEST_SERVERS};
-use crate::constants::updates::{AROUND_MARK, BOT, CHANNEL_LIMIT, COMMON, COMPLETED_WITHIN, LONGEST_READER_REST, PLACE_LIMIT, QUERY, RETRY_MAX, SHOW_REFUSED_AFTER, STATE_MARK, USUAL_UPDATES};
+use crate::constants::updates::{AGAIN_MARK, AROUND_MARK, BOT, BOT_CHANNEL_LIMIT, CHANNEL_LIMIT, COMMON, COMPLETED_AT_ONCE, COMPLETED_WITHIN, LONGEST_READER_REST, MISSED, PLACE_LIMIT, POSITION_LOST, QUERY, RETRY_MAX, SHOW_REFUSED_AFTER, STATE_MARK, USUAL_UPDATES};
 use crate::engine::network::book;
+use crate::constants::methods::UNREADABLE;
 use crate::engine::session::Event;
 use crate::engine::pause;
 use crate::methods::params::{Files, Params};
 use crate::shapes::message::may_change_quietly;
+use crate::schema::Kind;
 use crate::storage::Change;
 use crate::utils::{self, log};
 use crate::methods;
@@ -55,7 +57,7 @@ fn on_event(me: &Rc<Account>, event: Event) {
         Event::KeyLost(key, why, is_sure) => me.key_lost(key, why, is_sure),
         Event::Updates(session, data) => {
             me.inbox.borrow_mut().heard = utils::now();
-            match me.app.schema.read_object(&data) {
+            match me.app.schema.read_readable(&Kind::Query, &data) {
                 Ok(value) => take(me, value, me.pool().first_up() == Some(session), false),
                 Err(e) => {
                     crate::warning!("[{}] An update cannot be read ({e}). Asking Telegram for it again.", me.id);
@@ -117,6 +119,9 @@ fn whole_message(short: &mut Value, me: i64) -> Value {
 }
 
 pub fn take(me: &Account, mut value: Value, first: bool, own: bool) {
+    if let Some(last) = value["seq"].as_i64() {
+        me.inbox.borrow_mut().count(value["seq_start"].as_i64().unwrap_or(last), last);
+    }
     match value["_"].as_str().unwrap_or("") {
         "updatesTooLong" => me.inbox.borrow_mut().line(COMMON).wanted = true,
         "updateShort" => one(me, value["update"].take(), first, own),
@@ -214,15 +219,37 @@ fn one(me: &Account, update: Value, first: bool, own: bool) {
         Some("updateDcOptions") => book::learn_more(me.home() > TEST_SERVERS, &update["dc_options"]),
         Some("updateConfig") => book::ask_again(me.home() > TEST_SERVERS),
         Some("updateChatDefaultBannedRights") => me.learn_rights(&update),
+        Some("updateGroupCall") => kinds::note_room(me, &update),
         _ => {}
     }
     if update["_"] == "updateChannelTooLong" {
         let mut inbox = me.inbox.borrow_mut();
+        let since = inbox.since;
         let line = inbox.line(place_of(&update));
         if line.pts == 0 {
             line.pts = update["pts"].as_i64().map_or(0, |pts| (pts - 1).max(1));
         }
-        line.wanted = line.pts > 0;
+        line.wanted = true;
+        if line.pts == 0 {
+            line.unplaced = Some(since);
+        }
+        return;
+    }
+    if update[UNREADABLE] == true {
+        let mut inbox = me.inbox.borrow_mut();
+        let since = inbox.since;
+        let line = inbox.line(place_of(&update));
+        (line.wanted, line.unplaced) = (true, line.unplaced.or(Some(since)));
+        return;
+    }
+    if update["_"] == "updatePtsChanged" {
+        if !first {
+            return;
+        }
+        crate::notice!("[{}] Telegram has numbered the updates anew. Asking for the position.", me.id);
+        let mut inbox = me.inbox.borrow_mut();
+        inbox.move_to(COMMON, 0);
+        inbox.line(COMMON).wanted = true;
         return;
     }
     if me.is_bot && update["qts"].is_i64() {
@@ -267,6 +294,11 @@ fn tell(me: &Account, place: i64, pts: Option<i64>, mut update: Value, held: boo
     crate::debug!("[{}] Telegram sent {name} {} of {}", me.id, pts.unwrap_or(0), named(place));
     let message = &update["message"];
     let id = message["id"].as_i64().filter(|_| name.starts_with("updateNew"));
+    if let Some(id) = id.filter(|_| place > COMMON) {
+        let mut inbox = me.inbox.borrow_mut();
+        let line = inbox.line(place);
+        line.newest = line.newest.max(id);
+    }
     let marks: Vec<Mark> = pts.map(|p| Mark::Pts(place, p)).into_iter().chain(id.map(|i| Mark::Message(place, i))).collect();
     if message["out"] == true || pts.is_some() && name.starts_with("updateDelete") {
         let mut inbox = me.inbox.borrow_mut();
@@ -286,7 +318,7 @@ fn tell(me: &Account, place: i64, pts: Option<i64>, mut update: Value, held: boo
         }
         marks.into_iter().for_each(|m| inbox.mark(m));
     }
-    let [state, mut around] = [STATE_MARK, AROUND_MARK].map(|name| update.as_object_mut().and_then(|u| u.remove(name)).unwrap_or_default());
+    let [state, mut around, again] = [STATE_MARK, AROUND_MARK, AGAIN_MARK].map(|name| update.as_object_mut().and_then(|u| u.remove(name)).unwrap_or_default());
     if me.inbox.borrow().wants("raw") {
         push(me, "raw", &update);
     }
@@ -306,7 +338,7 @@ fn tell(me: &Account, place: i64, pts: Option<i64>, mut update: Value, held: boo
         "updateEditMessage" | "updateEditChannelMessage" => "edited_message",
         name => return kinds::others(me, name, &update, state),
     };
-    let is_quiet = name.starts_with("updateEdit") && (message["edit_hide"] == true || !message["edit_date"].is_i64());
+    let is_quiet = name.starts_with("updateEdit") && (again == true || message["edit_hide"] == true || !message["edit_date"].is_i64());
     let content = || me.inbox.borrow().recent.content(chat_id_of(&message["peer_id"])?, message["id"].as_i64()?);
     let before = if is_quiet { content() } else { None };
     let Some(mut body) = me.message(message) else {
@@ -336,11 +368,18 @@ fn tell(me: &Account, place: i64, pts: Option<i64>, mut update: Value, held: boo
 fn push(me: &Account, kind: &str, body: &Value) {
     let chat = body["chat"]["id"].as_i64().or(body["message"]["chat"]["id"].as_i64());
     if let Some(chat) = chat.filter(|_| me.is_bot) {
+        let missing = missing_in(kind, body);
+        let handlers = me.inbox.borrow().handlers.clone();
+        if let (Some(stub), Some((_, handlers))) = (missing, handlers) {
+            if !handlers.may_want(me.id, kind, body, stub) {
+                return crate::debug!("[{}] {kind} fits no handler. The message behind it is not fetched.", me.id);
+            }
+        }
         let mut inbox = me.inbox.borrow_mut();
         if let Some(line) = inbox.unfinished.get_mut(&chat) {
             return line.push_back((kind.to_string(), body.clone()));
         }
-        if missing_in(kind, body).is_some() {
+        if missing.is_some() {
             inbox.unfinished.insert(chat, [(kind.to_string(), body.clone())].into());
             inbox.begun.push(chat);
             return inbox.news.notify_one();
@@ -360,27 +399,41 @@ fn missing_in(kind: &str, body: &Value) -> Option<&'static str> {
     }
 }
 
-async fn complete(me: &Rc<Account>, chat: i64, kind: &str, name: &str, body: &mut Value) -> Result<(), ApiError> {
-    let of_a_button = kind == "callback_query";
-    let id = if of_a_button { &body["message"]["message_id"] } else { &body["message_id"] }.clone();
-    let mut wanted = vec![json!({ "_": "inputMessageReplyTo", "id": id })];
-    if of_a_button {
-        wanted.push(json!({ "_": "inputMessageCallbackQuery", "id": id, "query_id": body["id"] }));
+fn is_of_button(kind: &str) -> bool {
+    kind == "callback_query"
+}
+
+async fn complete(me: &Rc<Account>, chat: i64, all: &mut [(String, Value)]) -> Result<(), ApiError> {
+    let mut wanted = Vec::new();
+    for (kind, body) in all.iter().filter(|(kind, body)| missing_in(kind, body).is_some()) {
+        if is_of_button(kind) {
+            let id = &body["message"]["message_id"];
+            wanted.push(json!({ "_": "inputMessageReplyTo", "id": id }));
+            wanted.push(json!({ "_": "inputMessageCallbackQuery", "id": id, "query_id": body["id"] }));
+        } else {
+            wanted.push(json!({ "_": "inputMessageReplyTo", "id": body["message_id"] }));
+        }
+    }
+    if wanted.is_empty() {
+        return Ok(());
     }
     let answer = match chat < -CHANNEL_BASE {
         true => me.call_within("channels.getMessages", &json!({ "channel": chat, "id": wanted }), COMPLETED_WITHIN).await?,
         false => me.call_within("messages.getMessages", &json!({ "id": wanted }), COMPLETED_WITHIN).await?,
     };
-    let found = |id: &Value| answer["messages"].as_array().into_iter().flatten().find(|m| m["id"] == *id && m["_"] != "messageEmpty");
-    let replied = found(&body[name]["message_id"]).filter(|_| !of_a_button);
-    if let Some(mut message) = replied.and_then(|m| me.message(m)) {
-        message.as_object_mut().map(|m| m.remove("reply_to_message"));
-        body[name] = message;
-    }
-    if of_a_button {
-        answer["messages"].as_array().into_iter().flatten().filter(|m| m["id"] != id).for_each(|m| drop(me.message(m)));
-        if let Some(message) = found(&id).and_then(|m| me.message(m)) {
-            body["message"] = message;
+    let messages = || answer["messages"].as_array().into_iter().flatten();
+    let found = |id: &Value| messages().find(|m| m["id"] == *id && m["_"] != "messageEmpty");
+    for (kind, body) in all {
+        let Some(name) = missing_in(kind, body) else { continue };
+        if is_of_button(kind) {
+            let id = body["message"]["message_id"].clone();
+            messages().filter(|m| m["id"] != id).for_each(|m| drop(me.message(m)));
+            if let Some(message) = found(&id).and_then(|m| me.message(m)) {
+                body["message"] = message;
+            }
+        } else if let Some(mut message) = found(&body[name]["message_id"]).and_then(|m| me.message(m)) {
+            message.as_object_mut().map(|m| m.remove("reply_to_message"));
+            body[name] = message;
         }
     }
     Ok(())
@@ -388,14 +441,24 @@ async fn complete(me: &Rc<Account>, chat: i64, kind: &str, name: &str, body: &mu
 
 async fn finish_line(me: Rc<Account>, chat: i64) {
     loop {
-        let next = me.inbox.borrow_mut().unfinished.get_mut(&chat).and_then(|line| line.pop_front());
-        let Some((kind, mut body)) = next else { break };
-        if let Some(name) = missing_in(&kind, &body) {
-            if let Err(e) = complete(&me, chat, &kind, name, &mut body).await {
-                crate::notice!("[{}] The message behind an update cannot be fetched: {}", me.id, e.text);
+        let mut next: Vec<(String, Value)> = match me.inbox.borrow_mut().unfinished.get_mut(&chat) {
+            Some(line) => {
+                let is_single = line.front().is_some_and(|(kind, _)| is_of_button(kind));
+                let more = line.iter().take(COMPLETED_AT_ONCE).take_while(|(kind, _)| !is_of_button(kind)).count();
+                line.drain(..if is_single { 1 } else { more }).collect()
             }
+            None => Vec::new(),
+        };
+        if next.is_empty() {
+            break;
         }
-        queue(&me, &kind, &body);
+        if let Err(e) = complete(&me, chat, &mut next).await {
+            let is_gone = e.raw.contains("MESSAGE_IDS_EMPTY");
+            crate::log_at!(if is_gone { log::DEBUG } else { log::NOTICE }, "[{}] The message behind an update cannot be fetched: {}", me.id, e.text);
+        }
+        for (kind, body) in &next {
+            queue(&me, kind, body);
+        }
     }
     let mut inbox = me.inbox.borrow_mut();
     inbox.unfinished.remove(&chat);
@@ -552,7 +615,7 @@ impl Drop for Ticket<'_> {
 async fn catch_up(me: Rc<Account>, place: i64) {
     let began = utils::now();
     let result = if place == COMMON { common(&me).await } else { channel(&me, place).await };
-    let failed = result.as_ref().err().map(|e| (e.wait as f64, e.wait > 0 || e.text.contains("Telegram answered")));
+    let failed = result.as_ref().err().map(|e| (e.wait as f64, e.wait > 0 || e.text.contains("Telegram answered") || e.is_unreadable()));
     let (ready, fails) = me.inbox.borrow_mut().caught_up(place, began, failed, RETRY_MAX);
     let of_bot = if place == COMMON { me.inbox.borrow_mut().caught_up(BOT, began, failed, RETRY_MAX).0 } else { Vec::new() };
     let took = (utils::now() - began) * 1000.0;
@@ -580,16 +643,20 @@ async fn common(me: &Rc<Account>) -> Result<usize, ApiError> {
     let mut count = 0;
     loop {
         let (pts, qts, date) = me.inbox.borrow_mut().position();
-        if pts == 0 {
+        if pts == 0 || date == 0 {
             let state = me.call("updates.getState", &json!({})).await?;
+            let early = [(COMMON, "pts", 0), (BOT, "qts", 1)].map(|(place, name, more)| (place, me.inbox.borrow_mut().take_early(place, whole_number(&state[name]) + more)));
             me.inbox.borrow_mut().set_position(&state, true);
+            for (place, steps) in early {
+                apply(me, place, steps);
+            }
             me.inbox.borrow_mut().skipped();
             me.load_dialogs().await?;
             save(me);
             return Ok(0);
         }
         let mut answer = match me.call("updates.getDifference", &json!({ "pts": pts, "qts": qts, "date": date })).await {
-            Err(e) if e.text.contains("PERSISTENT_TIMESTAMP_INVALID") || e.text.contains("PERSISTENT_TIMESTAMP_EMPTY") => {
+            Err(e) if POSITION_LOST.iter().any(|name| e.text.contains(name)) => {
                 crate::error!("[{}] Telegram no longer knows the position in the updates. Starting from the newest one.", me.id);
                 me.inbox.borrow_mut().move_to(COMMON, 0);
                 continue;
@@ -599,18 +666,29 @@ async fn common(me: &Rc<Account>) -> Result<usize, ApiError> {
         if me.closed.get() {
             return Ok(count);
         }
+        if me.inbox.borrow_mut().position().0 == 0 {
+            continue;
+        }
         let kind = answer["_"].as_str().unwrap_or("").to_string();
         match kind.as_str() {
             "updates.difference" | "updates.differenceSlice" => {
-                count += missed(me, COMMON, &mut answer);
                 let state = answer[if kind == "updates.difference" { "state" } else { "intermediate_state" }].take();
+                count += missed(me, COMMON, (pts, whole_number(&state["pts"])), &mut answer).0;
                 me.inbox.borrow_mut().set_position(&state, kind == "updates.difference");
             }
             "updates.differenceTooLong" => {
                 crate::warning!("[{}] Too many updates were missed. Telegram skips some of them.", me.id);
-                me.inbox.borrow_mut().fetched(COMMON, whole_number(&answer["pts"]), false);
+                let next = whole_number(&answer["pts"]);
+                tell_missed(me, COMMON, &[]);
+                count += missed(me, COMMON, (pts, next), &mut answer).0;
+                me.inbox.borrow_mut().fetched(COMMON, next, false);
             }
-            _ => me.inbox.borrow_mut().fetched(COMMON, pts, true),
+            _ => {
+                let mut inbox = me.inbox.borrow_mut();
+                inbox.fetched(COMMON, pts, true);
+                let last = whole_number(&answer["seq"]);
+                inbox.count_from(last);
+            }
         }
         save(me);
         if kind != "updates.differenceSlice" && kind != "updates.differenceTooLong" {
@@ -620,10 +698,79 @@ async fn common(me: &Rc<Account>) -> Result<usize, ApiError> {
     }
 }
 
-fn missed(me: &Rc<Account>, place: i64, answer: &mut Value) -> usize {
-    if me.inbox.borrow().is_skipping() {
-        return 0;
+fn tell_missed(me: &Account, place: i64, messages: &[Value]) {
+    if me.inbox.borrow().is_skipping() || !me.inbox.borrow().wants(MISSED) {
+        return;
     }
+    let mut out = json!({ "date": utils::wall() as i64 });
+    if place != COMMON {
+        out["chat"] = me.peers.borrow().chat(-CHANNEL_BASE - place);
+        let newest = me.inbox.borrow_mut().line(place).newest;
+        if newest > 0 {
+            out["after_message_id"] = newest.into();
+        }
+        if let Some(message) = messages.first() {
+            out["before_message_id"] = message["id"].clone();
+        }
+    }
+    push(me, MISSED, &out);
+}
+
+fn is_same(one: &Value, other: &Value) -> bool {
+    one["id"] == other["id"] && one["peer_id"] == other["peer_id"]
+}
+
+fn with_held(me: &Account, place: i64, (from, to): (i64, i64), answer: &mut Value) -> (bool, bool) {
+    let mut lists = ["new_messages", "other_updates"].map(|name| match answer[name].take() {
+        Value::Array(all) => all,
+        _ => Vec::new(),
+    });
+    let (held, count) = me.inbox.borrow().held_in(place, from, to);
+    let named = |update: &Value, start: &str| update["_"].as_str().is_some_and(|name| name.starts_with(start));
+    let edits = |all: &[Value], message: &Value| all.iter().any(|u| named(u, "updateEdit") && is_same(&u["message"], message));
+    let is_told = |mark: Mark| me.inbox.borrow().is_own(&mark);
+    let [news, others] = &mut lists;
+    let mut is_unseen = others.iter().any(|u| !held.iter().any(|h| h["pts"] == u["pts"]) && !is_told(Mark::Pts(place, whole_number(&u["pts"]))));
+    let (mut later, mut current) = (Vec::new(), Vec::new());
+    for message in news.iter_mut() {
+        let original = held.iter().find(|u| named(u, "updateNew") && is_same(&u["message"], message));
+        let was_told = original.is_none() && is_told(Mark::Message(place, whole_number(&message["id"])));
+        is_unseen |= original.is_none() && !was_told;
+        if message["edit_date"].is_i64() {
+            current.push(json!({ "id": message["id"], "peer_id": message["peer_id"] }));
+            let is_changed = original.is_some_and(|u| u["message"]["edit_date"] != message["edit_date"]);
+            if (is_changed || was_told && message["out"] != true) && !edits(others, message) {
+                let name = if place == COMMON { "updateEditMessage" } else { "updateEditChannelMessage" };
+                let mut update = json!({ "_": name, "message": message.clone() });
+                if was_told {
+                    update[AGAIN_MARK] = true.into();
+                }
+                later.push(update);
+            }
+        }
+        if let Some(original) = original {
+            *message = original["message"].clone();
+        }
+    }
+    for update in &held {
+        if named(update, "updateNew") && update["message"].is_object() && !news.iter().any(|m| is_same(m, &update["message"])) {
+            let at = news.iter().position(|m| whole_number(&m["id"]) > whole_number(&update["message"]["id"])).unwrap_or(news.len());
+            news.insert(at, update["message"].clone());
+        } else if named(update, "updateEdit") && !edits(others, &update["message"]) && !current.iter().any(|m| is_same(m, &update["message"])) {
+            later.push(update.clone());
+        }
+    }
+    others.extend(later);
+    let [news, others] = lists;
+    (answer["new_messages"], answer["other_updates"]) = (news.into(), others.into());
+    (is_unseen, count < to - from)
+}
+
+fn missed(me: &Rc<Account>, place: i64, between: (i64, i64), answer: &mut Value) -> (usize, bool, bool) {
+    if me.inbox.borrow().is_skipping() {
+        return (0, false, false);
+    }
+    let (is_unseen, has_hole) = with_held(me, place, between, answer);
     let (users, chats) = (answer["users"].take(), answer["chats"].take());
     let is_wanted = me.inbox.borrow().wants("raw_update");
     let whole = |mut update: Value| {
@@ -641,7 +788,7 @@ fn missed(me: &Rc<Account>, place: i64, answer: &mut Value) -> usize {
         }
     }
     if let Value::Array(updates) = answer["other_updates"].take() {
-        for update in updates.into_iter().map(whole) {
+        for update in updates.into_iter().filter(|u| u[UNREADABLE] != true || u["message"]["date"].is_i64()).map(whole) {
             let there = place_of(&update);
             if update["_"] == "updateChannelTooLong" || there != place && update["pts_count"].is_i64() || me.is_bot && update["query_id"].is_i64() && !update["qts"].is_i64() {
                 one(me, update, true, false);
@@ -651,17 +798,40 @@ fn missed(me: &Rc<Account>, place: i64, answer: &mut Value) -> usize {
             }
         }
     }
-    count
+    (count, is_unseen, has_hole)
+}
+
+async fn found_place(me: &Rc<Account>, place: i64) -> Result<bool, ApiError> {
+    let whole = match me.call("channels.getFullChannel", &json!({ "channel": -CHANNEL_BASE - place })).await {
+        Err(e) if e.code == 400 || e.code == 403 => {
+            crate::debug!("[{}] The position of channel {} cannot be fetched: {}", me.id, -CHANNEL_BASE - place, e.text);
+            me.inbox.borrow_mut().line(place).unplaced = None;
+            return Ok(false);
+        }
+        other => other?,
+    };
+    let newest = whole_number(&whole["full_chat"]["pts"]);
+    me.inbox.borrow_mut().move_to(place, (newest - i64::from(CHANNEL_LIMIT)).max(1));
+    Ok(newest > 0)
 }
 
 async fn channel(me: &Rc<Account>, place: i64) -> Result<usize, ApiError> {
     let mut count = 0;
+    let (unplaced, was_ahead) = {
+        let mut inbox = me.inbox.borrow_mut();
+        let line = inbox.line(place);
+        (line.unplaced.filter(|_| line.pts == 0), line.is_ahead())
+    };
+    if unplaced.is_some() && !found_place(me, place).await? {
+        return Ok(0);
+    }
+    me.inbox.borrow_mut().line(place).unplaced = None;
     loop {
         let pts = me.inbox.borrow_mut().line(place).fetched_to();
         if pts == 0 {
             return Ok(count);
         }
-        let ask = json!({ "channel": -CHANNEL_BASE - place, "filter": { "_": "channelMessagesFilterEmpty" }, "pts": pts, "limit": CHANNEL_LIMIT });
+        let ask = json!({ "channel": -CHANNEL_BASE - place, "filter": { "_": "channelMessagesFilterEmpty" }, "pts": pts, "limit": if me.is_bot { BOT_CHANNEL_LIMIT } else { CHANNEL_LIMIT } });
         let mut answer = match me.call("updates.getChannelDifference", &ask).await {
             Err(e) if e.code == 400 || e.code == 403 => {
                 crate::notice!("[{}] Channel {} gives no missed updates: {}", me.id, -CHANNEL_BASE - place, e.text);
@@ -673,15 +843,35 @@ async fn channel(me: &Rc<Account>, place: i64) -> Result<usize, ApiError> {
         if me.closed.get() || me.inbox.borrow_mut().line(place).fetched_to() == 0 {
             return Ok(count);
         }
-        let next = if answer["_"] == "updates.channelDifferenceTooLong" {
-            crate::warning!("[{}] Too many updates of channel {} were missed. Telegram skips some of them.", me.id, -CHANNEL_BASE - place);
-            whole_number(&answer["dialog"]["pts"])
-        } else {
-            count += missed(me, place, &mut answer);
-            whole_number(&answer["pts"])
-        };
+        let is_too_long = answer["_"] == "updates.channelDifferenceTooLong";
+        let next = whole_number(if is_too_long { &answer["dialog"]["pts"] } else { &answer["pts"] });
+        if is_too_long || unplaced.is_some() {
+            let name = if is_too_long { "messages" } else { "new_messages" };
+            let (newest, since) = {
+                let mut inbox = me.inbox.borrow_mut();
+                (inbox.line(place).newest, unplaced.unwrap_or(inbox.since))
+            };
+            let mut messages = answer[name].take().as_array_mut().map(std::mem::take).unwrap_or_default();
+            let since = since - i64::from(!is_too_long);
+            messages.retain(|m| m["_"] != "messageEmpty" && if newest > 0 { whole_number(&m["id"]) > newest } else { whole_number(&m["date"]) > since });
+            messages.sort_by_key(|m| whole_number(&m["id"]));
+            if is_too_long {
+                crate::warning!("[{}] Too many updates of channel {} were missed. Telegram skips some of them and gives the newest {} messages.", me.id, -CHANNEL_BASE - place, messages.len());
+                tell_missed(me, place, &messages);
+            }
+            (answer["new_messages"], answer["other_updates"]) = (messages.into(), Value::Null);
+        }
+        let (more, is_unseen, has_hole) = missed(me, place, (pts, next), &mut answer);
+        count += more;
         let last = answer["final"] == true || next <= pts;
-        me.inbox.borrow_mut().fetched(place, next, last);
+        let mut inbox = me.inbox.borrow_mut();
+        let line = inbox.line(place);
+        line.sparse = me.is_bot && !is_unseen && (line.sparse || has_hole && !was_ahead);
+        inbox.fetched(place, next, last);
+        if last {
+            inbox.looked(place, answer["timeout"].as_f64());
+        }
+        drop(inbox);
         save(me);
         if last {
             return Ok(count);

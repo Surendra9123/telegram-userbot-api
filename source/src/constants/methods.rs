@@ -51,3 +51,7 @@ pub const MOST_IN_ALBUM: usize = 10;
 pub const BIGGEST_WIDGET_DATA: u64 = 1 << 20;
 
 pub const DEEPEST_OBJECT: usize = 100;
+pub const MENDED_BYTES: usize = 64 << 20;
+pub const MENDING_TRIES: usize = 2000;
+pub const VIDEO_CHAT_GONE: [&str; 3] = ["GROUPCALL_INVALID", "GROUPCALL_FORBIDDEN", "GROUPCALL_ALREADY_DISCARDED"];
+pub const UNREADABLE: &str = "unreadable";

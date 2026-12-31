@@ -250,6 +250,10 @@ pub async fn run(me: &Rc<Account>, method: &str, p: &Params) -> Result<Option<Va
         "endvideochat" => calls::end(me, p).await?,
         "setvideochattitle" => calls::title(me, p).await?,
         "invitetovideochat" => calls::invite(me, p).await?,
+        "sendvideochatmessage" => calls::send(me, p).await?,
+        "deletevideochatmessages" => calls::delete(me, p).await?,
+        "deleteallvideochatmessages" => calls::delete_all(me, p).await?,
+        "setvideochatsettings" => calls::settings(me, p).await?,
         "declinecall" => calls::decline(me, p).await?,
         _ => return table::run(me, ROWS, method, p).await,
     }))

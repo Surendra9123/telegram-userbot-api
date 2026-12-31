@@ -114,6 +114,10 @@ impl ApiError {
     pub fn bad(text: impl std::fmt::Display) -> Self {
         ApiError::new(400, format!("Bad Request: {text}"))
     }
+
+    pub fn is_unreadable(&self) -> bool {
+        self.code == 500 && self.raw.is_empty() && !self.unsure
+    }
 }
 
 impl From<Failure> for ApiError {
@@ -558,8 +562,11 @@ impl Account {
             (whole, _) => self.pool().ask(whole.map_or(body, |w| w.1), way, limit).await.inspect_err(|e| self.look_at(key, e))?,
         };
         let kind = result_of(&self.app.schema, &def, params);
-        let answer = self.app.schema.read(&kind, &data).map_err(|e| ApiError::new(500, format!("Internal Server Error: {e}.")))?;
+        let answer = self.app.schema.read_readable(&kind, &data).map_err(|e| ApiError::new(500, format!("Internal Server Error: {e}.")))?;
         self.learn_from(&answer);
+        if answer["full_chat"]["call"].is_object() {
+            updates::kinds::note_room_in(self, &answer["full_chat"]);
+        }
         if ticket.is_some() && link.is_none() {
             let news = if answer["updates"].is_object() { &answer["updates"] } else { &answer };
             updates::take(self, news.clone(), false, true);
@@ -614,7 +621,7 @@ impl Account {
             Err(e) => return Err(ApiError::bad(format!("{e:?}"))),
         };
         let data = self.pool().ask(body, Way::Read, CALL_LIMIT).await?;
-        let answer = self.app.schema.read(&def.gives, &data).map_err(|e| ApiError::new(500, format!("Internal Server Error: {e}.")))?;
+        let answer = self.app.schema.read_readable(&def.gives, &data).map_err(|e| ApiError::new(500, format!("Internal Server Error: {e}.")))?;
         self.learn_from(&answer);
         Ok(answer)
     }

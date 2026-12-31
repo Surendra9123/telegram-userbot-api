@@ -203,6 +203,8 @@ pub fn add_action(out: &mut Out, message: &Value, chat: i64, sender: Option<i64>
         "messageActionPaymentSentMe" | "messageActionPaymentSent" => out.put("successful_payment", query::payment(action)),
         "messageActionPaymentRefunded" => out.put("refunded_payment", query::payment(action)),
         "messageActionWebViewDataSentMe" => out.put("web_app_data", json!({ "data": action["data"], "button_text": action["text"] })),
+        "messageActionWebViewDataSent" => out.copy("web_app_data_sent", action, "text"),
+        "messageActionBotInvite" => out.put("bot_invited_by", peers.user(action["inviter_id"].as_i64().unwrap_or(0))),
         "messageActionRequestedPeerSentMe" => {
             if let Some((name, about)) = query::shared(action) {
                 out.put(name, about);

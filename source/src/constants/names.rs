@@ -115,7 +115,7 @@ pub const TOP_CATEGORIES: [(&str, &str, &str); 8] = [
     ("forwards", "forward_users", "ForwardUsers"),
 ];
 
-pub const CHAT_ACTIONS: [(&str, &str); 14] = [
+pub const CHAT_ACTIONS: [(&str, &str); 15] = [
     ("typing", "sendMessageTypingAction"),
     ("cancel", "sendMessageCancelAction"),
     ("record_video", "sendMessageRecordVideoAction"),
@@ -130,6 +130,7 @@ pub const CHAT_ACTIONS: [(&str, &str); 14] = [
     ("upload_document", "sendMessageUploadDocumentAction"),
     ("upload_video_note", "sendMessageUploadRoundAction"),
     ("upload_voice", "sendMessageUploadAudioAction"),
+    ("speaking", "speakingInGroupCallAction"),
 ];
 
 pub const BUTTON_STYLES: [(&str, &str); 3] = [("primary", "bg_primary"), ("danger", "bg_danger"), ("success", "bg_success")];
@@ -443,7 +444,7 @@ pub const LONG_NUMBERS: [&str; 12] = ["id", "session_id", "event_id", "msg_id", 
 pub const PLACE_FIELDS: [(&str, &str); 6] =
     [("x_percentage", "x"), ("y_percentage", "y"), ("width_percentage", "w"), ("height_percentage", "h"), ("rotation_angle", "rotation"), ("corner_radius_percentage", "radius")];
 
-pub const UPDATE_KINDS: [(&str, &str); 78] = [
+pub const UPDATE_KINDS: [(&str, &str); 80] = [
     ("updateDeleteMessages", "deleted_messages"),
     ("updateDeleteChannelMessages", "deleted_messages"),
     ("updateMessageReactions", "message_reaction_count"),
@@ -473,6 +474,8 @@ pub const UPDATE_KINDS: [(&str, &str); 78] = [
     ("updateDraftMessage", "draft_message"),
     ("updatePhoneCall", "call"),
     ("updateGroupCall", "video_chat"),
+    ("updateGroupCallMessage", "video_chat_message"),
+    ("updateDeleteGroupCallMessages", "deleted_video_chat_messages"),
     ("updateChannelMessageViews", "message_views"),
     ("updateChannelMessageForwards", "message_views"),
     ("updateNewAuthorization", "new_login"),

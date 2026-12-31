@@ -32,6 +32,8 @@ class Schema:
             self.by_name[name] = entry
 
     def write(self, value):
+        if value["_"] == "unknown object":
+            return struct.pack("<I", 0xFEEDBEE1) + value["data"]
         name, number, fields, _, _ = self.by_name[value["_"]]
         known = {f for f, k, _ in fields if k != "#"} | {"_"}
         assert set(value) <= known, f"{name} has no {set(value) - known}"
