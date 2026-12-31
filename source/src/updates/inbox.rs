@@ -212,7 +212,7 @@ impl Counted {
 }
 
 impl Inbox {
-    pub fn load(is_bot: bool, state: &Value, channels: HashMap<i64, i32>, updates: Vec<Waiting>) -> Self {
+    pub fn load(is_bot: bool, state: &Value, channels: HashMap<i64, i32>, updates: Vec<Waiting>, rooms: Vec<(i64, String)>) -> Self {
         let number = |name: &str| state[name].as_i64().unwrap_or(0);
         let mut lines: HashMap<i64, Line> = channels.into_iter().map(|(id, pts)| (id, Line { pts: pts as i64, ..Line::default() })).collect();
         lines.insert(COMMON, Line { pts: number("pts"), wanted: true, ..Line::default() });
@@ -246,7 +246,7 @@ impl Inbox {
             heard: utils::now(),
             held: Vec::new(),
             recent: Recent::default(),
-            memory: Memory::default(),
+            memory: Memory::load(rooms),
             handlers: None,
             acts: Vec::new(),
             acting: 0,
@@ -556,6 +556,7 @@ impl Inbox {
         self.skipping = true;
         self.held.clear();
         self.unfinished.clear();
+        self.memory.rooms.forget_waiting();
         for (place, line) in &mut self.lines {
             (line.pts, line.behind, line.wanted, line.gap_since) = (0, 0, *place == COMMON, None);
             (line.newest, line.unplaced) = (0, None);

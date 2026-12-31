@@ -4,7 +4,6 @@
 // SPDX-License-Identifier: MIT
 
 use crate::accounts::{Account, ApiError};
-use crate::constants::methods::BUSINESS_LINKS_KEPT;
 use crate::constants::names::{BUSINESS_RIGHTS, CALLED_DIRECTLY};
 use crate::constants::telegram::WITH_BUSINESS_CONNECTION;
 use crate::engine::put_bytes;
@@ -63,11 +62,7 @@ pub fn rights(about: &Value) -> Value {
 
 pub fn learn(me: &Account, about: &Value) {
     let (Some(id), Some(dc), Some(user)) = (about["connection_id"].as_str(), about["dc_id"].as_i64(), about["user_id"].as_i64()) else { return };
-    let mut known = me.links.borrow_mut();
-    if known.len() >= BUSINESS_LINKS_KEPT {
-        known.clear();
-    }
-    known.insert(id.into(), Link { id: id.into(), dc: dc as i32, user });
+    me.links.borrow_mut().put(id.into(), Link { id: id.into(), dc: dc as i32, user });
 }
 
 pub fn shown(me: &Account, about: &Value) -> Value {

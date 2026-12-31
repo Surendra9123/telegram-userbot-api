@@ -679,6 +679,7 @@ user_updated: user_updated > UserUpdated
 user_blocked: user_blocked > UserBlocked
 call: call > Call
 video_chat: video_chat > VideoChat
+video_chat_member: video_chat_member > VideoChatMember
 video_chat_message: video_chat_message > VideoChatMessage
 deleted_video_chat_messages: deleted_video_chat_messages > DeletedVideoChatMessages
 new_login: new_login > NewLogin

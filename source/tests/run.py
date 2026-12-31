@@ -883,6 +883,8 @@ async def unheard():
         has(answer, {"text": f"round {round}"})
         same(4 < took < 9, True, f"{took:.1f} s until Telegram hears the program again: in time")
         await until(lambda: not before & world.conns, "a connection stays on which Telegram hears nothing", 5)
+        await until(lambda: len(world.conns) == len(before), "a connection does not come back", 5)
+        await asyncio.sleep(0.3)
         kept = set(world.conns)
         await asyncio.sleep(7)
         same(set(world.conns), kept, "good connections with many updates stay")
@@ -3710,7 +3712,7 @@ async def every_setting():
     for number, wanted in enumerate((text, "\n".join(l[1:] if l[1:].split("=")[0] in names else l for l in text.splitlines()))):
         program = Program(f"every_setting", world)
         open(program.folder + "/.env", "w").write(wanted)
-        await program.start()
+        await program.start(TEST_CACHE="usual")
         me = await program.login(world.people[1001])
         seen.append((await me("getLimits"))["limits"])
         if not number:
@@ -5070,6 +5072,7 @@ async def watched_chats():
     a.rooms |= {one.id for one in rooms}
     await world.start()
     [world.post(room, b, f"before {n}", quiet=True) for n in range(3)]
+    [world.post(one, b, "old", quiet=True) for one in rooms]
     await asyncio.sleep(1.1)
     solo = await Piped("watched_chats").start()
     await solo.login(world, a)
@@ -5102,6 +5105,14 @@ def video_chat(number=55, **more):
 
 def call_of(number=55):
     return {"_": "inputGroupCall", "id": 2 ** number, "access_hash": 9}
+
+
+def present(user=1002, **more):
+    return {"_": "groupCallParticipant", "peer": {"_": "peerUser", "user_id": user}, "date": 100, "source": user, **more}
+
+
+def came(*who, number=55):
+    return {"_": "updateGroupCallParticipants", "call": call_of(number), "participants": list(who), "version": 2}
 
 
 def spoken(id, words, by=BEN_HERE, number=55, entities=(), **more):
@@ -5187,6 +5198,195 @@ async def video_chat_messages():
 
 
 @test
+async def unknown_video_chats():
+    world, program, solo, a, b, room, news = await piped("unknown_video_chats")
+    rooms = [world.add(Room(620 + n, f"Room {n}")) for n in range(5)]
+    a.rooms |= {one.id for one in rooms}
+    [world.post(one, b, "old", quiet=True) for one in rooms]
+    for n, more in {1: {}, 2: {}, 3: {}, 4: {"call_not_empty": None}}.items():
+        rooms[n].more = {"call_active": True, "call_not_empty": True, **more}
+        world.office.look["full", 620 + n] = {"call": call_of(40 + n)}
+    kinds = ["video_chat", "video_chat_message", "deleted_video_chat_messages"]
+    same(await solo.ask("receiveUpdates", allowed_updates=kinds), True)
+    seen = lambda: [(kind, u[kind]) for _, u in solo.updates for kind in kinds if kind in u]
+    asked = lambda: (world.calls["messages.getDialogs"], world.calls["channels.getFullChannel"])
+    place = lambda n: {"chat": {"id": -BASE - 620 - n, "title": f"Room {n}"}, "video_chat_id": str(2 ** (40 + n))}
+    before = asked()
+    world.tell(a, spoken(1, "first", number=42), spoken(2, "second", number=42))
+    world.tell(a, {"_": "updateDeleteGroupCallMessages", "call": call_of(42), "messages": [1]}, spoken(3, "third", number=42))
+    await until(lambda: len(seen()) >= 4, "no messages")
+    same([(kind, body.get("text")) for kind, body in seen()], [("video_chat_message", "first"), ("video_chat_message", "second"), ("deleted_video_chat_messages", None), ("video_chat_message", "third")])
+    [has(body, place(2)) for _, body in seen()]
+    same(asked()[0] - before[0], 1, "one look at the list of chats")
+    assert asked()[1] - before[1] <= 3, "only chats with a video chat are asked"
+    world.ready = {"phone.sendGroupCallMessage": lambda person, q: world.wrap(person, [{"_": "updateMessageID", "id": 9, "random_id": q["random_id"]}])}
+    has(await solo.ask("sendVideoChatMessage", chat_id=-BASE - 622, text="an answer"), {"message_id": 9, **place(2)})
+
+    before = asked()
+    world.tell(a, spoken(4, "fourth", number=42))
+    await until(lambda: len(seen()) >= 5, "no fourth message")
+    has(seen()[4][1], {"text": "fourth", **place(2)})
+    same(asked(), before, "it is known now")
+    world.tell(a, spoken(5, "quiet room", number=44), spoken(6, "other room", number=43))
+    await until(lambda: len(seen()) >= 7, "no message of the other rooms")
+    [has(next(body for _, body in seen() if body.get("text") == text), place(n)) for text, n in (("quiet room", 4), ("other room", 3))]
+
+    world.tell(a, spoken(7, "from nowhere", number=50))
+    await until(lambda: len(seen()) >= 8, "a message without a chat is lost")
+    has(seen()[7][1], {"text": "from nowhere", "chat": None, "video_chat_id": str(2 ** 50)})
+    before, began = asked(), time.time()
+    [world.tell(a, spoken(8, f"again {n}", number=50 + n)) for n in range(3)]
+    await until(lambda: len(seen()) >= 11, "no more messages")
+    assert time.time() - began < 0.5, "it is not sought again at once"
+    same(asked(), before)
+    await asyncio.sleep(3.2)
+    rooms[0].more = {"call_active": True, "call_not_empty": True}
+    world.office.look["full", 620] = {"call": call_of(50)}
+    world.tell(a, spoken(9, "found later", number=50))
+    await until(lambda: len(seen()) >= 12, "not found later")
+    has(seen()[11][1], {"chat": {"id": -BASE - 620}})
+
+    await asyncio.sleep(2.2)
+    world.office.look["full", 621] = {"call": call_of(45)}
+    kinds.append("video_chat_member")
+    same(await solo.ask("receiveUpdates", allowed_updates=kinds), True)
+    before = asked()
+    world.tell(a, came(present(just_joined=True, muted=True), present(1003, muted=True, can_self_unmute=True), number=45))
+    world.tell(a, came({**present(left=True), "peer": {"_": "peerChannel", "channel_id": 502}}, number=45), spoken(20, "after them", number=45))
+    await until(lambda: len(seen()) >= 16, "nobody came")
+    same([(kind, body.get("status")) for kind, body in seen()[12:]], [("video_chat_member", "joined"), ("video_chat_member", "changed"), ("video_chat_member", "left"), ("video_chat_message", None)])
+    [has(body, {"chat": {"id": -BASE - 621, "title": "Room 1"}, "video_chat_id": str(2 ** 45)}) for _, body in seen()[12:]]
+    has(seen()[12][1], {"user": {"id": 1002, "first_name": "Ben"}, "sender_chat": None, "is_muted": True, "is_just_joined": True, "is_left": False, "date": 100})
+    has(seen()[13][1], {"can_self_unmute": True, "is_me": False})
+    has(seen()[14][1], {"user": None, "sender_chat": {"id": NEWS}, "is_left": True})
+    assert asked()[0] - before[0] <= 2 and asked()[1] - before[1] <= 5, "one search for all of them, and no chat twice"
+
+    await asyncio.sleep(2.2)
+    world.late_answers, began = {"messages.getDialogs": 4}, time.time()
+    world.tell(a, spoken(10, "Telegram is slow", number=51))
+    await asyncio.sleep(0.3)
+    world.tell(a, {"_": "updateGroupCall", "peer": {"_": "peerChannel", "channel_id": 501}, "call": video_chat(51)}, spoken(11, "started now", number=51))
+    await until(lambda: len(seen()) >= 19, "messages wait for ever")
+    assert 1.5 < time.time() - began < 3.5, "at most 2 seconds"
+    same([(kind, body["chat"]["id"], body.get("text")) for kind, body in seen()[16:]], [("video_chat_message", TEAM, "Telegram is slow"), ("video_chat", TEAM, None), ("video_chat_message", TEAM, "started now")])
+    same(len(seen()), 19, "each once")
+
+    world.late_answers = {}
+    world.tell(a, {"_": "updateGroupCall", "peer": {"_": "peerChannel", "channel_id": 501}, "call": {"_": "groupCallDiscarded", "id": 2 ** 51, "access_hash": 9, "duration": 60}})
+    await until(lambda: len(seen()) >= 20, "it is not over")
+    await solo.end()
+    solo = await Piped("unknown_video_chats", account=a.id).start()
+    same(await solo.ask("receiveUpdates", allowed_updates=kinds), True)
+    await asyncio.sleep(1.5)
+    before = asked()
+    world.tell(a, spoken(12, "after the restart", number=42), came(present(just_joined=True), number=45))
+    await until(lambda: len(seen()) >= 2, "nothing after the restart")
+    [has(body, wanted) for (_, body), wanted in zip(seen(), (place(2), {"chat": {"id": -BASE - 621}, "status": "joined"}))]
+    same(asked(), before, "the video chats are still known")
+    await solo.end()
+    return world, program
+
+
+@test
+async def kept_answers():
+    world, program, me, office = await club("kept_answers")
+    a = world.people[1001]
+    await program.change(CACHE_SECONDS=2)
+    count = lambda name: world.calls[name]
+    full, seat, names, topics = "channels.getFullChannel", "channels.getParticipant", "contacts.resolveUsername", "messages.getForumTopics"
+    before = count(full)
+    found = await asyncio.gather(*[me("getChat", chat_id=TEAM) for _ in range(30)])
+    assert all(one == found[0] for one in found) and found[0]["title"] == "Team"
+    [same(await me("getChat", chat_id=TEAM), found[0]) for _ in range(5)]
+    same(count(full) - before, 1, "one question for all of them")
+    await me("getChat", chat_id=NEWS)
+    same(count(full) - before, 2)
+    await me("setChatDescription", chat_id=TEAM, description="new")
+    [await me("getChat", chat_id=chat) for chat in (TEAM, NEWS, TEAM)]
+    same(count(full) - before, 3, "only the chat this account has changed is asked for again")
+    world.tell(a, {"_": "updateChannel", "channel_id": 501})
+    await asyncio.sleep(0.2)
+    [await me("getChat", chat_id=chat) for chat in (NEWS, TEAM, TEAM)]
+    same(count(full) - before, 4, "Telegram has told of a change")
+    await me("raw/channels.getFullChannel", channel=TEAM)
+    await me("getChat", chat_id=TEAM)
+    same(count(full) - before, 5, "raw requests always go to Telegram")
+    [await me("raw/channels.editTitle", channel=TEAM, title=title) for title in ("Other", "Team")]
+    await me("getChat", chat_id=TEAM)
+    same(count(full) - before, 6, "a raw request may have changed something")
+    await asyncio.sleep(2.1)
+    await me("getChat", chat_id=TEAM)
+    same(count(full) - before, 7, "2 seconds are over")
+
+    before = count(seat)
+    [has(await me("getChatMember", chat_id=TEAM, user_id=1002), {"status": "member"}) for _ in range(4)]
+    same(count(seat) - before, 1)
+    [has(await me("getChatMember", chat_id=NEWS, user_id=1003), {"status": "left"}) for _ in range(3)]
+    same(count(seat) - before, 4, "whoever is not there may come at any moment")
+    await me("banChatMember", chat_id=TEAM, user_id=1002)
+    has(await me("getChatMember", chat_id=TEAM, user_id=1002), {"status": "kicked"})
+
+    await asyncio.sleep(2.1)
+    before = count(full)
+    world.refuse[full] = [400, "CHANNEL_PRIVATE", 1]
+    await me("getChat", False, chat_id=TEAM)
+    has(await me("getChat", chat_id=TEAM), {"title": "Team"})
+    same(count(full) - before, 2, "an error is not kept")
+    await asyncio.sleep(2.1)
+    before = count(full)
+    world.refuse[full] = [420, "FLOOD_WAIT_2", 1]
+    for _ in range(4):
+        await me.refused("getChat", 429, "Too Many Requests: retry after 2", chat_id=TEAM)
+    same(count(full) - before, 1, "Telegram is not asked while it wants a pause")
+    has(await me("getChat", chat_id=NEWS), {"title": "News"})
+    same((await me("raw/channels.getFullChannel", channel=TEAM))["full_chat"]["id"], 501, "a raw request goes to Telegram all the same")
+    same(count(full) - before, 3)
+    await asyncio.sleep(2.1)
+    has(await me("getChat", chat_id=TEAM), {"title": "Team"})
+    world.refuse["messages.sendMessage"] = [420, "FLOOD_WAIT_9", 1]
+    await me.refused("sendMessage", 429, "Too Many Requests: retry after 9", chat_id=1002, text="x")
+    has(await me("sendMessage", chat_id=1002, text="now"), {"text": "now"})
+
+    before = count(names)
+    [await me.refused("getChat", 400, "Bad Request: chat not found", chat_id="@nobody_here") for _ in range(5)]
+    same(count(names) - before, 1, "a name that does not exist is not asked for again at once")
+    await asyncio.sleep(1.1)
+    await me.refused("getChat", 400, "Bad Request: chat not found", chat_id="@Nobody_Here")
+    same(count(names) - before, 2)
+
+    await program.change(CACHE_SECONDS=0)
+    before = count(full)
+    [await me("getChat", chat_id=TEAM) for _ in range(3)]
+    same(count(full) - before, 3, "with 0 Telegram is asked every time")
+    return world, program
+
+
+@test
+async def limited_memories():
+    world, program, solo, a, b, room, news = await piped("limited_memories")
+    same(await solo.ask("receiveUpdates", allowed_updates=["video_chat", "video_chat_message"]), True)
+    call = lambda n: {"id": 10 ** 9 + n, "access_hash": n}
+    for start in range(0, 1200, 100):
+        world.tell(a, *[{"_": "updateGroupCall", "peer": {"_": "peerChannel", "channel_id": 5000 + n}, "call": {**video_chat(), **call(n)}} for n in range(start, start + 100)])
+    heard = lambda: [u["video_chat_message"] for _, u in solo.updates if "video_chat_message" in u]
+    await until(lambda: len(solo.updates) >= 1200, "not all video chats")
+    await asyncio.sleep(1.5)
+    talk = lambda n: {**spoken(n, f"room {n}"), "call": {"_": "inputGroupCall", **call(n)}}
+    for restarted in (False, True):
+        if restarted:
+            await solo.end()
+            solo = await Piped("limited_memories", account=a.id).start()
+            same(await solo.ask("receiveUpdates", allowed_updates=["video_chat_message"]), True)
+            await asyncio.sleep(1.5)
+        world.tell(a, *[talk(n) for n in (1, 1150)])
+        await until(lambda: len(heard()) >= 2, "no messages")
+        chats = {m["text"]: m.get("chat", {}).get("id") for m in heard()}
+        same(chats, {"room 1": None, "room 1150": -BASE - 6150}, "1000 are kept, the oldest are forgotten")
+    await solo.end()
+    return world, program
+
+
+@test
 async def video_chat_programs():
     ways = {"package": ["video_chat_check.py", "telegram_userbot_api"], "layer": ["video_chat_check.py", "telegram_userbot_api.compat"], **({"JavaScript": ["video_chat_check.mjs"]} if shutil.which(NODE) else {})}
     for way, (script, *more) in ways.items():
@@ -5219,6 +5419,8 @@ async def video_chat_programs():
             has(q, {"call": call_of(), **wanted}, way)
         world.tell(a, {"_": "updateDeleteGroupCallMessages", "call": call_of(), "messages": [3]})
         same(await talk.until("gone"), [TEAM, [3]], way)
+        world.tell(a, came(present(just_joined=True, muted=True)), came(present(left=True)))
+        same([await talk.until("came"), await talk.until("came", 2)], [["joined", "Ben", "Team", True], ["left", "Ben", "Team", False]], way)
         same(await talk.end(), 0, way)
         if way != "JavaScript":
             await world.stop()

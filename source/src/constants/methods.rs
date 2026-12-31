@@ -42,7 +42,7 @@ pub const LAST_FOLDER: i64 = 255;
 pub const INLINE_RESULTS: usize = 50;
 pub const INLINE_CACHE_TIME: i64 = 300;
 
-pub const BUSINESS_LINKS_KEPT: usize = 10_000;
+pub const BUSINESS_LINKS_KEPT: (usize, f64) = (10_000, 7.0 * 86_400.0);
 
 pub const VIDEO_NOTE_SIDE: i64 = 384;
 pub const MEDIA_TRIES: usize = 3;
@@ -55,3 +55,21 @@ pub const MENDED_BYTES: usize = 64 << 20;
 pub const MENDING_TRIES: usize = 2000;
 pub const VIDEO_CHAT_GONE: [&str; 3] = ["GROUPCALL_INVALID", "GROUPCALL_FORBIDDEN", "GROUPCALL_ALREADY_DISCARDED"];
 pub const UNREADABLE: &str = "unreadable";
+
+pub const KEPT_ANSWERS: [&str; 10] = [
+    "getchat",
+    "getchatmember",
+    "getchatadministrators",
+    "getchatmembercount",
+    "getforumtopics",
+    "getforumtopicsbyid",
+    "getstickerset",
+    "getcustomemojistickers",
+    "getforumtopiciconstickers",
+    "getavailablereactions",
+];
+pub const SHARED_ANSWERS: [&str; 6] = ["getmessages", "getchathistory", "getchatmembers", "getchats", "getvideochatmembers", "getuserprofilephotos"];
+pub const NOT_KEPT_STATUS: [&str; 2] = ["left", "kicked"];
+pub const ONLY_READS: [&str; 9] = ["get", "search", "send", "answer", "forward", "copy", "check", "resolve", "download"];
+pub const PLACES_CHANGED: [&str; 3] = ["chat_id", "user_id", "from_chat_id"];
+pub const BIGGEST_KEPT_ANSWER: usize = 256 << 10;

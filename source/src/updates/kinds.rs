@@ -4,19 +4,20 @@
 // SPDX-License-Identifier: MIT
 
 use super::push;
+use super::rooms::Rooms;
 use crate::accounts::Account;
 use crate::accounts::peers::chat_id_of;
 use crate::constants::names::{CALL_END_REASONS, UPDATE_KINDS};
 use crate::constants::telegram::CHANNEL_BASE;
-use crate::constants::updates::{ALBUM_WAIT, AWAY_TOLD_AFTER, CONNECTION, FRESH, PARTS_IN_ALBUM, REMEMBERED_CALLS};
+use crate::constants::updates::{ALBUM_WAIT, AWAY_TOLD_AFTER, CONNECTION, FRESH, PARTS_IN_ALBUM, PHONES_KEPT, QUERIES_KEPT, REACTIONS_KEPT, REQUESTERS_KEPT};
 use crate::methods::bots::business;
 use crate::methods::bots::commands::text_in;
-use crate::methods::chats::{info, invites, members};
+use crate::methods::chats::{calls, info, invites, members};
 use crate::methods::messages::manage;
 use crate::methods::money::{gifts, stars};
 use crate::shapes::{self, crypto, poll, query, story};
 use crate::text::from_telegram;
-use crate::utils;
+use crate::utils::{self, kept::Kept};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
@@ -27,12 +28,6 @@ pub struct Phone {
     user: i64,
 }
 
-struct Room {
-    chat: i64,
-    call: Value,
-    is_story: bool,
-}
-
 #[derive(Default)]
 struct Away {
     since: Option<f64>,
@@ -40,54 +35,53 @@ struct Away {
     is_told: bool,
 }
 
-#[derive(Default)]
 pub struct Memory {
-    reactions: HashMap<(i64, i64), Vec<(i64, i64)>>,
-    asked: HashMap<i64, Vec<i64>>,
-    pub asked_by: HashMap<i64, i64>,
-    pub phones: HashMap<i64, Phone>,
+    reactions: Kept<(i64, i64), Vec<(i64, i64)>>,
+    asked: Kept<i64, Vec<i64>>,
+    pub asked_by: Kept<i64, i64>,
+    pub phones: Kept<i64, Phone>,
     pub is_up: bool,
     away: Away,
     albums: HashMap<(i64, String), (f64, Vec<Value>)>,
-    rooms: HashMap<i64, Room>,
+    pub rooms: Rooms,
 }
 
 impl Memory {
-    pub fn room_opened(&mut self, chat: i64, call: &Value, is_story: bool) {
-        let (Some(id), Some(hash)) = (call["id"].as_i64().filter(|_| chat != 0), call["access_hash"].as_i64()) else { return };
-        if self.rooms.len() >= REMEMBERED_CALLS {
-            self.rooms.clear();
+    pub fn load(rooms: Vec<(i64, String)>) -> Self {
+        Memory {
+            reactions: Kept::new(REACTIONS_KEPT.0, REACTIONS_KEPT.1),
+            asked: Kept::new(REQUESTERS_KEPT.0, REQUESTERS_KEPT.1),
+            asked_by: Kept::new(QUERIES_KEPT.0, QUERIES_KEPT.1),
+            phones: Kept::new(PHONES_KEPT.0, PHONES_KEPT.1),
+            is_up: false,
+            away: Away::default(),
+            albums: HashMap::new(),
+            rooms: Rooms::load(rooms),
         }
-        self.rooms.retain(|other, room| *other == id || room.chat != chat || room.is_story != is_story);
-        self.rooms.insert(id, Room { chat, call: json!({ "_": "inputGroupCall", "id": id, "access_hash": hash }), is_story });
     }
 
-    pub fn room_of(&self, chat: i64) -> Option<Value> {
-        self.rooms.values().find(|room| room.chat == chat && !room.is_story).map(|room| room.call.clone())
-    }
-
-    pub fn room_closed(&mut self, call: &Value) {
-        call["id"].as_i64().and_then(|id| self.rooms.remove(&id));
-    }
-
-    fn chat_with(&self, call: &Value) -> Option<i64> {
-        call["id"].as_i64().and_then(|id| self.rooms.get(&id)).map(|room| room.chat)
+    pub fn tidy(&mut self) {
+        self.reactions.tidy();
+        self.asked.tidy();
+        self.asked_by.tidy();
+        self.phones.tidy();
+        self.rooms.tidy();
     }
 }
 
 pub fn note_room(me: &Account, update: &Value) {
-    let (call, memory) = (&update["call"], &mut me.inbox.borrow_mut().memory);
+    let (call, rooms) = (&update["call"], &mut me.inbox.borrow_mut().memory.rooms);
     if call["_"] == "groupCall" {
-        memory.room_opened(place(update), call, update["live_story"] == true);
+        rooms.opened(place(update), call, update["live_story"] == true);
     } else {
-        memory.room_closed(call);
+        rooms.closed(call);
     }
 }
 
 pub fn note_room_in(me: &Account, full: &Value) {
     let id = full["id"].as_i64().unwrap_or(0);
     let chat = if full["_"] == "channelFull" { -CHANNEL_BASE - id } else { -id };
-    me.inbox.borrow_mut().memory.room_opened(chat, &full["call"], false);
+    me.inbox.borrow_mut().memory.rooms.opened(chat, &full["call"], false);
 }
 
 pub fn others(me: &Account, name: &str, update: &Value, state: Value) {
@@ -102,7 +96,7 @@ pub fn others(me: &Account, name: &str, update: &Value, state: Value) {
     }
 }
 
-fn place(update: &Value) -> i64 {
+pub fn place(update: &Value) -> i64 {
     let whole = chat_id_of(&update["peer"]).or(update["channel_id"].as_i64().map(|id| -CHANNEL_BASE - id));
     whole.or(update["chat_id"].as_i64().map(|id| -id)).or(update["user_id"].as_i64()).unwrap_or(0)
 }
@@ -205,11 +199,8 @@ fn of_bots(me: &Account, kind: &str, name: &str, update: &Value) -> Option<Vec<V
                 out["message"] = message;
             }
             let asked = &mut me.inbox.borrow_mut().memory.asked_by;
-            if asked.len() >= REMEMBERED_CALLS {
-                asked.clear();
-            }
             if let (Some(query), Some(user)) = (update["query_id"].as_i64(), update["user_id"].as_i64()) {
-                asked.insert(query, user);
+                asked.put(query, user);
             }
             out
         }
@@ -317,6 +308,7 @@ fn shaped(me: &Account, kind: &str, name: &str, update: &Value, state: &Value) -
         "call" => return call(me, &update["phone_call"]).into_iter().collect(),
         "video_chat" => video_chat(me, update),
         "video_chat_message" => return vec![video_chat_message(me, &update["call"], &update["message"])],
+        "video_chat_member" => return update["participants"].as_array().into_iter().flatten().map(|about| video_chat_member(me, &update["call"], about)).collect(),
         "deleted_video_chat_messages" => {
             let mut out = in_room(me, &update["call"]);
             out["message_ids"] = update["messages"].clone();
@@ -366,10 +358,7 @@ fn reactions(me: &Account, update: &Value) -> Vec<Value> {
     let stamp = |r: &Value| (chat_id_of(&r["peer_id"]).unwrap_or(0), r["date"].as_i64().unwrap_or(0));
     let mut inbox = me.inbox.borrow_mut();
     let known = &mut inbox.memory.reactions;
-    if known.len() >= REMEMBERED_CALLS {
-        known.clear();
-    }
-    let before = known.insert(key, recent().map(stamp).collect()).unwrap_or_default();
+    let before = known.put(key, recent().map(stamp).collect()).unwrap_or_default();
     let newest = before.iter().map(|s| s.1).max().unwrap_or(0);
     let peers = me.peers.borrow();
     let mut out: Vec<(i64, Value)> = Vec::new();
@@ -396,7 +385,7 @@ fn reactions(me: &Account, update: &Value) -> Vec<Value> {
 fn join_requests(me: &Account, update: &Value) -> Vec<Value> {
     let chat = place(update);
     let now_there: Vec<i64> = update["recent_requesters"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect();
-    let before = me.inbox.borrow_mut().memory.asked.insert(chat, now_there.clone()).unwrap_or_default();
+    let before = me.inbox.borrow_mut().memory.asked.put(chat, now_there.clone()).unwrap_or_default();
     let peers = me.peers.borrow();
     let one = |id: &i64| json!({ "chat": peers.chat(chat), "from": peers.user(*id), "user_chat_id": id, "date": now(), "pending_count": update["requests_pending"] });
     now_there.iter().filter(|id| !before.contains(id)).map(one).collect()
@@ -461,7 +450,7 @@ fn call(me: &Account, call: &Value) -> Option<Value> {
     let phones = &mut inbox.memory.phones;
     if let (Some(caller), Some(called), Some(hash)) = (call["admin_id"].as_i64(), call["participant_id"].as_i64(), call["access_hash"].as_i64()) {
         let outgoing = caller == me.id;
-        phones.insert(id, Phone { hash, user: if outgoing { called } else { caller }, outgoing });
+        phones.put(id, Phone { hash, user: if outgoing { called } else { caller }, outgoing });
     }
     let phone = if state == "ended" { phones.remove(&id) } else { phones.get(&id).cloned() };
     let mut out = json!({ "call_id": id.to_string(), "state": state, "is_video": call["video"] == true, "date": call["date"].as_i64().unwrap_or_else(now) });
@@ -492,7 +481,7 @@ fn video_chat(me: &Account, update: &Value) -> Value {
 
 fn in_room(me: &Account, call: &Value) -> Value {
     let mut out = json!({ "video_chat_id": call["id"].to_string() });
-    if let Some(chat) = me.inbox.borrow().memory.chat_with(call) {
+    if let Some(chat) = call["id"].as_i64().and_then(|id| me.inbox.borrow().memory.rooms.chat_in(id)) {
         out["chat"] = me.peers.borrow().chat(chat);
     }
     out
@@ -509,6 +498,16 @@ pub fn video_chat_message(me: &Account, call: &Value, message: &Value) -> Value 
     }
     (out["is_from_admin"], out["outgoing"]) = ((message["from_admin"] == true).into(), (from == me.id).into());
     copy(&mut out, "paid_star_count", &message["paid_message_stars"]);
+    out
+}
+
+fn video_chat_member(me: &Account, call: &Value, about: &Value) -> Value {
+    let mut out = in_room(me, call);
+    let member = calls::member(about, &me.peers.borrow());
+    out["status"] = if about["left"] == true { "left" } else if about["just_joined"] == true { "joined" } else { "changed" }.into();
+    if let (Some(out), Value::Object(member)) = (out.as_object_mut(), member) {
+        out.extend(member);
+    }
     out
 }
 

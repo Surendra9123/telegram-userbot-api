@@ -18,6 +18,20 @@ Telegram bans user accounts that send in bulk or write to many strangers, much s
 
 When an account does too much, Telegram asks for a break. {{Up to 60 seconds are waited for by itself.||Up to 60 seconds are waited for by itself.||The answer then has the number 429 and says how long in `retry_after`.}} [More about errors](guide:errors)
 
+## What is not asked twice
+
+Many small questions are the quickest way to such a break, so the library remembers answers:
+
+* {getChat}, {getChatMember}, {getChatAdministrators}, {getChatMemberCount}, topics and sticker sets give the same answer for 10 seconds without asking Telegram. They ask again sooner if Telegram tells of a change in the chat, or if this account changes something there. Whoever is not in the chat is asked for every time.
+* If the same question is asked several times at the same moment, Telegram gets it once.
+* A username that does not exist is not looked up again for 5 minutes.
+* During a break that Telegram wants, the same question is refused at once and does not make the break longer. Sending is not affected.
+* A message that was deleted before somebody answered it is not looked for again for an hour.
+
+Raw methods always go to Telegram. `CACHE_SECONDS` in the [settings](guide:settings) changes the 10 seconds, and 0 switches this off.
+
+Everything that is remembered has a fixed size and an age. The oldest is forgotten first, also on disk.
+
 ## Your own limits
 
 Every account can have limits, for example how many messages it may send in a minute: `MESSAGES_PER_MINUTE` in the [settings](guide:settings). {getLimits} shows an account its limits and how much of them is in use.

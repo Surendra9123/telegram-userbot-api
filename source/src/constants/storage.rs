@@ -26,6 +26,7 @@ pub const FACT_CHANNEL: u8 = 3;
 pub const FACT_KEY: u8 = 4;
 pub const FACT_LIMITS: u8 = 5;
 pub const FACT_ADDRESSES: u8 = 6;
+pub const FACT_ROOM: u8 = 7;
 pub const TABLES: &str = "
 CREATE TABLE IF NOT EXISTS facts(place INTEGER PRIMARY KEY, data BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS updates(id INTEGER PRIMARY KEY, date INTEGER NOT NULL, data BLOB NOT NULL);

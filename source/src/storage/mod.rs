@@ -6,7 +6,7 @@
 pub mod pack;
 mod safe;
 
-use crate::constants::storage::{CACHE_KB, CHANGES_AT_ONCE, FACT_ADDRESSES, FACT_CHANNEL, FACT_KEY, FACT_LIMITS, FACT_LOGIN, FACT_PEER, FACT_STATE, GATHER, LOG_BYTES, LOG_PAGES, MORE_FILES, MOST_WAITING, READ_LIMIT, SHRINKS, SLOW_WRITE, STACK, TABLES, TIDY_AFTER, TIDY_EVERY, TRY_AGAIN};
+use crate::constants::storage::{CACHE_KB, CHANGES_AT_ONCE, FACT_ADDRESSES, FACT_CHANNEL, FACT_KEY, FACT_LIMITS, FACT_LOGIN, FACT_PEER, FACT_ROOM, FACT_STATE, GATHER, LOG_BYTES, LOG_PAGES, MORE_FILES, MOST_WAITING, READ_LIMIT, SHRINKS, SLOW_WRITE, STACK, TABLES, TIDY_AFTER, TIDY_EVERY, TRY_AGAIN};
 use crate::schema::decode::base64_of;
 use crate::schema::encode::from_base64;
 use crate::storage::pack::{pack, unpack};
@@ -44,6 +44,7 @@ pub struct Saved {
     pub keys: Vec<(i32, Vec<u8>)>,
     pub limits: Value,
     pub addresses: Value,
+    pub rooms: Vec<(i64, String)>,
 }
 
 pub enum Change {
@@ -51,6 +52,7 @@ pub enum Change {
     State(String),
     Peer(i64, String),
     Forget(i64),
+    Room(i64, Option<String>),
     Channel(i64, i32),
     Limits(String),
     Addresses(String),
@@ -241,6 +243,7 @@ impl Saved {
         let mut out = vec![self.login(), Change::State(self.state.to_string()), Change::Limits(self.limits.to_string()), Change::Addresses(self.addresses.to_string())];
         out.extend(self.peers.iter().map(|(id, data)| Change::Peer(*id, data.clone())));
         out.extend(self.channels.iter().map(|(id, pts)| Change::Channel(*id, *pts)));
+        out.extend(self.rooms.iter().map(|(chat, call)| Change::Room(*chat, Some(call.clone()))));
         out.extend(self.keys.iter().map(|(dc, key)| Change::Key(*dc, key.clone())));
         out.extend(self.updates.iter().map(|u| Change::Update(u.id, u.date, u.text.clone().unwrap_or_default())));
         Change::Together(out)
@@ -277,6 +280,7 @@ impl Book {
                 (FACT_LIMITS, data) => out.limits = json(data),
                 (FACT_ADDRESSES, data) => out.addresses = json(data),
                 (FACT_PEER, data) => out.peers.push((id, String::from_utf8_lossy(data).into_owned())),
+                (FACT_ROOM, data) => out.rooms.push((id, String::from_utf8_lossy(data).into_owned())),
                 (FACT_CHANNEL, data) => out.channels.extend(data.try_into().map(|n| (id, i32::from_le_bytes(n)))),
                 (FACT_KEY, data) => out.keys.push((id as i32, data.to_vec())),
                 _ => {}
@@ -333,6 +337,10 @@ impl Book {
         tx.prepare_cached("INSERT OR REPLACE INTO facts VALUES(?, ?)")?.execute(params![place, self.safe.close(place, &whole)])
     }
 
+    fn no_fact(&self, tx: &Transaction, kind: u8, id: i64) -> rusqlite::Result<usize> {
+        tx.prepare_cached("DELETE FROM facts WHERE place = ?")?.execute([self.safe.place(kind, id)])
+    }
+
     fn write(&self, changes: &[Change]) -> rusqlite::Result<()> {
         let tx = self.db.unchecked_transaction()?;
         let mut newest = Newest::default();
@@ -369,7 +377,9 @@ impl Book {
             Change::Limits(limits) => self.fact(tx, FACT_LIMITS, 0, limits.as_bytes())?,
             Change::Addresses(found) => self.fact(tx, FACT_ADDRESSES, 0, found.as_bytes())?,
             Change::Peer(id, data) => self.fact(tx, FACT_PEER, *id, data.as_bytes())?,
-            Change::Forget(id) => tx.prepare_cached("DELETE FROM facts WHERE place = ?")?.execute([self.safe.place(FACT_PEER, *id)])?,
+            Change::Room(chat, Some(call)) => self.fact(tx, FACT_ROOM, *chat, call.as_bytes())?,
+            Change::Forget(id) => self.no_fact(tx, FACT_PEER, *id)?,
+            Change::Room(chat, None) => self.no_fact(tx, FACT_ROOM, *chat)?,
             Change::Key(dc, key) => self.fact(tx, FACT_KEY, *dc as i64, key)?,
             Change::Update(id, date, text) => {
                 tx.prepare_cached("INSERT OR REPLACE INTO updates VALUES(?, ?, ?)")?.execute(params![id, date, self.safe.close(*id, &pack(text))])?

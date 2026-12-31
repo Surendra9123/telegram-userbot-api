@@ -64,7 +64,45 @@ pub const COMPLETED_AT_ONCE: usize = 100;
 
 pub const CONNECTION: &str = "connection";
 pub const FRESH: i64 = 60;
-pub const REMEMBERED_CALLS: usize = 5000;
+pub const REACTIONS_KEPT: (usize, f64) = (5000, 86_400.0);
+pub const REQUESTERS_KEPT: (usize, f64) = (5000, 7.0 * 86_400.0);
+pub const QUERIES_KEPT: (usize, f64) = (5000, 3600.0);
+pub const PHONES_KEPT: (usize, f64) = (1000, 86_400.0);
+pub const GONE_KEPT: (usize, f64) = (5000, 3600.0);
+pub const ROOMS_KEPT: usize = 1000;
+pub const ROOM_KEPT_FOR: i64 = 7 * 86_400;
+pub const ROOM_NOTED_EVERY: i64 = 86_400;
+pub const TIDY_EVERY: f64 = if cfg!(feature = "fake") { 1.0 } else { 60.0 };
+pub const TELL_OF_CHANGES: [&str; 21] = [
+    "updateChannel",
+    "updateChat",
+    "updateChannelParticipant",
+    "updateChatParticipant",
+    "updateChatParticipants",
+    "updateChatParticipantAdd",
+    "updateChatParticipantDelete",
+    "updateChatParticipantAdmin",
+    "updateChatParticipantRank",
+    "updateChatDefaultBannedRights",
+    "updatePinnedMessages",
+    "updatePinnedChannelMessages",
+    "updatePinnedForumTopic",
+    "updatePinnedForumTopics",
+    "updateUser",
+    "updateUserName",
+    "updateUserPhone",
+    "updateUserEmojiStatus",
+    "updatePeerBlocked",
+    "updatePeerSettings",
+    "updateGroupCall",
+];
+pub const ROOM_SOUGHT_WITHIN: f64 = if cfg!(feature = "fake") { 2.0 } else { 10.0 };
+pub const ROOMS_ASKED_AT_ONCE: usize = 20;
+pub const ROOM_WALK_LASTS: f64 = if cfg!(feature = "fake") { 2.0 } else { 600.0 };
+pub const ROOM_PAUSE_FOUND: f64 = if cfg!(feature = "fake") { 0.5 } else { 60.0 };
+pub const ROOM_PAUSE_FAILED: f64 = if cfg!(feature = "fake") { 1.0 } else { 60.0 };
+pub const ROOM_PAUSE: f64 = if cfg!(feature = "fake") { 3.0 } else { 600.0 };
+pub const ROOM_PAUSE_MAX: f64 = if cfg!(feature = "fake") { 12.0 } else { 21_600.0 };
 pub const PARTS_IN_ALBUM: usize = 10;
 pub const ALBUM_WAIT: f64 = 0.25;
 pub const AWAY_TOLD_AFTER: f64 = if cfg!(feature = "fake") { 2.0 } else { 10.0 };
@@ -86,6 +124,6 @@ pub const TEXT_FIELDS: [&str; 5] = ["text", "caption", "data", "query", "invoice
 pub const MESSAGES_KEPT: usize = 5000;
 pub const MESSAGE_BYTES_KEPT: usize = 256 << 10;
 pub const REFERENCES_KEPT: usize = 5000;
-pub const POLLS_KEPT: usize = 500;
+pub const POLLS_KEPT: (usize, f64) = (500, 7.0 * 86_400.0);
 pub const CONTENTS_KEPT: usize = 10_000;
 pub const REPLIED_MARK: &str = "replied";

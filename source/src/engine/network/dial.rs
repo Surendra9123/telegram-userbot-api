@@ -8,16 +8,16 @@ use super::{relay, Address};
 use crate::constants::network::{LONGEST_PROXY_ANSWER, NAMES_KEPT, NAME_KEPT_FOR, SOCKS4_GRANTED, SOCKS5_REASONS};
 use crate::constants::texts::INSIDE_ADDRESS;
 use crate::engine::Failure;
+use crate::utils::kept::Kept;
 use crate::utils::web::Trust;
 use base64::Engine;
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{lookup_host, TcpListener, TcpStream};
 
 thread_local! {
-    static NAMES: RefCell<HashMap<(String, u16), (Vec<SocketAddr>, f64)>> = RefCell::default();
+    static NAMES: RefCell<Kept<(String, u16), (Vec<SocketAddr>, f64)>> = RefCell::new(Kept::new(NAMES_KEPT.0, NAMES_KEPT.1));
 }
 
 trait Both: AsyncRead + AsyncWrite + Unpin {}
@@ -53,12 +53,7 @@ async fn look_up(host: &str, port: u16) -> Result<Vec<SocketAddr>, Failure> {
     match (lookup_host((host, port)).await, known) {
         (Ok(found), _) => {
             let found: Vec<SocketAddr> = found.collect();
-            NAMES.with_borrow_mut(|names| {
-                if names.len() >= NAMES_KEPT {
-                    names.clear();
-                }
-                names.insert(place, (found.clone(), now + NAME_KEPT_FOR));
-            });
+            NAMES.with_borrow_mut(|names| names.put(place, (found.clone(), now + NAME_KEPT_FOR)));
             Ok(found)
         }
         (Err(_), Some((found, _))) => Ok(found),

@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 use super::info::full;
-use crate::accounts::peers::chat_id_of;
+use crate::accounts::peers::{chat_id_of, Peers};
 use crate::accounts::{Account, ApiError};
 use crate::constants::methods::{PAGE, VIDEO_CHAT_GONE};
 use crate::methods::errors::{name_in, plainly, unchanged};
@@ -29,14 +29,14 @@ async fn running_in(me: &Rc<Account>, chat: i64) -> Result<Value, ApiError> {
 
 async fn inside(me: &Rc<Account>, params: &Params, method: &str, ask: &mut Value) -> Result<Value, ApiError> {
     let chat = target(me, params, "chat_id").await?;
-    let known = me.inbox.borrow().memory.room_of(chat);
+    let known = me.inbox.borrow().memory.rooms.of(chat);
     ask["call"] = match &known {
         Some(call) => call.clone(),
         None => running_in(me, chat).await?,
     };
     let mut answer = me.call(method, ask).await;
     if known.is_some() && answer.as_ref().is_err_and(|e| VIDEO_CHAT_GONE.contains(&name_in(e))) {
-        me.inbox.borrow_mut().memory.room_closed(&ask["call"]);
+        me.inbox.borrow_mut().memory.rooms.closed(&ask["call"]);
         let now = running_in(me, chat).await?;
         if now["id"] != ask["call"]["id"] {
             ask["call"] = now;
@@ -119,19 +119,20 @@ pub async fn members(me: &Rc<Account>, params: &Params) -> Result<Value, ApiErro
     let ask = json!({ "call": running(me, params).await?, "ids": [], "sources": [], "offset": params.text("offset").unwrap_or_default(), "limit": params.limit(PAGE) });
     let answer = me.call("phone.getGroupParticipants", &ask).await.map_err(|e| plainly(e, ""))?;
     let peers = me.peers.borrow();
-    let one = |about: &Value| {
-        let mut out = picked(about, &[("date", "date"), ("active_date", "active_date"), ("volume", "volume"), ("bio", "about"), ("paid_star_count", "paid_stars_total")]);
-        shapes::who(&mut out, chat_id_of(&about["peer"]).unwrap_or(0), &peers, ["user", "sender_chat"]);
-        for (name, on) in [("is_muted", about["muted"] == true), ("is_hand_raised", about["raise_hand_rating"].is_i64()), ("has_video", about["video"].is_object()), ("has_screen", about["presentation"].is_object()), ("can_self_unmute", about["can_self_unmute"] == true), ("is_left", about["left"] == true), ("is_just_joined", about["just_joined"] == true), ("is_muted_by_me", about["muted_by_you"] == true), ("is_volume_set_by_admin", about["volume_by_admin"] == true), ("is_me", about["self"] == true), ("has_joined_video", about["video_joined"] == true)] {
-            out[name] = on.into();
-        }
-        out
-    };
-    let mut out = json!({ "total_count": answer["count"], "members": listed(&answer["participants"], one) });
+    let mut out = json!({ "total_count": answer["count"], "members": listed(&answer["participants"], |about| member(about, &peers)) });
     if let Some(next) = answer["next_offset"].as_str().filter(|n| !n.is_empty()) {
         out["next_offset"] = next.into();
     }
     Ok(out)
+}
+
+pub fn member(about: &Value, peers: &Peers) -> Value {
+    let mut out = picked(about, &[("date", "date"), ("active_date", "active_date"), ("volume", "volume"), ("bio", "about"), ("paid_star_count", "paid_stars_total")]);
+    shapes::who(&mut out, chat_id_of(&about["peer"]).unwrap_or(0), peers, ["user", "sender_chat"]);
+    for (name, on) in [("is_muted", about["muted"] == true), ("is_hand_raised", about["raise_hand_rating"].is_i64()), ("has_video", about["video"].is_object()), ("has_screen", about["presentation"].is_object()), ("can_self_unmute", about["can_self_unmute"] == true), ("is_left", about["left"] == true), ("is_just_joined", about["just_joined"] == true), ("is_muted_by_me", about["muted_by_you"] == true), ("is_volume_set_by_admin", about["volume_by_admin"] == true), ("is_me", about["self"] == true), ("has_joined_video", about["video_joined"] == true)] {
+        out[name] = on.into();
+    }
+    out
 }
 
 pub async fn decline(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {

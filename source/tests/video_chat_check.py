@@ -32,6 +32,12 @@ async def every(client, message):
         note("removed", [await message.delete(), await client.delete_all_video_chat_messages(message.chat.id, who(message).id, report_spam=True), await client.set_video_chat_settings(message.chat.id, allow_messages=False)])
 
 
+@app.on_video_chat_member()
+async def came(client, member):
+    person = getattr(member, "from_user", None) or getattr(member, "user", None)
+    note("came", [member.status, person.first_name, member.chat.title, member.is_muted])
+
+
 @app.on_deleted_video_chat_messages()
 async def gone(client, what):
     note("gone", [what.chat.id, what.message_ids])

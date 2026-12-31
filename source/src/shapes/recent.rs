@@ -5,7 +5,8 @@
 
 use super::reply::replied;
 use crate::accounts::peers::Peers;
-use crate::constants::updates::{CONTENTS_KEPT, MESSAGES_KEPT, MESSAGE_BYTES_KEPT, POLLS_KEPT, REFERENCES_KEPT, REPLIED_MARK};
+use crate::constants::updates::{CONTENTS_KEPT, GONE_KEPT, MESSAGES_KEPT, MESSAGE_BYTES_KEPT, POLLS_KEPT, REFERENCES_KEPT, REPLIED_MARK};
+use crate::utils::kept::Kept;
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, VecDeque};
 use std::hash::{Hash, Hasher};
@@ -92,19 +93,48 @@ fn place_of(chat: i64, message: i64) -> u32 {
     out.finish() as u32
 }
 
-#[derive(Default)]
 pub struct Recent {
     all: HashMap<(i64, i64), Box<str>>,
     bytes: usize,
     order: VecDeque<(i64, i64)>,
     references: HashMap<i64, Box<[u8]>>,
     learned: VecDeque<i64>,
-    polls: HashMap<i64, Box<str>>,
+    polls: Kept<i64, Box<str>>,
+    gone: Kept<(i64, i64), ()>,
     contents: HashMap<u32, u32>,
     noted: VecDeque<u32>,
 }
 
+impl Default for Recent {
+    fn default() -> Self {
+        Recent {
+            all: HashMap::new(),
+            bytes: 0,
+            order: VecDeque::new(),
+            references: HashMap::new(),
+            learned: VecDeque::new(),
+            polls: Kept::new(POLLS_KEPT.0, POLLS_KEPT.1),
+            gone: Kept::new(GONE_KEPT.0, GONE_KEPT.1),
+            contents: HashMap::new(),
+            noted: VecDeque::new(),
+        }
+    }
+}
+
 impl Recent {
+    pub fn tidy(&mut self) {
+        self.polls.tidy();
+        self.gone.tidy();
+    }
+
+    pub fn is_gone(&self, chat: i64, message: i64) -> bool {
+        self.gone.get(&(chat, message)).is_some()
+    }
+
+    pub fn is_missing(&mut self, chat: i64, message: i64) {
+        self.gone.put((chat, message), ());
+    }
+
     pub fn reference(&self, file: i64) -> Option<Vec<u8>> {
         self.references.get(&file).map(|r| r.to_vec())
     }
@@ -176,10 +206,7 @@ impl Recent {
             }
         }
         whole["results"] = results;
-        if self.polls.len() >= POLLS_KEPT {
-            self.polls.clear();
-        }
-        self.polls.insert(id, whole.to_string().into());
+        self.polls.put(id, whole.to_string().into());
         whole
     }
 

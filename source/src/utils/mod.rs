@@ -3,6 +3,7 @@
 // Licensed under the MIT License, see the file LICENSE
 // SPDX-License-Identifier: MIT
 
+pub mod kept;
 pub mod log;
 pub mod system;
 pub mod web;

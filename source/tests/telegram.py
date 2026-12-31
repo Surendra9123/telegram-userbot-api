@@ -170,7 +170,7 @@ class World:
         self.ready, self.heard = {}, []
         self.rtt, self.push_delay = 0.002, 0.0
         self.lost_pushes = self.late_pushes = self.lost_answers = self.zipped = 0.0
-        self.slow_dialogs, self.lost_most = 0, float("inf")
+        self.slow_dialogs, self.lost_most, self.late_answers = 0, float("inf"), {}
         self.salt, self.ahead, self.order = 77, 0, []
         self.slice, self.too_long, self.muted = 100, False, False
         self.limits, self.is_strict = set(), False
@@ -995,6 +995,8 @@ class Conn(asyncio.Protocol):
             packer = zlib.compressobj(6, zlib.DEFLATED, 31)
             data = struct.pack("<I", GZIP) + tl.text(packer.compress(data) + packer.flush())
         whole = struct.pack("<Iq", RESULT, msg_id) + data
+        if name in world.late_answers:
+            return self.later(whole, world.late_answers[name])
         session.answers[msg_id] = whole
         if world.lost_most > 0 and world.rng.random() < world.lost_answers:
             world.lost_most -= 1

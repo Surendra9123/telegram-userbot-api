@@ -444,7 +444,7 @@ pub const LONG_NUMBERS: [&str; 12] = ["id", "session_id", "event_id", "msg_id", 
 pub const PLACE_FIELDS: [(&str, &str); 6] =
     [("x_percentage", "x"), ("y_percentage", "y"), ("width_percentage", "w"), ("height_percentage", "h"), ("rotation_angle", "rotation"), ("corner_radius_percentage", "radius")];
 
-pub const UPDATE_KINDS: [(&str, &str); 80] = [
+pub const UPDATE_KINDS: [(&str, &str); 81] = [
     ("updateDeleteMessages", "deleted_messages"),
     ("updateDeleteChannelMessages", "deleted_messages"),
     ("updateMessageReactions", "message_reaction_count"),
@@ -474,6 +474,7 @@ pub const UPDATE_KINDS: [(&str, &str); 80] = [
     ("updateDraftMessage", "draft_message"),
     ("updatePhoneCall", "call"),
     ("updateGroupCall", "video_chat"),
+    ("updateGroupCallParticipants", "video_chat_member"),
     ("updateGroupCallMessage", "video_chat_message"),
     ("updateDeleteGroupCallMessages", "deleted_video_chat_messages"),
     ("updateChannelMessageViews", "message_views"),

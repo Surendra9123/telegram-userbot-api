@@ -487,6 +487,7 @@ user_updated: {"show": ["user.full_name", "changed"], "name": "renamed"}
 user_blocked: {"show": ["user.full_name", "is_blocked"], "name": "blocked"}
 call: {"show": ["user.full_name", "state"], "name": "rings"}
 video_chat: {"show": ["chat.title", "is_active"], "name": "talk"}
+video_chat_member: {"show": ["user.full_name", "status", "chat.title"], "name": "came"}
 video_chat_message: {"show": ["from.full_name", "text"], "name": "said"}
 deleted_video_chat_messages: {"show": ["chat.title", "message_ids"], "name": "gone"}
 new_login: {"show": ["device", "location"], "name": "login"}

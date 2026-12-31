@@ -42,7 +42,7 @@ pub const ADDRESSES_LATEST: f64 = 86_400.0;
 
 pub const LONGEST_PROXY_ANSWER: usize = 8192;
 pub const NAME_KEPT_FOR: f64 = 300.0;
-pub const NAMES_KEPT: usize = 200;
+pub const NAMES_KEPT: (usize, f64) = (200, 86_400.0);
 pub const SOCKS4_GRANTED: u8 = 90;
 pub const SOCKS5_REASONS: [&str; 9] = [
     "",

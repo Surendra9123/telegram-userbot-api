@@ -8,7 +8,7 @@ use crate::constants::names::{CHAT_FIELDS, PEER_MARKS, USER_FIELDS};
 use crate::constants::telegram::CHANNEL_BASE;
 use crate::methods::chats::members::denied;
 use crate::schema::encode::{number, Book, Side, Trouble};
-use crate::utils;
+use crate::utils::{self, kept::Kept};
 use serde_json::{json, Map, Value};
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -65,7 +65,7 @@ pub struct Peers {
     pub most: usize,
     people: usize,
     all: HashMap<i64, Peer>,
-    seen: HashMap<i64, (i64, i64)>,
+    seen: Kept<i64, (i64, i64)>,
     names: HashMap<String, i64>,
 }
 
@@ -103,7 +103,7 @@ fn clean_name(text: &str) -> &str {
 
 impl Peers {
     pub fn load(me: i64, is_bot: bool, saved: Vec<(i64, String)>) -> Self {
-        let mut out = Peers { me, is_bot, most: usize::MAX, ..Peers::default() };
+        let mut out = Peers { me, is_bot, most: usize::MAX, seen: Kept::new(PEERS_SEEN.0, PEERS_SEEN.1), ..Peers::default() };
         for (id, text) in saved {
             let mut data: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
             let mut take = |name: &str| data.as_object_mut().and_then(|d| d.remove(name)).and_then(|h| h.as_i64());
@@ -185,10 +185,7 @@ impl Peers {
                 peer.touch();
             }
             if !self.is_open(who) && self.all.contains_key(&who) {
-                if self.seen.len() >= PEERS_SEEN {
-                    self.seen.clear();
-                }
-                self.seen.insert(who, (chat, id));
+                self.seen.put(who, (chat, id));
             }
         }
     }

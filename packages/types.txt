@@ -1209,6 +1209,10 @@ is_muted_by_me:bool Only you do not hear them
 is_volume_set_by_admin:bool An administrator has chosen how loud they are
 is_me:bool It is this account
 has_joined_video:bool They receive video
+-- Only in the update video_chat_member
+status:str? `joined`, `left` or `changed`, for example the microphone
+video_chat_id:str? The number of the video chat
+chat:Chat? The chat it belongs to. Missing if it cannot be found, see [Video chats](guide:video-chats)
 
 [stories Stories]
 Stories of this account and of others.
@@ -2617,6 +2621,7 @@ gift_auction:GiftAuctionUpdate? Something has happened in an auction
 gift_craft_failed:GiftCraftFailed? A gift could not be made out of others
 call:Call? A phone call
 video_chat:VideoChat? A video chat has started, changed or ended
+video_chat_member:VideoChatMember? Somebody has come into a video chat, has left it or has changed something
 video_chat_message:VideoChatMessage? Somebody has written a message in a video chat
 deleted_video_chat_messages:DeletedVideoChatMessages? Such messages were deleted
 new_login:NewLogin? Somebody has logged in to this account
@@ -2786,7 +2791,7 @@ paid_message_star_count:int? How many Telegram Stars such a message costs in a l
 VideoChatMessage: A message somebody has written inside a video chat or a live story. It is not in the history of the chat
 message_id:int? Its number, for `deleteVideoChatMessages`
 video_chat_id:str The number of the video chat
-chat:Chat? The chat it belongs to. Missing if that is not known yet, see [Video chats](guide:video-chats)
+chat:Chat? The chat it belongs to. Missing if it cannot be found, see [Video chats](guide:video-chats)
 from:User? Who has written it
 sender_chat:Chat? The same, if it was a channel or group
 date:int When

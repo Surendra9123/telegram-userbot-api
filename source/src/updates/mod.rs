@@ -6,6 +6,7 @@
 mod inbox;
 pub mod kinds;
 mod pattern;
+pub mod rooms;
 pub mod rules;
 pub mod webhook;
 
@@ -20,6 +21,7 @@ use crate::engine::network::book;
 use crate::constants::methods::UNREADABLE;
 use crate::engine::session::Event;
 use crate::engine::pause;
+use crate::methods::answers;
 use crate::methods::params::{Files, Params};
 use crate::shapes::message::may_change_quietly;
 use crate::schema::Kind;
@@ -81,6 +83,7 @@ fn look(me: &Rc<Account>) -> f64 {
     }
     expire(me);
     me.forget_old();
+    me.tidy();
     me.learn_addresses();
     save(me);
     for place in due {
@@ -215,6 +218,7 @@ fn mark(me: &Account, update: &Value) {
 }
 
 fn one(me: &Account, update: Value, first: bool, own: bool) {
+    answers::told(me, &update);
     match update["_"].as_str() {
         Some("updateDcOptions") => book::learn_more(me.home() > TEST_SERVERS, &update["dc_options"]),
         Some("updateConfig") => book::ask_again(me.home() > TEST_SERVERS),
@@ -368,7 +372,8 @@ fn tell(me: &Account, place: i64, pts: Option<i64>, mut update: Value, held: boo
 fn push(me: &Account, kind: &str, body: &Value) {
     let chat = body["chat"]["id"].as_i64().or(body["message"]["chat"]["id"].as_i64());
     if let Some(chat) = chat.filter(|_| me.is_bot) {
-        let missing = missing_in(kind, body);
+        let is_gone = |name: &str| body[name]["message_id"].as_i64().is_some_and(|id| me.inbox.borrow().recent.is_gone(chat, id));
+        let missing = missing_in(kind, body).filter(|name| is_of_button(kind) || !is_gone(name));
         let handlers = me.inbox.borrow().handlers.clone();
         if let (Some(stub), Some((_, handlers))) = (missing, handlers) {
             if !handlers.may_want(me.id, kind, body, stub) {
@@ -385,7 +390,9 @@ fn push(me: &Account, kind: &str, body: &Value) {
             return inbox.news.notify_one();
         }
     }
-    queue(me, kind, body);
+    if !rooms::waits(me, kind, body) {
+        queue(me, kind, body);
+    }
 }
 
 fn missing_in(kind: &str, body: &Value) -> Option<&'static str> {
@@ -434,6 +441,8 @@ async fn complete(me: &Rc<Account>, chat: i64, all: &mut [(String, Value)]) -> R
         } else if let Some(mut message) = found(&body[name]["message_id"]).and_then(|m| me.message(m)) {
             message.as_object_mut().map(|m| m.remove("reply_to_message"));
             body[name] = message;
+        } else if let Some(id) = body[name]["message_id"].as_i64() {
+            me.inbox.borrow_mut().recent.is_missing(chat, id);
         }
     }
     Ok(())
@@ -578,6 +587,7 @@ pub fn save(me: &Account) {
     let mut all = std::mem::take(&mut inbox.pending);
     all.extend(inbox.moved().into_iter().map(|(channel, pts)| Change::Channel(channel, pts)));
     all.extend(inbox.changed().map(Change::State));
+    all.extend(inbox.memory.rooms.changes());
     if !all.is_empty() {
         me.store.save(Change::Together(all));
     }

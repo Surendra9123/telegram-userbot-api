@@ -12,8 +12,10 @@ pub mod signin;
 
 use crate::accounts::limits::{Meter, Rate};
 use crate::config::{Config, Limit};
-use crate::constants::accounts::{CALL_LIMIT, DATES_AGAIN, DATES_AT_ONCE, DATES_EVERY, DIALOGS_PAUSE, DIALOG_PAGES, NAMES_AT_ONCE, REFUSED_PAUSE, REMIND_EVERY, SETTLE_LOOK, SLOW_ANSWER};
+use crate::constants::accounts::{CALL_LIMIT, DATES_AGAIN, DATES_AT_ONCE, DATES_EVERY, DIALOGS_AT_ONCE, DIALOGS_PAUSE, DIALOG_PAGES, NAMES_AT_ONCE, PAUSES_KEPT, REFUSED_PAUSE, REMIND_EVERY, SETTLE_LOOK, SLOW_ANSWER, UNKNOWN_KEPT};
+use crate::constants::methods::BUSINESS_LINKS_KEPT;
 use crate::constants::telegram::TEST_SERVERS;
+use crate::constants::updates::TIDY_EVERY;
 use crate::engine::{beside, Failure};
 use crate::engine::crypto::Key;
 use crate::engine::network::proxy::name;
@@ -21,12 +23,14 @@ use crate::engine::network::{book, way, Network};
 use crate::engine::pool::{hello, Plan, Pool};
 use crate::engine::session::{Event, Kind as Way};
 use crate::files::{self, Files};
+use crate::methods::answers::Answers;
 use crate::methods::bots::business::{self, Link};
 use crate::schema::encode::{Book, Side, Trouble};
 use crate::schema::{Def, Kind, Schema};
 use crate::shapes::message::{convert, ephemeral, of_business, scheduled};
 use crate::storage::{Change, Saved, Store, Vault};
 use crate::updates::{self, Inbox, Ticket};
+use crate::utils::kept::Kept;
 use crate::utils::web::Trust;
 use crate::utils::{self, log};
 use peers::Peers;
@@ -78,7 +82,11 @@ pub struct Account {
     resting: Cell<bool>,
     turn: Cell<u32>,
     dates_at: Cell<f64>,
-    pub links: RefCell<HashMap<String, Link>>,
+    tidy_at: Cell<f64>,
+    pub links: RefCell<Kept<String, Link>>,
+    pub answers: RefCell<Answers>,
+    unknown: RefCell<Kept<String, String>>,
+    pauses: RefCell<Kept<(String, String), f64>>,
 }
 
 #[derive(Clone)]
@@ -217,7 +225,7 @@ impl App {
             net: RefCell::new(net),
             own_net: RefCell::new(own_net),
             peers: RefCell::new(Peers::load(saved.id, is_bot, saved.peers)),
-            inbox: RefCell::new(Inbox::load(is_bot, &saved.state, saved.channels, saved.updates)),
+            inbox: RefCell::new(Inbox::load(is_bot, &saved.state, saved.channels, saved.updates, saved.rooms)),
             files: Files::new(saved.keys),
             gone: RefCell::new(None),
             closed: Cell::new(false),
@@ -229,7 +237,11 @@ impl App {
             reminded: Cell::new(f64::NEG_INFINITY),
             resting: Cell::new(false),
             turn: Cell::new(0),
-            links: RefCell::default(),
+            tidy_at: Cell::new(0.0),
+            links: RefCell::new(Kept::new(BUSINESS_LINKS_KEPT.0, BUSINESS_LINKS_KEPT.1)),
+            answers: RefCell::default(),
+            unknown: RefCell::new(Kept::new(UNKNOWN_KEPT.0, UNKNOWN_KEPT.1)),
+            pauses: RefCell::new(Kept::new(PAUSES_KEPT.0, PAUSES_KEPT.1)),
             dates_at: Cell::new(utils::now() + DATES_EVERY * f64::from(utils::random::<1>()[0]) / 256.0),
         });
         account.use_limits();
@@ -552,6 +564,9 @@ impl Account {
         let (def, body) = self.with_names(|book| self.app.schema.write_method(method, params, book)).await?;
         self.meter.messages(method, params)?;
         let way = self.app.schema.kind_of(&def);
+        if way == Way::Read {
+            self.pause_over(method, params)?;
+        }
         let ticket = (way != Way::Read).then(|| Ticket::new(self));
         let key = self.key.borrow().id;
         let link = business::current(method);
@@ -559,7 +574,10 @@ impl Account {
         let elsewhere = whole.as_ref().filter(|(dc, _)| beside(self.home(), *dc) != self.home()).and_then(|_| self.itself());
         let data = match (whole, elsewhere) {
             (Some((dc, body)), Some(me)) => Box::pin(files::through(&me, dc, Rc::new(body))).await?,
-            (whole, _) => self.pool().ask(whole.map_or(body, |w| w.1), way, limit).await.inspect_err(|e| self.look_at(key, e))?,
+            (whole, _) => self.pool().ask(whole.map_or(body, |w| w.1), way, limit).await.inspect_err(|e| {
+                self.look_at(key, e);
+                self.note_pause(method, params, e);
+            })?,
         };
         let kind = result_of(&self.app.schema, &def, params);
         let answer = self.app.schema.read_readable(&kind, &data).map_err(|e| ApiError::new(500, format!("Internal Server Error: {e}.")))?;
@@ -576,6 +594,42 @@ impl Account {
         Ok(answer)
     }
 
+    fn pause_over(&self, method: &str, params: &Value) -> Result<(), ApiError> {
+        let until = self.pauses.borrow().get(&(method.to_string(), whom(params))).copied().unwrap_or(0.0);
+        let left = (until - utils::now()).ceil();
+        if left < 1.0 {
+            return Ok(());
+        }
+        crate::debug!("[{}] Telegram wants {left:.0} s more without {method}. It is not asked.", self.id);
+        Err(Failure::Refused(420, format!("FLOOD_WAIT_{left:.0}")).into())
+    }
+
+    pub fn try_anyway(&self, method: &str, params: &Value) {
+        self.pauses.borrow_mut().remove(&(method.to_string(), whom(params)));
+    }
+
+    fn note_pause(&self, method: &str, params: &Value, e: &Failure) {
+        if matches!(e, Failure::Refused(_, text) if text.starts_with("FLOOD_WAIT_")) {
+            self.pauses.borrow_mut().put((method.to_string(), whom(params)), utils::now() + f64::from(e.wait()));
+        }
+    }
+
+    pub fn tidy(&self) {
+        let now = utils::now();
+        if now < self.tidy_at.get() {
+            return;
+        }
+        self.tidy_at.set(now + TIDY_EVERY);
+        let mut inbox = self.inbox.borrow_mut();
+        inbox.memory.tidy();
+        inbox.recent.tidy();
+        drop(inbox);
+        self.answers.borrow_mut().tidy();
+        self.unknown.borrow_mut().tidy();
+        self.pauses.borrow_mut().tidy();
+        self.links.borrow_mut().tidy();
+    }
+
     pub async fn with_names<T>(&self, work: impl Fn(&Peers) -> Result<T, Trouble>) -> Result<T, ApiError> {
         let mut tried = Vec::new();
         loop {
@@ -585,6 +639,9 @@ impl Account {
                 Err(Trouble::Wrong(text)) => return Err(ApiError::bad(text)),
                 Err(Trouble::Unknown(name)) => {
                     if tried.contains(&name) || tried.len() >= NAMES_AT_ONCE {
+                        if self.is_bot {
+                            self.unknown.borrow_mut().put(name.to_lowercase(), String::new());
+                        }
                         return Err(ApiError::bad("chat not found"));
                     }
                     self.look_for(&name).await?;
@@ -620,18 +677,27 @@ impl Account {
             Ok(x) => x,
             Err(e) => return Err(ApiError::bad(format!("{e:?}"))),
         };
-        let data = self.pool().ask(body, Way::Read, CALL_LIMIT).await?;
+        self.pause_over(method, &params)?;
+        let data = self.pool().ask(body, Way::Read, CALL_LIMIT).await.inspect_err(|e| self.note_pause(method, &params, e))?;
         let answer = self.app.schema.read_readable(&def.gives, &data).map_err(|e| ApiError::new(500, format!("Internal Server Error: {e}.")))?;
         self.learn_from(&answer);
         Ok(answer)
     }
 
     async fn look_for(&self, name: &str) -> Result<(), ApiError> {
-        match name.parse() {
-            Ok(id) if self.is_bot => self.look_up(id).await,
-            Ok(_) => self.load_dialogs().await,
-            Err(_) => found(self.plain("contacts.resolveUsername", json!({ "username": name })).await),
+        let key = name.to_lowercase();
+        if let Some(raw) = self.unknown.borrow().get(&key) {
+            return Err(ApiError { raw: raw.clone(), ..ApiError::bad("chat not found") });
         }
+        let done = match name.parse() {
+            Ok(id) if self.is_bot => self.look_up(id).await,
+            Ok(_) => return self.load_dialogs().await,
+            Err(_) => found(self.plain("contacts.resolveUsername", json!({ "username": name })).await),
+        };
+        if let Some(e) = done.as_ref().err().filter(|e| e.code == 400) {
+            self.unknown.borrow_mut().put(key, e.raw.clone());
+        }
+        done
     }
 
     pub async fn look_up(&self, id: i64) -> Result<(), ApiError> {
@@ -652,28 +718,41 @@ impl Account {
         if began - *loaded_at < DIALOGS_PAUSE {
             return Ok(());
         }
-        let (mut date, mut id, mut peer) = (0, 0, json!({ "_": "inputPeerEmpty" }));
+        let mut ask = Some(first_dialogs(None));
         for _ in 0..DIALOG_PAGES {
-            let page = self.plain("messages.getDialogs", json!({ "offset_date": date, "offset_id": id, "offset_peer": peer, "limit": 100, "hash": 0 })).await?;
+            let Some(now) = ask else { break };
+            let (page, next) = self.dialogs(now).await?;
             for dialog in page["dialogs"].as_array().into_iter().flatten() {
                 if let (Some(channel), Some(pts)) = (dialog["peer"]["channel_id"].as_i64(), dialog["pts"].as_i64()) {
                     self.inbox.borrow_mut().begin_at(channel, pts);
                 }
             }
-            let count = page["dialogs"].as_array().map_or(0, Vec::len);
-            if page["_"] != "messages.dialogsSlice" || count == 0 {
-                break;
-            }
-            let last = &page["dialogs"][count - 1];
-            let found = page["messages"].as_array().into_iter().flatten().find(|m| m["peer_id"] == last["peer"] && m["id"] == last["top_message"]);
-            let Some(message) = found else { break };
-            let next = peers::chat_id_of(&last["peer"]).and_then(|c| {
-                self.peers.borrow().find(&Value::from(c), Side::Peer).ok()
-            });
-            let Some(next) = next else { break };
-            (date, id, peer) = (message["date"].as_i64().unwrap_or(0), message["id"].as_i64().unwrap_or(0), next);
+            ask = next;
         }
         *loaded_at = began;
         Ok(())
     }
+
+    pub async fn dialogs(&self, ask: Value) -> Result<(Value, Option<Value>), ApiError> {
+        let page = self.plain("messages.getDialogs", ask.clone()).await?;
+        let next = self.dialogs_after(ask, &page);
+        Ok((page, next))
+    }
+
+    fn dialogs_after(&self, mut ask: Value, page: &Value) -> Option<Value> {
+        let last = page["dialogs"].as_array()?.last().filter(|_| page["_"] == "messages.dialogsSlice")?;
+        let message = page["messages"].as_array()?.iter().find(|m| m["peer_id"] == last["peer"] && m["id"] == last["top_message"])?;
+        let chat = Value::from(peers::chat_id_of(&last["peer"])?);
+        ask["offset_peer"] = self.peers.borrow().find(&chat, Side::Peer).ok()?;
+        (ask["offset_date"], ask["offset_id"]) = (message["date"].clone(), message["id"].clone());
+        Some(ask)
+    }
+}
+
+fn whom(params: &Value) -> String {
+    ["peer", "channel", "chat_id", "user_id"].iter().find_map(|name| params.get(name)).map_or(String::new(), Value::to_string)
+}
+
+pub fn first_dialogs(folder: Option<i64>) -> Value {
+    json!({ "folder_id": folder, "offset_date": 0, "offset_id": 0, "offset_peer": { "_": "inputPeerEmpty" }, "limit": DIALOGS_AT_ONCE, "hash": 0 })
 }

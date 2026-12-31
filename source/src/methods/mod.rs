@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 pub mod account;
+pub mod answers;
 pub mod bots;
 pub mod chats;
 pub mod errors;
@@ -78,9 +79,9 @@ pub async fn run(me: &Rc<Account>, method: &str, params: Params) -> Result<Strin
 
 async fn run_quietly(me: &Rc<Account>, method: &str, params: Params) -> Result<String, ApiError> {
     #[cfg(feature = "fake")]
-    return crate::checks::unread(method, params.all.keys().cloned().collect(), carry_out(me, method, params)).await.map_err(|e| if me.is_bot { of_a_bot(e) } else { e });
+    return crate::checks::unread(method, params.all.keys().cloned().collect(), answers::run(me, method, params)).await.map_err(|e| if me.is_bot { of_a_bot(e) } else { e });
     #[cfg(not(feature = "fake"))]
-    carry_out(me, method, params).await.map_err(|e| if me.is_bot { of_a_bot(e) } else { e })
+    answers::run(me, method, params).await.map_err(|e| if me.is_bot { of_a_bot(e) } else { e })
 }
 
 fn of_a_bot(e: ApiError) -> ApiError {
@@ -178,10 +179,12 @@ async fn itself(me: &Rc<Account>, method: &str, p: &Params) -> Result<Option<Val
 
 pub async fn raw(me: &Rc<Account>, method: &str, params: Params, dc: Option<i32>) -> Result<String, ApiError> {
     let (given, began, all) = (shown(&params), utils::now(), Value::Object(params.all));
+    me.try_anyway(method, &all);
     let done = match dc {
         Some(dc) => Box::pin(files::elsewhere(me, dc, method, &all)).await,
         None => me.call(method, &all).await,
     };
+    answers::changed(me, method);
     let done = done.map(|v| v.to_string());
     noted(me, method, given, began, done)
 }

@@ -21,6 +21,8 @@ app.onVideoChatMessage(async (message) => {
   }
 }, { group: 1 });
 
+app.onVideoChatMember((member) => note("came", [member.status, member.user.first_name, member.chat.title, member.is_muted]));
+
 app.onDeletedVideoChatMessages((what) => note("gone", [what.chat.id, what.message_ids]));
 
 await app.start();

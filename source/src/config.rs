@@ -9,7 +9,7 @@ use crate::utils::log;
 use std::collections::{BTreeMap, HashMap};
 use std::net::IpAddr;
 
-pub const LIMITS: usize = 11;
+pub const LIMITS: usize = 13;
 pub type Limits = [u64; LIMITS];
 
 #[derive(Clone, Copy)]
@@ -25,6 +25,8 @@ pub enum Limit {
     WebhookConnections,
     KnownPeople,
     KnownPeopleDays,
+    CacheSeconds,
+    CacheMb,
 }
 
 struct Rule {
@@ -62,6 +64,8 @@ const PER_ACCOUNT: [Rule; LIMITS] = [
     number("WEBHOOK_CONNECTIONS", "1000", "10", (1, 1000), "Most connections to one webhook."),
     number("KNOWN_PEOPLE", "30000", "10000", (100, 10_000_000), "People an account remembers. Those not seen for the longest time are forgotten first."),
     number("KNOWN_PEOPLE_DAYS", "90", "90", (0, 36500), "Days a person or chat is remembered after it was last seen."),
+    number("CACHE_SECONDS", "10", "10", (0, 3600), "How long an answer about a chat, member, topic or sticker set is given again without asking Telegram. With 0 it is asked every time."),
+    number("CACHE_MB", "4", "1", (1, 1000), "Size of these answers. The oldest are forgotten first."),
 ];
 
 const PROGRAM: [Rule; 11] = [
@@ -201,6 +205,10 @@ pub fn load(path: &str, piped: bool) -> Result<Config, String> {
         found.entry("LOG_LEVEL".to_string()).or_insert(level);
     }
     let all: BTreeMap<String, String> = found.iter().filter(|(_, value)| !value.is_empty()).map(|(name, value)| (name.clone(), value.clone())).collect();
+    #[cfg(feature = "fake")]
+    if std::env::var("TEST_CACHE").is_err() {
+        found.entry("CACHE_SECONDS".to_string()).or_insert_with(|| "0".into());
+    }
     let mut given = Given { path, found, public: false };
     let public = given.yes("PUBLIC")?;
     given.public = public;

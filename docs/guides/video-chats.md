@@ -11,6 +11,27 @@ startVideoChat {"chat_id": "@team_room", "title": "Weekly call"}
 
 {setVideoChatTitle}, {inviteToVideoChat}, {getVideoChatMembers} and {endVideoChat} do the rest. {on video_chat} tells when a video chat starts, changes or ends.
 
+## Who comes and goes
+
+::: python
+```python
+@app.on_video_chat_member()
+def seen(member):
+    if member.status == "joined":
+        print(member.user.full_name, "is now in the video chat of", member.chat.title)
+```
+:::
+
+::: javascript
+```js
+app.onVideoChatMember((member) => {
+  if (member.status === "joined") console.log(member.user.full_name, "is now in the video chat of", member.chat.title);
+});
+```
+:::
+
+`status` is `joined`, `left` or `changed`, for example when somebody switches the microphone on. Who takes part as a channel or group is in `sender_chat` instead of `user`.
+
 ## Messages
 
 The people in a video chat can write to each other. These messages disappear after a while and are not in the history of the chat, so they have their own update and their own methods:
@@ -40,6 +61,12 @@ app.onVideoChatMessage(filters.regex(/free crypto/i), (message) =>
 * {deleteVideoChatMessages} deletes some of them, {deleteAllVideoChatMessages} everything from one person. {on deleted_video_chat_messages} tells which are gone.
 * {setVideoChatSettings} decides whether everybody may write, and whether newcomers may speak at once.
 
-Telegram sends these messages to those who are in the video chat, and only they can write some. Coming in needs sound, which this library does not have. {{[py-tgcalls](guide:voice-chats) can do that with the same account.||A program for voice chats does that.}}
+To write one, the account has to be in the video chat. Coming in needs sound, which this library does not have. {{[py-tgcalls](guide:voice-chats) can do that with the same account.||A program for voice chats does that.}}
 
-An update only has the number of the video chat. The library knows the chat to it as soon as it has seen the video chat start or change, or has asked for the chat. Until then `chat` is missing, and {getChat} is enough to change that.
+## Without joining
+
+A user account does not have to join to hear of members and messages: it gets both from video chats in its groups. Telegram does not say anywhere that this is so for every group, so try it with yours. Bots get neither.
+
+Telegram only gives the number of the video chat. When the library does not know it yet, it looks for the chat, so the first update can come a second or two later. If it finds none within 10 seconds, the update comes without `chat`.
+
+It remembers up to 1000 video chats, also after a restart, and forgets those it has not heard of for a week. It asks each chat only once per search. If nothing was found, it waits 10 minutes before the next search, then longer and longer.
