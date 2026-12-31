@@ -13,6 +13,7 @@ from typing import Any, AsyncIterator, Callable, Dict, FrozenSet, Iterator, List
 
 from . import enums, types
 from .constants import ALWAYS_SENT, CODED_FIELDS, EMPTY_VALUES, ENTITIES_OF, FILE_FIELDS, NOT_SENT, OLD_REPLY, RENAMED_PARAMS
+from .link import StopTransmission, Watch
 from .objects import List, Object, Writer
 from .rows import by_name
 
@@ -67,15 +68,6 @@ def both(work: Callable[..., Any]) -> Callable[..., Any]:
         return now(client_of(self), work(self, *given, **named))
 
     return called
-
-
-async def finish(progress: Optional[Callable[..., Any]], more: Any, size: int) -> None:
-    if progress is None:
-        return
-    if inspect.iscoroutinefunction(progress):
-        await progress(size, size, *more)
-    else:
-        await asyncio.get_running_loop().run_in_executor(None, progress, size, size, *more)
 
 
 def reply_of(given: Dict[str, Any]) -> Any:
@@ -166,17 +158,22 @@ class Row:
         return made
 
 
-async def call(client: Any, row: Row, given: Dict[str, Any]) -> Any:
+async def send(client: Any, method: str, given: Dict[str, Any], names: Optional[Dict[str, str]] = None, defaults: Optional[Dict[str, Any]] = None, fixed: Optional[Dict[str, Any]] = None) -> Any:
     writer = Writer(client)
     try:
         if any(is_big(value) for value in given.values()):
-            params = await asyncio.to_thread(written, client, given, writer, row.names, row.defaults)
+            params = await asyncio.to_thread(written, client, given, writer, names, defaults)
         else:
-            params = written(client, given, writer, row.names, row.defaults)
-        answer = await client.request(row.method, {**params, **row.fixed})
-        await finish(given.get("progress"), given.get("progress_args", ()), writer.size)
+            params = written(client, given, writer, names, defaults)
+        return await client.request(method, {**params, **(fixed or {})}, progress=Watch.of(given))
+    except StopTransmission:
+        return None
     finally:
         writer.clean()
+
+
+async def call(client: Any, row: Row, given: Dict[str, Any]) -> Any:
+    answer = await send(client, row.method, given, row.names, row.defaults, row.fixed)
     return result(row.kind, found_in(answer, row.path), client)
 
 

@@ -934,6 +934,7 @@ animation: The GIF or video without sound.
 video_note: The video. It should be square and not longer than a minute.
 sticker: The sticker, usually its `file_id`.
 thumbnail: A small picture for the file, a JPEG of at most 320 pixels.
+file_name: The name the file gets in the chat. Only for a new file, not for a `file_id`.
 cover: The picture that is shown before the video plays.
 old_sticker: The `file_id` of the sticker to replace.
 file_id: The `file_id` of the file.

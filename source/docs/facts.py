@@ -82,6 +82,7 @@ class Facts:
                 params = [Param(word, self.kinds.get(word), word in needed, one.own.get(word) or self.meanings.get(word), come_from.get(one.name, {}).get(word, "")) for word in kept]
                 self.methods[one.name] = Method(*one, group.key, params, gives)
         self.wanted = {*methods, *self.server}
+        self.uploading = {name for name, method in methods.items() if build.uploads(self.kinds, name, method)}
         self.options, self.functions, self.filters, kinds = entries("client.txt")
         self.events = kinds.entries
         self.events_about = kinds.about

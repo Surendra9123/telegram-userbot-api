@@ -23,16 +23,12 @@ from . import calls, enums, errors, raw, types
 from .calls import both
 from .constants import RETRIES, TOO_MANY_LOGINS, TRANSPORTS, UNUSED_PARAMS
 from .dispatcher import Dispatcher, decorators
-from .link import Engine, names_for
+from .link import Engine, StopTransmission, Watch, names_for
 from .objects import chat
 from .session import Sessions
 from .special import Special
 
 log = logging.getLogger(__name__)
-
-
-class StopTransmission(Exception):
-    pass
 
 
 def usual_loop() -> asyncio.AbstractEventLoop:
@@ -133,14 +129,14 @@ class Client(Special):
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
-    async def request(self, method: str, params: Optional[Dict[str, Any]] = None, sleep_threshold: Optional[float] = None, retries: Optional[int] = None, timeout: Optional[float] = None, dc: Optional[int] = None) -> Any:
+    async def request(self, method: str, params: Optional[Dict[str, Any]] = None, sleep_threshold: Optional[float] = None, retries: Optional[int] = None, timeout: Optional[float] = None, dc: Optional[int] = None, progress: Optional[Watch] = None) -> Any:
         if self.engine is None:
             raise ConnectionError("Client has not been started yet")
         most = self.sleep_threshold if sleep_threshold is None else sleep_threshold
         left = RETRIES if retries is None else retries
         while True:
             try:
-                return await asyncio.wait_for(self.engine.ask(method, params or {}, self.account, dc), timeout)
+                return await asyncio.wait_for(self.engine.ask(method, params or {}, self.account, dc, progress), timeout)
             except (errors.FloodWait, errors.FloodPremiumWait) as wait:
                 if not isinstance(wait.value, int) or wait.value > most >= 0 or left <= 0:
                     raise
@@ -150,12 +146,7 @@ class Client(Special):
 
     @both
     async def run_method(self, method: str, params: Dict[str, Any], kind: str = "", path: str = "", names: Optional[Dict[str, str]] = None) -> Any:
-        writer = calls.Writer(self)
-        try:
-            answer = await self.request(method, calls.written(self, params, writer, names))
-        finally:
-            writer.clean()
-        found = calls.found_in(answer, path)
+        found = calls.found_in(await calls.send(self, method, params, names), path)
         return calls.result(kind, found, self) if kind else found
 
     def _keys(self) -> Dict[str, str]:

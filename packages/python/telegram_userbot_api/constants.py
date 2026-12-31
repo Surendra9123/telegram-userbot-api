@@ -19,6 +19,12 @@ LAST_WORDS = 20
 OUTCOME_UNKNOWN_TEXT = "; it is unknown whether this request was carried out."
 LAST_UPDATES = 500
 
+PIECE = 1 << 20
+PIECES_AT_ONCE = 4
+UPLOAD_PART = 512 << 10
+UPLOADS_AT_ONCE = 8
+SMALL_PARTS = 20
+
 TEXT_FIELDS = ("text", "caption", "data", "query", "invoice_payload")
 OTHER_NAMES = {"from_user": "from"}
 PATTERN_FLAGS = {"i": re.I, "m": re.M, "s": re.S, "x": re.X, "a": re.A}

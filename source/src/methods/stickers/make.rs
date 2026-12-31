@@ -29,7 +29,7 @@ async fn stored(me: &Rc<Account>, params: &Params, field: &str, format: &str, us
     if mime != "image/png" {
         attributes.insert(0, json!({ "_": "documentAttributeSticker", "alt": "", "stickerset": { "_": "inputStickerSetEmpty" } }));
     }
-    let file = json!({ "_": "inputMediaUploadedDocument", "file": upload(me, &given).await?, "mime_type": mime, "attributes": attributes });
+    let file = json!({ "_": "inputMediaUploadedDocument", "file": upload(me, &given, params.watch()).await?, "mime_type": mime, "attributes": attributes });
     let mut answer = me.call_within("messages.uploadMedia", &json!({ "peer": user, "media": file }), UPLOAD_LIMIT).await.map_err(|e| plainly(e, ""))?;
     let document = answer["document"].take();
     if document["id"].is_i64() { Ok(document) } else { Err(ApiError::new(500, "Internal Server Error: Telegram did not keep the file.")) }

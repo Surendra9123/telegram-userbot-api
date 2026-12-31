@@ -5,7 +5,7 @@
 
 use super::id::FileId;
 use crate::accounts::ApiError;
-use crate::constants::files::{FINE_CLOCK, IN_MEMORY, ROUGH_CLOCK, SECOND, WRITTEN_AT_ONCE};
+use crate::constants::files::{FINE_CLOCK, IN_MEMORY, ROUGH_CLOCK, SECOND, SENT_BEFORE, WRITTEN_AT_ONCE};
 use crate::constants::formats::MIME_TYPES;
 use crate::utils::system;
 use bytes::Bytes;
@@ -31,6 +31,7 @@ pub fn ending_in(name: &str) -> String {
 pub enum Data {
     Memory(Bytes),
     Disk(Arc<File>, u64),
+    Sent { id: i64, size: u64 },
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -65,7 +66,7 @@ impl Data {
     pub fn size(&self) -> u64 {
         match self {
             Data::Memory(bytes) => bytes.len() as u64,
-            Data::Disk(_, size) => *size,
+            Data::Disk(_, size) | Data::Sent { size, .. } => *size,
         }
     }
 
@@ -81,6 +82,7 @@ impl Data {
                 };
                 aside(read).await
             }
+            Data::Sent { .. } => Err(std::io::Error::other("it is already at Telegram")),
         }
     }
 }
@@ -110,6 +112,12 @@ impl Given {
             None if plain.contains('/') => plain,
             None => "application/octet-stream".into(),
         }
+    }
+
+    pub fn sent(text: &str) -> Option<Self> {
+        let mut parts = text.strip_prefix(SENT_BEFORE)?.splitn(3, '/');
+        let (id, size) = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
+        Some(Given { name: parts.next()?.into(), mime: String::new(), data: Data::Sent { id, size }, origin: None })
     }
 
     pub async fn local(path: &str, most: u64) -> Result<Self, ApiError> {

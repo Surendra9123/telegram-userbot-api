@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import asyncio
-import inspect
 import io
 import logging
 import mimetypes
@@ -19,11 +18,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Dict, Iterable, List as Listing, Optional
 
+from ..constants import PIECE
 from ..program import place
+from ..transfer import Pieces, piece_in
 from . import calls, enums, errors, raw, types
 from .calls import both
-from .constants import ALL_PERMISSIONS, CHANNEL_BASE, DOWNLOAD_STEP, FAR_FUTURE, FILE_ENDINGS, INVITE_LINK, MEDIA_FIELDS, SEARCH_FILTERS, TOP_CHATS
+from .constants import ALL_PERMISSIONS, CHANNEL_BASE, FAR_FUTURE, FILE_ENDINGS, INVITE_LINK, MEDIA_FIELDS, OLD_PARTS, SEARCH_FILTERS, TOP_CHATS
 from .extras import Extras
+from .link import StopTransmission, Watch
 from .objects import List
 
 log = logging.getLogger(__name__)
@@ -953,32 +955,48 @@ class Special(Extras):
             return re.sub(r"(?<=[a-z])(?=[A-Z])", "_", type(message).__name__).lower(), message
         raise ValueError("This message doesn't contain any downloadable media")
 
-    async def _watched(self, work: Any, path: str, size: int, progress: Any, more: Any) -> Any:
-        async def tell(now: int) -> None:
-            if inspect.iscoroutinefunction(progress):
-                await progress(now, size, *more)
-            else:
-                await self.loop.run_in_executor(self.executor, progress, now, size, *more)
+    async def _fetched(self, file_id: str, path: str, watch: Optional[Watch] = None) -> None:
+        await self.request("downloadFile", {"file_id": file_id, "path": path}, progress=watch)
 
-        task, last = asyncio.ensure_future(work), -1
+    async def _parts(self, file_id: str, offset: int = 0, limit: int = 0) -> AsyncIterator[bytes]:
+        async def part(at: int, size: int) -> Any:
+            return piece_in(await self.request("downloadPart", {"file_id": file_id, "offset": at, "limit": size}))
+
         try:
-            while not (await asyncio.wait({task}, timeout=0.2))[0]:
-                now = next((os.path.getsize(one) for one in (path + ".part", path) if os.path.exists(one)), 0)
-                if now != last:
-                    last = now
-                    await tell(now)
-            answer = await task
-            if last != os.path.getsize(path):
-                size = size or os.path.getsize(path)
-                await tell(os.path.getsize(path))
-            return answer
-        finally:
-            task.cancel()
-            await asyncio.wait({task})
+            async for one in Pieces(lambda at, size: asyncio.ensure_future(part(at, size)), offset, limit):  # type: ignore[arg-type,return-value]
+                yield one
+        except errors.RPCError as problem:
+            if OLD_PARTS not in str(problem):
+                raise
+            async for one in self._saved_parts(file_id, offset, limit):
+                yield one
 
-    async def _fetched(self, file_id: str, path: str, size: int, progress: Any = None, more: Any = ()) -> None:
-        work = self.request("downloadFile", {"file_id": file_id, "path": path})
-        await (work if progress is None else self._watched(work, path, size, progress, more))
+    async def _saved_parts(self, file_id: str, offset: int, limit: int) -> AsyncIterator[bytes]:
+        with tempfile.TemporaryDirectory(prefix="telegram_userbot_api_") as folder:
+            path = os.path.join(folder, "file")
+            await self._fetched(file_id, path)
+            size = os.path.getsize(path)
+            end = min(size, offset + limit) if limit else size
+            with open(path, "rb") as file:
+                file.seek(offset)
+                for at in range(offset, end, PIECE):
+                    yield await asyncio.to_thread(file.read, min(PIECE, end - at))
+
+    async def _held(self, file_id: str, name: str, size: int, watch: Optional[Watch]) -> io.BytesIO:
+        held = io.BytesIO()
+        held.name = name
+        async for part in self._parts(file_id):
+            held.write(part)
+            if watch is not None:
+                watch.tell(held.tell(), size)
+                if watch.problem is not None:
+                    raise watch.problem
+        if watch is not None:
+            if not size:
+                watch.tell(held.tell(), held.tell())
+            await watch.end()
+        held.seek(0)
+        return held
 
     def _download_folder(self, wanted: str) -> Path:
         usual = self.DEFAULT_DOWNLOAD_DIR
@@ -987,8 +1005,6 @@ class Special(Extras):
         return self.download_dir if wanted in ("", usual.rstrip("/")) else self.download_dir / place(wanted)
 
     async def _download(self, media: Any, kind: str, file_name: str, in_memory: bool, progress: Any, more: Any) -> Any:
-        from .client import StopTransmission
-
         file_id, size = media if isinstance(media, str) else media.file_id, getattr(media, "file_size", None) or 0
         known = ntpath.basename(getattr(media, "file_name", None) or "").strip(".") and ntpath.basename(media.file_name)
         folder, name = os.path.split(str(file_name))
@@ -997,18 +1013,14 @@ class Special(Extras):
             ending = mimetypes.guess_extension(getattr(media, "mime_type", None) or "") or FILE_ENDINGS.get(kind, "")
             when = getattr(media, "date", None) or datetime.now()
             name = f"{kind}_{when:%Y-%m-%d_%H-%M-%S}_{random.getrandbits(63)}{ending}"
+        watch = Watch.of({"progress": progress, "progress_args": more}, size)
         try:
             if in_memory:
-                with tempfile.TemporaryDirectory(prefix="telegram_userbot_api_") as place:
-                    path = os.path.join(place, "file")
-                    await self._fetched(file_id, path, size, progress, more)
-                    held = io.BytesIO(await asyncio.to_thread(Path(path).read_bytes))
-                held.name = name
-                return held
+                return await self._held(file_id, name, size, watch)
             where = self._download_folder(folder)
             where.mkdir(parents=True, exist_ok=True)
             path = str((where / name).absolute())
-            await self._fetched(file_id, path, size, progress, more)
+            await self._fetched(file_id, path, watch)
             return path
         except StopTransmission:
             return None
@@ -1029,19 +1041,14 @@ class Special(Extras):
     @both
     async def stream_media(self, message: Any, limit: int = 0, offset: int = 0) -> AsyncIterator[bytes]:
         _, media = self._wanted(message)
-        with tempfile.TemporaryDirectory(prefix="telegram_userbot_api_") as place:
-            path = os.path.join(place, "file")
-            await self._fetched(media if isinstance(media, str) else media.file_id, path, 0)
-            with open(path, "rb") as file:
-                size = os.path.getsize(path)
-                file.seek(offset * DOWNLOAD_STEP if offset >= 0 else max((size + DOWNLOAD_STEP - 1) // DOWNLOAD_STEP + offset, 0) * DOWNLOAD_STEP)
-                left = abs(limit) or FAR_FUTURE
-                while left:
-                    part = await asyncio.to_thread(file.read, DOWNLOAD_STEP)
-                    if not part:
-                        return
-                    yield part
-                    left -= 1
+        file_id = media if isinstance(media, str) else media.file_id
+        if offset < 0:
+            size = getattr(media, "file_size", None) or (await self.request("downloadPart", {"file_id": file_id, "limit": 1})).get("file_size")
+            if not size:
+                raise ValueError("The size of this file is not known, so it cannot be read from its end.")
+            offset = max(-(-size // PIECE) + offset, 0)
+        async for part in self._parts(file_id, offset * PIECE, abs(limit) * PIECE):
+            yield part
 
     @both
     async def save_file(self, path: Any, file_id: Any = None, file_part: int = 0, progress: Any = None, progress_args: Any = ()) -> Any:
@@ -1049,8 +1056,7 @@ class Special(Extras):
             return None
         writer = calls.Writer(self)
         try:
-            answer = await self.request("uploadFile", {"file": await asyncio.to_thread(writer.file, path)})
-            await calls.finish(progress, progress_args, writer.size)
+            answer = await self.request("uploadFile", {"file": await asyncio.to_thread(writer.file, path)}, progress=Watch.of({"progress": progress, "progress_args": progress_args}))
         finally:
             writer.clean()
         return raw.read(answer["input_file"])

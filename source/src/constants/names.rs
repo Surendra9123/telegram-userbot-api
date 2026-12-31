@@ -74,7 +74,7 @@ pub const METHODS_FOR_BOTS: [&str; 46] = [
     "sendchatjoinrequestwebapp", "sendmessagedraft", "sendrichmessagedraft", "sendsharedwidget", "sendwidget", "setgame", "setmanaged", "setmydefault",
     "setbotprofilewidget", "setuseremojistatus", "transferbusiness", "verifychat", "verifyuser",
 ];
-pub const WAITING_METHODS: [&str; 5] = ["getUpdates", "receiveUpdates", "downloadFile", "uploadFile", "runHandler"];
+pub const WAITING_METHODS: [&str; 7] = ["getUpdates", "receiveUpdates", "downloadFile", "uploadFile", "runHandler", "cancelTransfer", "cancelDownload"];
 pub const PARAMS_SHOWN: [&str; 12] = ["chat_id", "from_chat_id", "user_id", "message_id", "message_ids", "message_thread_id", "business_connection_id", "offset", "limit", "timeout", "handler", "drop_pending_updates"];
 
 pub const CHAT_KINDS_WANTED: [(&str, &str); 25] = [

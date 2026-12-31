@@ -34,8 +34,12 @@ class Message extends TelegramObject {
     return Boolean(this.outgoing) || (this.from !== undefined && this.from.id === this.client.me?.id);
   }
 
-  download(path) {
-    return this.client.download(this, path);
+  download(path, more) {
+    return this.client.download(this, path, more);
+  }
+
+  stream(more) {
+    return this.client.stream(this, more);
   }
 
   ask(text, ...given) {

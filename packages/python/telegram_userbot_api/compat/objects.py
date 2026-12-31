@@ -221,7 +221,6 @@ class Writer:
     def __init__(self, client: Any = None) -> None:
         self.client = client
         self.folders: Listing[str] = []
-        self.size = 0
 
     def words(self, text: Any, mode: Any = None) -> Tuple[str, Listing[Dict[str, Any]]]:
         if mode is None:
@@ -265,7 +264,6 @@ class Writer:
             text = os.fspath(value)
             if isinstance(value, str) and "://" in text or not os.path.isfile(text):
                 return text
-            self.size += os.path.getsize(text)
             return "file://" + os.path.abspath(text)
         source = io.BytesIO(value) if isinstance(value, (bytes, bytearray)) else value
         folder = tempfile.mkdtemp(prefix="telegram_userbot_api_")
@@ -275,7 +273,6 @@ class Writer:
             source.seek(0)
         with open(path, "wb") as copy:
             shutil.copyfileobj(source, copy)
-            self.size += copy.tell()
         return "file://" + path
 
     def clean(self) -> None:

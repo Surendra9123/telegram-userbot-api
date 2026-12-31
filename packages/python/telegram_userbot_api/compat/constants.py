@@ -23,6 +23,8 @@ NOT_SENT = ("self", "progress", "progress_args", "disable_web_page_preview", *OL
 EMPTY_VALUES = ("", 0, None, ())
 CODED_FIELDS = ("waveform", "option_id")
 ALWAYS_SENT = "!"
+OLD_ENGINE = "no field progress"
+OLD_PARTS = "method not found"
 
 RETRIES = 10
 TRANSPORTS = {
@@ -175,6 +177,5 @@ FILE_ENDINGS = {"photo": ".jpg", "new_chat_photo": ".jpg", "voice": ".ogg", "vid
 SEARCH_FILTERS = {"empty": "", "voice_note": "voice", "audio_video_note": "voice_or_video_note"}
 TOP_CHATS = {"web_app_bots": "web_apps", "forward_chats": "forwards"}
 ALL_PERMISSIONS = "can_send_messages can_send_audios can_send_documents can_send_photos can_send_videos can_send_video_notes can_send_voice_notes can_send_polls can_send_other_messages can_add_web_page_previews"
-DOWNLOAD_STEP = 1 << 20
 
 SAME_TYPES = {"ChatPrivileges": "ChatAdministratorRights"}

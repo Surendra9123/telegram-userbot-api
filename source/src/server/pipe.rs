@@ -6,6 +6,7 @@
 use super::admin;
 use super::http::{alone, body_of, Server};
 use crate::accounts::{signin, Account, ApiError};
+use crate::constants::files::DOWNLOAD_PART;
 use crate::constants::server::{ALONE_FOR, ANSWERS_AT_ONCE, FREE_TURNS, LAST_ANSWERS, LINES_WAITING, PIPE_LOOK_EVERY, PIPE_REQUESTS_AT_ONCE, PIPE_WAIT, TURNS_A_SECOND, UPDATES_AT_ONCE};
 #[cfg(unix)]
 use crate::constants::server::{SHARED_STAY, SOCKET};
@@ -14,10 +15,12 @@ use crate::engine::network::book;
 use crate::engine::{beside, pause, HEARD_AT};
 use crate::files::download::{self, Found};
 use crate::files::source::Source;
-use crate::files::upload::upload;
+use crate::files::upload::{self, upload, Piece};
+use crate::files::watch::Watch;
 use crate::methods::messages::media;
-use crate::methods::params::{Files, Params};
-use crate::schema::encode::number;
+use crate::methods::params::{Attached, Files, Params};
+use crate::schema::decode::base64_of;
+use crate::schema::encode::{from_base64, number, truth};
 use crate::updates::rules::Handlers;
 use crate::utils::{self, log, system};
 use crate::{methods, updates};
@@ -54,7 +57,30 @@ pub struct Pipe {
     broken: Notify,
     turns: Semaphore,
     reading: RefCell<HashMap<i64, Wanted>>,
-    loading: RefCell<HashMap<String, oneshot::Sender<oneshot::Sender<()>>>>,
+    loading: RefCell<HashMap<String, Files>>,
+}
+
+struct Loading<'a> {
+    pipe: &'a Pipe,
+    id: String,
+    files: Files,
+}
+
+impl<'a> Loading<'a> {
+    fn begin(pipe: &'a Pipe, id: String, files: Files) -> Self {
+        pipe.loading.borrow_mut().insert(id.clone(), files.clone());
+        Loading { pipe, id, files }
+    }
+}
+
+impl Drop for Loading<'_> {
+    fn drop(&mut self) {
+        let mut all = self.pipe.loading.borrow_mut();
+        if all.get(&self.id).is_some_and(|files| Rc::ptr_eq(files, &self.files)) {
+            all.remove(&self.id);
+        }
+        self.files.watch.end();
+    }
 }
 
 thread_local! {
@@ -331,6 +357,7 @@ impl Pipe {
         let method = given.remove("method").and_then(|m| m.as_str().map(str::to_string)).ok_or_else(|| ApiError::bad("method not specified"))?;
         let account = given.remove("account").filter(|a| !a.is_null());
         let dc = given.remove("dc").filter(|dc| !dc.is_null());
+        let is_told = given.remove("progress").and_then(|p| truth(&p)).unwrap_or(false);
         let all = match given.remove("params") {
             None | Some(Value::Null) => Map::new(),
             Some(Value::Object(all)) => all,
@@ -339,7 +366,7 @@ impl Pipe {
         if let Some(odd) = given.keys().next() {
             return Err(ApiError::bad(format!("a request has no field {odd}; parameters of the method belong in params.")));
         }
-        let (app, params) = (&self.server.app, Params { all, files: Files::default() });
+        let (app, params) = (&self.server.app, Params { all, files: self.watched(&id, is_told) });
         if dc.is_some() && !method.starts_with("raw/") {
             return Err(ApiError::bad("only raw methods can go to a data center of your choice."));
         }
@@ -356,17 +383,39 @@ impl Pipe {
             let dc = dc.map(|dc| number(&dc).and_then(|n| i32::try_from(n).ok()).filter(known).ok_or_else(|| ApiError::bad(format!("there is no data center {dc}."))));
             return methods::raw(&me, method, params, dc.transpose()?).await;
         }
-        let (shown, began) = (methods::shown(&params), utils::now());
-        let done = match method.to_ascii_lowercase().as_str() {
-            "receiveupdates" => self.receive(me.clone(), &params).await,
-            "runhandler" => run_handler(me.clone(), &params).await,
-            "downloadfile" => self.download(id, &me, &params).await,
-            "canceldownload" => self.cancel(&params).await,
-            "uploadfile" => send_file(&me, &params).await,
-            "logout" | "exportsessionstring" => return Box::pin(self.leave(&me, &method, params)).await,
-            _ => return methods::run(&me, &method, params).await,
+        if ["cancelTransfer", "cancelDownload"].iter().any(|name| method.eq_ignore_ascii_case(name)) {
+            return self.cancel(&params).await;
+        }
+        let _loading = Loading::begin(&self, id, params.files.clone());
+        let began = utils::now();
+        match self.clone().own(&me, &method, &params).await {
+            Some(done) => methods::noted(&me, &method, methods::shown(&params), began, done),
+            None if ["logOut", "exportSessionString"].iter().any(|name| method.eq_ignore_ascii_case(name)) => Box::pin(self.leave(&me, &method, params)).await,
+            None => methods::run(&me, &method, params).await,
+        }
+    }
+
+    fn watched(&self, id: &str, is_told: bool) -> Files {
+        if !is_told {
+            return Files::default();
+        }
+        let (out, id) = (self.out.clone(), id.to_string());
+        let tell = move |done, total| {
+            let _ = out.send((format!("{{\"id\":{id},\"progress\":{{\"done\":{done},\"total\":{total}}}}}\n"), oneshot::channel().0));
         };
-        methods::noted(&me, &method, shown, began, done)
+        Rc::new(Attached { watch: Watch::telling(tell), ..Attached::default() })
+    }
+
+    async fn own(self: Rc<Self>, me: &Rc<Account>, method: &str, params: &Params) -> Option<Result<String, ApiError>> {
+        Some(match method.to_ascii_lowercase().as_str() {
+            "receiveupdates" => self.receive(me.clone(), params).await,
+            "runhandler" => run_handler(me.clone(), params).await,
+            "downloadfile" => params.files.watch.unless_stopped("download", self.load(me, params)).await,
+            "downloadpart" => load_part(me, params).await,
+            "uploadfile" => send_file(me, params).await,
+            "uploadpart" => send_part(me, params).await,
+            _ => return None,
+        })
     }
 
     async fn leave(&self, me: &Rc<Account>, method: &str, params: Params) -> Result<String, ApiError> {
@@ -493,44 +542,55 @@ impl Pipe {
         }
     }
 
-    async fn download(&self, id: String, me: &Rc<Account>, params: &Params) -> Result<String, ApiError> {
-        let (stop, stopped) = oneshot::channel();
-        self.loading.borrow_mut().insert(id.clone(), stop);
-        let done = tokio::select! {
-            done = self.load(me, params) => done,
-            Ok(told) = stopped => {
-                let _: Result<(), ()> = oneshot::Sender::send(told, ());
-                return Err(ApiError::bad("the download was cancelled."));
-            }
-        };
-        self.loading.borrow_mut().remove(&id);
-        done
-    }
-
     async fn cancel(&self, params: &Params) -> Result<String, ApiError> {
         let id = params.whole("id")?.ok_or_else(|| ApiError::bad("id not specified"))?;
-        let Some(stop) = self.loading.borrow_mut().remove(&id.to_string()) else { return Ok("false".into()) };
-        let (told, ended) = oneshot::channel();
-        Ok((stop.send(told).is_ok() && ended.await.is_ok()).to_string())
+        let found = self.loading.borrow().get(&id.to_string()).cloned();
+        Ok(match found {
+            Some(files) => files.watch.stop().await.to_string(),
+            None => "false".into(),
+        })
     }
 
     async fn load(&self, me: &Rc<Account>, params: &Params) -> Result<String, ApiError> {
-        let file = media::file_id(me, &params.text("file_id").ok_or_else(|| ApiError::bad("file_id not specified"))?)?;
-        media::small_enough(me, &file)?;
+        let file = media::wanted(me, params)?;
         let path = self.home.join(params.text("path").ok_or_else(|| ApiError::bad("path not specified"))?);
+        let watch = &params.files.watch;
+        watch.expect(file.size.max(0) as u64);
         let found = download::whole(me, file).await?;
         let part = Part::of(&path);
-        let size = save(&part.0, found).await.and_then(|size| std::fs::rename(&part.0, &path).map(|_| size));
+        let size = save(&part.0, found, watch).await.and_then(|size| std::fs::rename(&part.0, &path).map(|_| size));
         let size = size.map_err(|e| ApiError::bad(format!("{} cannot be written: {e}.", path.display())))?;
+        watch.finish();
         Ok(json!({ "path": path.to_string_lossy(), "file_size": size }).to_string())
     }
 }
 
 async fn send_file(me: &Rc<Account>, params: &Params) -> Result<String, ApiError> {
     match media::source(me, params, "file").await? {
-        Some(Source::New(given)) => Ok(json!({ "input_file": upload(me, &given).await? }).to_string()),
+        Some(Source::New(given)) => Ok(json!({ "input_file": upload(me, &given, params.watch()).await? }).to_string()),
         _ => Err(ApiError::bad("file must be a new file.")),
     }
+}
+
+async fn load_part(me: &Rc<Account>, params: &Params) -> Result<String, ApiError> {
+    let file = media::wanted(me, params)?;
+    let (from, most) = (params.int("offset").unwrap_or(0).max(0) as u64, params.int("limit").unwrap_or(i64::MAX).clamp(1, DOWNLOAD_PART as i64) as u64);
+    let (size, end) = (file.size.max(0) as u64, from.saturating_add(most));
+    let data = download::piece(me, file, from..if size > 0 { end.min(size) } else { end }).await?;
+    let size = if size > 0 { format!(",\"file_size\":{size}") } else { String::new() };
+    Ok(format!("{{\"data\":\"{}\"{size}}}", base64_of(&data)))
+}
+
+async fn send_part(me: &Rc<Account>, params: &Params) -> Result<String, ApiError> {
+    let missing = |name: &str| ApiError::bad(format!("{name} not specified"));
+    let piece = Piece {
+        id: params.int("upload_id").filter(|id| *id != 0).ok_or_else(|| missing("upload_id"))?,
+        number: params.int("part").and_then(|n| u32::try_from(n).ok()).ok_or_else(|| missing("part"))?,
+        data: params.get("data").and_then(Value::as_str).and_then(from_base64).ok_or_else(|| ApiError::bad("data must be Base64."))?,
+        file_size: params.int("file_size").and_then(|n| u64::try_from(n).ok()),
+        name: params.whole_text("name").unwrap_or_default(),
+    };
+    upload::piece(me, piece).await.map(|done| done.to_string())
 }
 
 async fn run_handler(me: Rc<Account>, params: &Params) -> Result<String, ApiError> {
@@ -541,12 +601,12 @@ async fn run_handler(me: Rc<Account>, params: &Params) -> Result<String, ApiErro
     Ok("true".into())
 }
 
-async fn save(path: &Path, found: Found) -> std::io::Result<u64> {
+async fn save(path: &Path, found: Found, watch: &Watch) -> std::io::Result<u64> {
     let mut file = File::create(path)?;
     let mut size = 0;
     let mut add = |data: Bytes| {
         size += data.len() as u64;
-        file.write_all(&data)
+        file.write_all(&data).inspect(|()| watch.add(data.len() as u64))
     };
     match found {
         Found::Whole(data) => add(data)?,

@@ -148,6 +148,26 @@ pub async fn whole(me: &Rc<Account>, file: FileId) -> Result<Found, ApiError> {
     read(me, file, 0..end).await
 }
 
+pub async fn piece(me: &Rc<Account>, file: FileId, range: Range<u64>) -> Result<Vec<u8>, ApiError> {
+    let most = if file.size == 0 { me.meter.bytes(Limit::DownloadMb) } else { u64::MAX };
+    let work = work(me, file, range.clone());
+    let mut data = Vec::new();
+    let mut at = range.start;
+    while at < range.end {
+        let number = at / DOWNLOAD_PART;
+        let part = work.part(number).await?;
+        data.extend_from_slice(&part);
+        at += part.len() as u64;
+        if at > most {
+            return Err(ApiError::bad("file is too big"));
+        }
+        if at < range.end.min((number + 1) * DOWNLOAD_PART) {
+            break;
+        }
+    }
+    Ok(data)
+}
+
 pub async fn read(me: &Rc<Account>, file: FileId, range: Range<u64>) -> Result<Found, ApiError> {
     if range.is_empty() {
         return Ok(Found::Whole(Bytes::new()));

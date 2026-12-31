@@ -40,8 +40,8 @@ export class Actions {
   }
 
   call(method, given = {}) {
-    const { clean, copied } = prepare(given);
-    if (copied) {
+    const { clean, hasContent } = prepare(given);
+    if (hasContent) {
       clean();
       throw new ApiError("An action needs the path, link or file_id of a file, not its content.");
     }

@@ -45,9 +45,13 @@ pub fn file_id(me: &Account, text: &str) -> Result<FileId, ApiError> {
     Ok(file)
 }
 
-pub fn about(me: &Account, params: &Params) -> Result<Value, ApiError> {
+pub fn wanted(me: &Account, params: &Params) -> Result<FileId, ApiError> {
     let file = file_id(me, &params.text("file_id").ok_or_else(|| ApiError::bad("file_id not specified"))?)?;
-    small_enough(me, &file)?;
+    small_enough(me, &file).map(|()| file)
+}
+
+pub fn about(me: &Account, params: &Params) -> Result<Value, ApiError> {
+    let file = wanted(me, params)?;
     let mut out = json!({ "file_id": file.text(), "file_unique_id": file.unique(), "file_path": file.path() });
     if file.size > 0 {
         out["file_size"] = file.size.into();
@@ -60,26 +64,27 @@ pub fn small_enough(me: &Account, file: &FileId) -> Result<(), ApiError> {
 }
 
 pub async fn source(me: &Account, params: &Params, field: &str) -> Result<Option<Source>, ApiError> {
-    if let Some(given) = params.files.get(field) {
+    if let Some(given) = params.files.given.get(field) {
         return Ok(Some(Source::New(given.clone())));
     }
     let Some(text) = params.text(field) else { return Ok(None) };
     let lower = text.get(..8).unwrap_or(&text).to_ascii_lowercase();
     let most = me.meter.bytes(crate::config::Limit::UploadMb);
     Ok(Some(match text.split_once("://") {
-        Some(("attach", name)) => Source::New(params.files.get(name).cloned().ok_or_else(|| ApiError::bad(format!("there is no file named {name} in the request.")))?),
+        Some(("attach", name)) => Source::New(params.files.given.get(name).cloned().ok_or_else(|| ApiError::bad(format!("there is no file named {name} in the request.")))?),
         Some(("file", _)) if !me.app.cfg().local_files => return Err(ApiError::bad("files of this server cannot be used; upload the file instead.")),
         Some(("file", path)) => match Given::local(path, most).await {
             Err(_) if path.contains('%') => Source::New(Given::local(&http::unescaped(path), most).await?),
             other => Source::New(other?),
         },
         Some(_) if lower.starts_with("http://") || lower == "https://" => Source::New(web::fetch(&me.app.trust, &text, me.room()).await?),
+        Some(("upload", _)) => Source::New(Given::sent(&text).ok_or_else(|| ApiError::bad("the address of the uploaded file is wrong."))?),
         _ => Source::Known(Box::new(file_id(me, &text)?)),
     }))
 }
 
 pub fn has(params: &Params, field: &str) -> bool {
-    params.get(field).is_some() || params.files.contains_key(field)
+    params.get(field).is_some() || params.files.given.contains_key(field)
 }
 
 fn attributes(kind: &str, params: &Params, name: &str) -> Vec<Value> {
@@ -140,9 +145,9 @@ fn mime_for(kind: &str, given: &Given) -> String {
 }
 
 async fn thumbnail(me: &Rc<Account>, params: &Params) -> Result<Option<Value>, ApiError> {
-    let name = if params.get("thumbnail").is_some() || params.files.contains_key("thumbnail") { "thumbnail" } else { "thumb" };
+    let name = if params.get("thumbnail").is_some() || params.files.given.contains_key("thumbnail") { "thumbnail" } else { "thumb" };
     match source(me, params, name).await? {
-        Some(Source::New(given)) => shared(me, &given).await.map(Some),
+        Some(Source::New(given)) => shared(me, &given, None).await.map(Some),
         Some(Source::Known(_)) => Err(ApiError::bad("a thumbnail must be a new file.")),
         None => Ok(None),
     }
@@ -154,7 +159,7 @@ async fn cover(me: &Rc<Account>, params: &Params, chat: &Value) -> Result<Option
         Some(Source::Known(file)) if file.is_photo() => Some((file.input(&reference(me, &file)), Some(*file))),
         Some(Source::Known(file)) => return Err(ApiError::bad(format!("can't use file of type {} as photo", file.kind()))),
         Some(Source::New(given)) => {
-            let media = json!({ "_": "inputMediaUploadedPhoto", "file": upload(me, &given).await? });
+            let media = json!({ "_": "inputMediaUploadedPhoto", "file": upload(me, &given, None).await? });
             Some((stored(me, chat, media).await?["id"].take(), None))
         }
     })
@@ -181,7 +186,7 @@ async fn live(me: &Rc<Account>, field: &str, params: &Params, chat: &Value) -> R
         Source::Known(file) => return Err(ApiError::bad(format!("can't use file of type {} as live photo", file.kind()))),
         Source::New(given) => {
             let about = attributes("video", params, if given.name.trim().is_empty() { "live.mp4" } else { &given.name });
-            let whole = json!({ "_": "inputMediaUploadedDocument", "file": upload(me, &given).await?, "mime_type": mime_for("video", &given), "attributes": about, "nosound_video": true });
+            let whole = json!({ "_": "inputMediaUploadedDocument", "file": upload(me, &given, params.watch()).await?, "mime_type": mime_for("video", &given), "attributes": about, "nosound_video": true });
             stored(me, chat, whole).await?["id"].take()
         }
     };
@@ -194,7 +199,7 @@ async fn live(me: &Rc<Account>, field: &str, params: &Params, chat: &Value) -> R
         Source::Known(file) => return Err(ApiError::bad(format!("can't use file of type {} as photo", file.kind()))),
         Source::New(given) => {
             media.is_new = true;
-            json!({ "_": "inputMediaUploadedPhoto", "file": upload(me, &given).await? })
+            json!({ "_": "inputMediaUploadedPhoto", "file": upload(me, &given, params.watch()).await? })
         }
     };
     media.ask["live_photo"] = true.into();
@@ -204,7 +209,7 @@ async fn live(me: &Rc<Account>, field: &str, params: &Params, chat: &Value) -> R
 }
 
 fn link(params: &Params, field: &str) -> Option<String> {
-    let text = params.text(field).filter(|_| !params.files.contains_key(field))?;
+    let text = params.text(field).filter(|_| !params.files.given.contains_key(field))?;
     web::is_outside(&text).then_some(text)
 }
 
@@ -246,7 +251,7 @@ async fn build(me: &Rc<Account>, kind: &str, field: &str, params: &Params, chat:
             known.push(*file);
             json!({ "_": if kind == "photo" { "inputMediaPhoto" } else { "inputMediaDocument" }, "id": id })
         }
-        Source::New(given) if kind == "photo" => json!({ "_": "inputMediaUploadedPhoto", "file": shared(me, &given).await? }),
+        Source::New(given) if kind == "photo" => json!({ "_": "inputMediaUploadedPhoto", "file": shared(me, &given, params.watch()).await? }),
         Source::New(mut given) => {
             if let Some(name) = params.text("file_name").filter(|n| !n.trim().is_empty()) {
                 given.name = name;
@@ -256,7 +261,7 @@ async fn build(me: &Rc<Account>, kind: &str, field: &str, params: &Params, chat:
                 let ending = ending_of(&mime);
                 given.name = format!("{kind}{}{ending}", if ending.is_empty() { "" } else { "." });
             }
-            let (file, thumb) = tokio::try_join!(shared(me, &given), thumbnail(me, params))?;
+            let (file, thumb) = tokio::try_join!(shared(me, &given, params.watch()), thumbnail(me, params))?;
             let mut out = json!({ "_": "inputMediaUploadedDocument", "file": file, "mime_type": mime, "attributes": attributes(kind, params, &given.name) });
             if let Some(thumb) = thumb {
                 out["thumb"] = thumb;
@@ -407,11 +412,11 @@ pub async fn paid(me: &Rc<Account>, params: &Params, chat: &Value) -> Result<Val
 pub async fn picture(me: &Rc<Account>, params: &Params, field: &str) -> Result<Value, ApiError> {
     if has(params, "animation") {
         let Some(Source::New(video)) = source(me, params, "animation").await? else { return Err(ApiError::bad("the animation of a profile photo must be a new file.")) };
-        return Ok(json!({ "_": "inputChatUploadedPhoto", "video": upload(me, &video).await?, "video_start_ts": params.real("main_frame_timestamp").unwrap_or(0.0) }));
+        return Ok(json!({ "_": "inputChatUploadedPhoto", "video": upload(me, &video, params.watch()).await?, "video_start_ts": params.real("main_frame_timestamp").unwrap_or(0.0) }));
     }
     match source(me, params, field).await? {
         None => Err(ApiError::bad("there is no photo in the request")),
-        Some(Source::New(given)) => Ok(json!({ "_": "inputChatUploadedPhoto", "file": upload(me, &given).await? })),
+        Some(Source::New(given)) => Ok(json!({ "_": "inputChatUploadedPhoto", "file": upload(me, &given, params.watch()).await? })),
         Some(Source::Known(file)) if file.is_photo() => {
             let fresh = if file.place.message == 0 && file.place.from == 0 { reference(me, &file) } else { renew(me, &file).await? };
             Ok(json!({ "_": "inputChatPhoto", "id": file.input(&fresh) }))
@@ -449,6 +454,7 @@ where
     let mut tries = 0;
     let mut media = build(me, kind, field, params, chat, false, by_link).await?;
     loop {
+        params.files.watch.check()?;
         let e = match send(media.ask.clone()).await {
             Ok(answer) => return Ok(answer),
             Err(e) => e,
@@ -530,6 +536,7 @@ pub async fn album(me: &Rc<Account>, params: &Params, chat: &Value) -> Result<Va
     if above {
         ask["invert_media"] = true.into();
     }
+    params.files.watch.check()?;
     let mut answer = deliver(me, params, "messages.sendMultiMedia", &mut ask, UPLOAD_LIMIT).await;
     if answer.as_ref().is_err_and(|e| is_old(&e.text)) && !known.is_empty() {
         renewed(me, &mut ask, &known).await?;

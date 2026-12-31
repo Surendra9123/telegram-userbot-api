@@ -7,6 +7,7 @@ pub mod download;
 pub mod id;
 pub mod source;
 pub mod upload;
+pub mod watch;
 
 use crate::accounts::{Account, ApiError};
 use crate::constants::files::{FILE_LINKS, FILE_LINKS_IDLE, FILE_LINKS_LOOK_EVERY, FILE_PAUSE, FILE_PAUSE_MAX, FILE_REQUESTS_AT_ONCE, FROM_EMOJI, FROM_MESSAGE, FROM_PROFILE, FROM_SET, FROM_STORY, GIVE_UP_AFTER, LONGEST_FILE_REST, ONE_TRY};

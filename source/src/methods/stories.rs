@@ -219,7 +219,7 @@ pub async fn forward(me: &Rc<Account>, params: &Params) -> Result<Value, ApiErro
 }
 
 fn kind_in(params: &Params) -> Option<&'static str> {
-    ["photo", "video"].into_iter().find(|name| params.get(name).is_some() || params.files.contains_key(*name))
+    ["photo", "video"].into_iter().find(|name| params.get(name).is_some() || params.files.given.contains_key(*name))
 }
 
 async fn made(me: &Rc<Account>, chat: i64, answer: &Value, id: Option<i64>) -> Result<Value, ApiError> {

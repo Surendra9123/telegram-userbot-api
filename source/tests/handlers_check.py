@@ -199,7 +199,7 @@ def once(message):
     note("one more")
 
 
-for wrong in (lambda: app.on_message(filters.text).reply_photo(b"bytes"), lambda: app.on_message(lambda: True)(note), lambda: app.on_message(5)(note)):
+for wrong in (lambda: app.on_message(filters.text).reply_photo(b"bytes"), lambda: app.on_message(filters.text).reply_photo(iter([b"bytes"])), lambda: app.on_message(lambda: True)(note), lambda: app.on_message(5)(note)):
     try:
         wrong()
         note("no error")

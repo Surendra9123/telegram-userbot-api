@@ -16,7 +16,7 @@ The methods are the same everywhere: over 500, named like those of the Bot API.
 ## Python
 
 ```bash
-pip install --force-reinstall telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.7.1
+pip install --force-reinstall telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.8.0
 ```
 
 The same command replaces an older version.
@@ -57,7 +57,7 @@ All bots on a computer then share one small program, which saves most of the mem
 ## JavaScript
 
 ```bash
-npm install https://github.com/Surendra9123/telegram-userbot-api/releases/download/v0.7.1/telegram-userbot-api-0.7.1.tgz
+npm install https://github.com/Surendra9123/telegram-userbot-api/releases/download/v0.8.0/telegram-userbot-api-0.8.0.tgz
 ```
 
 ```js
@@ -138,7 +138,7 @@ It shows the token of the account. **A token gives full control of the account. 
 * **Handlers in Rust.** What fits none of your filters never reaches your own program, so a busy account costs almost nothing.
 * **What is new in Telegram.** [Rich messages][rich] with tables and headings, [gifts, Telegram Stars and the wallet][money], newsfeed.
 * **All of Telegram.** Every method of the Telegram API can be [called directly][raw], with an example for each.
-* **Big files.** Up to 2 GB, with Telegram Premium 4 GB.
+* **Big files.** Up to 2 GB, with Telegram Premium 4 GB, with [progress and streams][files].
 * **Through firewalls.** SOCKS, HTTP, MTProto and web [proxies][proxies]. Of several, the quickest that works is used.
 * **Nothing gets lost.** Updates survive a crash, and what was missed in an outage is [fetched afterwards][behaviour].
 * **Many accounts.** Each has its own encrypted database and its own limits.
@@ -202,6 +202,7 @@ grammers itself is licensed under MIT or Apache 2.0, at your choice. Its parts a
 [rich]: https://surendra9123.github.io/telegram-userbot-api/languages/rich/
 [money]: https://surendra9123.github.io/telegram-userbot-api/languages/money/
 [proxies]: https://surendra9123.github.io/telegram-userbot-api/languages/proxies/
+[files]: https://surendra9123.github.io/telegram-userbot-api/python/files/#progress
 [behaviour]: https://surendra9123.github.io/telegram-userbot-api/languages/behaviour/
 [limits]: https://surendra9123.github.io/telegram-userbot-api/languages/limits/
 [speed]: https://surendra9123.github.io/telegram-userbot-api/languages/speed/

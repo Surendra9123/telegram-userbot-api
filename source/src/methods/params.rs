@@ -5,12 +5,19 @@
 
 use crate::accounts::{Account, ApiError};
 use crate::files::source::Given;
+use crate::files::watch::Watch;
 use crate::schema::encode::{number, truth};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-pub type Files = Rc<HashMap<String, Given>>;
+#[derive(Default)]
+pub struct Attached {
+    pub given: HashMap<String, Given>,
+    pub watch: Watch,
+}
+
+pub type Files = Rc<Attached>;
 
 #[derive(Default)]
 pub struct Params {
@@ -19,6 +26,10 @@ pub struct Params {
 }
 
 impl Params {
+    pub fn watch(&self) -> Option<&Watch> {
+        Some(&self.files.watch)
+    }
+
     pub fn get(&self, name: &str) -> Option<&Value> {
         #[cfg(feature = "fake")]
         crate::checks::read(name);

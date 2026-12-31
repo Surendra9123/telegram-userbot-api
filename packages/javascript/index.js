@@ -13,6 +13,7 @@ import * as filters from "./filters.js";
 import { ContinuePropagation, StopPropagation, addMethods, wrap, withStyle } from "./objects.js";
 import { updates } from "./tables.js";
 import { Terminal } from "./terminal.js";
+import { pieces } from "./transfer.js";
 
 const cleanName = (name) => (name ?? "").split(/[\\/]/).pop().replace(/[\x00-\x1f<>:"|?*]/g, "_").replace(/^\.+/, "").trim().slice(0, 200);
 
@@ -109,14 +110,20 @@ export class Client {
     return this.#pages("getChatMembers", "ChatMembers", "members", 200, limit, params, (page, found) => (params.offset += found.length) < page.total_count);
   }
 
-  async download(what, path) {
+  async download(what, path, more) {
+    if (path && typeof path === "object") return this.download(what, undefined, path);
     const [file_id, name] = fileIn(what);
     let target = path ? resolve(this.downloadDir ?? ".", placeOf(path, true)) : (this.downloadDir ?? "downloads");
     if (!path || /[\\/]$/.test(path) || isFolder(target)) target = freePlace(join(target, name));
     target = resolve(target);
     mkdirSync(dirname(target), { recursive: true });
-    await this.request("downloadFile", { file_id, path: target });
+    await this.request("downloadFile", { ...more, file_id, path: target });
     return target;
+  }
+
+  stream(what, { offset = 0, limit = 0 } = {}) {
+    const [file_id] = fileIn(what);
+    return pieces((offset, limit) => this.request("downloadPart", { file_id, offset, limit }), offset, limit);
   }
 
   onUpdate(kinds, ...given) {

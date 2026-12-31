@@ -10,7 +10,7 @@ use super::network::way::{self, Open};
 use super::network::{Line, Network};
 use super::pool::hello_through;
 use super::{bytes_at, i32_at, i64_at, pause, u32_at, Answer, Failure, HEARD_AT};
-use crate::constants::engine::{ACKS_TOGETHER, AWAY_SHARE, BOXES_KEPT, BOX_BYTES, BULK_AGAIN_AFTER, BULK_PATIENCE, BULK_READ_SIZE, BUSY_FOR, CLOCK_SLACK, CONNECT_LIMIT, DEEPEST_CONTAINER, DISCONNECT_AFTER, FAILS_AT_ONCE, FAILS_SHOWN, FIRST_MESSAGE_AT, FIRST_TRIES_SOONER, FLOOD_RETRY, FLOOD_RETRY_MAX, GRACE, LOST_KEYS, MOST_IN_BOX, PACKET_START, PING_BUSY, PING_IDLE, PROXY_LIMIT, READ_AGAIN_AFTER, READ_SIZE, REFUSED_WITHIN, REPEATED, RESEND_LIMIT, SALTS_WANTED, SEEN_KEPT, TICK, TRY_EVERY, TRY_RARELY, UNEVEN_PAUSES, YOUNG_KEY, YOUNG_LOST_KEYS};
+use crate::constants::engine::{ACKS_TOGETHER, AWAY_SHARE, BOXES_KEPT, BOX_BYTES, BULK_AGAIN_AFTER, BULK_PATIENCE, BULK_READ_SIZE, BUSY_FOR, CLOCK_SLACK, CONNECT_LIMIT, DEEPEST_CONTAINER, DISCONNECT_AFTER, FAILS_AT_ONCE, FAILS_SHOWN, FIRST_MESSAGE_AT, FIRST_TRIES_SOONER, FLOOD_RETRY, FLOOD_RETRY_MAX, GRACE, LOST_KEYS, MOST_IN_BOX, PACKET_START, PING_BUSY, PING_IDLE, PONG_LATE, PROXY_LIMIT, READ_AGAIN_AFTER, READ_SIZE, REFUSED_WITHIN, REPEATED, RESEND_LIMIT, SALTS_WANTED, SEEN_KEPT, TICK, TRY_EVERY, TRY_RARELY, UNEVEN_PAUSES, UNSENT_LIMIT, YOUNG_KEY, YOUNG_LOST_KEYS};
 use crate::constants::network::{ADDRESSES_AT_ONCE, ROOM};
 use crate::constants::telegram::{ACKS, BAD_MSG, BAD_SALT, BIGGEST_PACKET, CONTAINER, DETAILS, GZIP, NEW_DETAILS, NEW_SESSION, PING, PONG, RESEND_PLEASE, RESULT, RPC_ERROR, SALTS, SALTS_PLEASE, STATE, STATE_PLEASE, UNUSUAL_CODE, VECTOR};
 use crate::utils::{self, log, system};
@@ -112,6 +112,8 @@ struct Lane {
     asked: f64,
     heard: f64,
     pinged: f64,
+    unanswered: f64,
+    ahead: Option<f64>,
     resent: u32,
     moved: f64,
     small: usize,
@@ -243,6 +245,8 @@ impl Session {
             asked: 0.0,
             heard: 0.0,
             pinged: 0.0,
+            unanswered: 0.0,
+            ahead: None,
             resent: 0,
             moved: 0.0,
             small: 0,
@@ -426,6 +430,7 @@ impl Session {
         lane.greeted = false;
         lane.grace = GRACE * (1 + fails.min(3)) as f64;
         (lane.asked, lane.heard, lane.pinged) = (0.0, now, now);
+        (lane.unanswered, lane.ahead) = (0.0, None);
         let ids: Vec<i64> = lane.waiting.keys().copied().collect();
         lane.waiting.values_mut().for_each(|a| a.old = true);
         let greeting = Ask { kind: Kind::Read, body: self.setup.greeting.clone(), reply: Reply::Greeting, sent: 0.0, old: false, tries: 0 };
@@ -665,6 +670,9 @@ impl Session {
         if lane.asked == 0.0 {
             lane.asked = now;
         }
+        if lane.unanswered == 0.0 {
+            lane.unanswered = now;
+        }
         let msg_key = self.setup.key.encrypt(&mut plain[PACKET_START..]);
         plain[PACKET_START - 24..PACKET_START - 16].copy_from_slice(&self.setup.key.id);
         plain[PACKET_START - 16..PACKET_START].copy_from_slice(&msg_key);
@@ -731,11 +739,26 @@ impl Session {
         }
         let is_new = self.lane.borrow_mut().packets.is_new(msg_id);
         if let Some(is_new) = is_new {
-            return self.on_message(msg_id, seq, body, if is_new { 0 } else { REPEATED });
+            self.on_message(msg_id, seq, body, if is_new { 0 } else { REPEATED })?;
+            return self.is_heard(msg_id);
         }
         crate::debug!("{} begins a new session because a packet from long ago came again.", self.name());
         self.lane.borrow_mut().start_over();
         Err(Failure::down("a packet from long ago came again"))
+    }
+
+    fn is_heard(&self, msg_id: i64) -> Result<(), Failure> {
+        let lane = self.lane.borrow();
+        let (Some(ahead), Some(stream)) = (lane.ahead, &lane.stream) else { return Ok(()) };
+        let made = msg_id as f64 / 4294967296.0 - ahead;
+        if self.setup.bulk || lane.unanswered == 0.0 || made - lane.unanswered < PONG_LATE.max(4.0 * lane.rtt) {
+            return Ok(());
+        }
+        let unsent = lane.out.len() + system::still_sending(stream).map_or(0, |(_, left)| left);
+        if unsent > UNSENT_LIMIT {
+            return Ok(());
+        }
+        Err(Failure::down(format!("Telegram sends messages but has not answered a ping for {:.1}s", utils::now() - lane.unanswered)))
     }
 
     fn on_message(&self, msg_id: i64, seq: u32, body: &[u8], depth: u8) -> Result<(), Failure> {
@@ -819,8 +842,11 @@ impl Session {
     }
 
     fn on_pong(&self, msg_id: i64, sent: i64) {
-        let took = (utils::now() - sent as f64 / 1e6).max(0.0);
+        let now = utils::now();
+        let took = (now - sent as f64 / 1e6).max(0.0);
         let mut lane = self.lane.borrow_mut();
+        let ahead = msg_id as f64 / 4294967296.0 - now;
+        (lane.unanswered, lane.ahead) = (0.0, Some(lane.ahead.map_or(ahead, |known| known.max(ahead))));
         lane.jitter += ((took - lane.rtt).abs() - lane.jitter) * 0.2;
         lane.rtt += (took - lane.rtt) * if lane.greeted { 0.2 } else { 1.0 };
         let mut clock = self.setup.clock.borrow_mut();

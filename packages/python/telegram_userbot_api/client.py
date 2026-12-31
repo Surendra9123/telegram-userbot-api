@@ -33,19 +33,13 @@ from .engine import ApiError, Engine
 from .events import Actions, ConnectHandler, DisconnectHandler, ErrorHandler, Handler, Life, LifeHandler, StartHandler, StopHandler, plugins
 from .handlers import Handlers, MessageHandler
 from .methods import Methods
-from .objects import ContinuePropagation, StopPropagation, shaped
+from .objects import ContinuePropagation, Progress, StopPropagation, shaped
 from .program import place
+from .transfer import Pieces, loop_here, piece_in
 from .types import User
 
 SHAPES = {kind: one.shape for one in Handler.__subclasses__() for kind in one.kinds}
 log = logging.getLogger("telegram_userbot_api")
-
-
-def loop_here() -> Optional[asyncio.AbstractEventLoop]:
-    try:
-        return asyncio.get_running_loop()
-    except RuntimeError:
-        return None
 
 
 def result_of(future: "Future[Any]") -> Any:
@@ -286,7 +280,7 @@ class Client(Methods, Handlers):
     def _pages(self, method: str, kind: str, limit: int, step: int, go_on: Callable[[Any, Dict[str, Any]], Tuple[Any, bool]], /, **params: Any) -> Pages:
         return Pages(lambda **given: self._request(method, given, kind), limit, step, params, go_on)
 
-    def download(self, what: Any, path: Optional[Union[str, "os.PathLike[str]"]] = None) -> Any:
+    def download(self, what: Any, path: Optional[Union[str, "os.PathLike[str]"]] = None, progress: Optional[Progress] = None) -> Any:
         file_id, name = file_in(what)
         target = Path(self.download_dir or "", place(path)) if path else self.download_dir or Path("downloads")
         if not path or target.is_dir() or str(path).endswith(("/", os.sep)):
@@ -295,12 +289,16 @@ class Client(Methods, Handlers):
         whole = str(target.absolute())
         if not self._engine:
             self._start()
-        engine = self._engine
-        work = engine.ask("downloadFile", {"file_id": file_id, "path": whole}, lambda _: whole, self._account)
-        found = result_of(work)
-        if isinstance(found, asyncio.Future):
-            found.add_done_callback(lambda one: engine.cancel(work) if one.cancelled() else None)
-        return found
+        return result_of(self._engine.ask("downloadFile", {"file_id": file_id, "path": whole, "progress": progress}, lambda _: whole, self._account))
+
+    def stream(self, what: Any, offset: int = 0, limit: int = 0) -> Pieces:
+        file_id, _ = file_in(what)
+
+        def ask(offset: int, limit: int) -> "Future[Any]":
+            if not self._engine:
+                self._start()
+            return self._engine.ask("downloadPart", {"file_id": file_id, "offset": offset, "limit": limit}, piece_in, self._account)
+        return Pieces(ask, offset, limit)
 
     def on_update(self, kinds: Union[str, Iterable[str]], filters: Optional[Callable[..., Any]] = None, group: int = 0) -> Actions:
         def make(callback: Optional[Callable[..., Any]], wanted: Any) -> Handler:
@@ -532,6 +530,7 @@ class Client(Methods, Handlers):
                 engine.stop()
                 self._close()
                 raise
+            engine.loop = self._loop
             self._engine = engine
             atexit.register(self._stop)
             if self.skip_updates:

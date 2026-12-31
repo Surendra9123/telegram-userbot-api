@@ -77,6 +77,10 @@ telegram-userbot-api share ~/.local/share/telegram_userbot_api keep
 
 `download_media()` puts files where Kurigram does, into `downloads` in the `workdir`. `Client(download_dir="/data/files")` changes that for all downloads. Relative paths then count from there.
 
+`progress` and `progress_args`, `stop_transmission()`, `in_memory` and `stream_media()` work as in Kurigram. `progress` is called up to ten times a second, however fast the connection is.
+
+After an update of the package, start all programs again that use the same folder. Until then, those already running keep the older program in the background.
+
 ## What is different
 
 * **The login.** Old `.session` files are not read. Give `session_string` once, for a user or a bot: `export_session_string()` of the old program writes it. Or log in again, a bot does that by itself with its token. The old program must no longer run.

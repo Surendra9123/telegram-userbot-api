@@ -12,7 +12,7 @@ use crate::engine::pause;
 use crate::files::download::{self, Found, Piece};
 use crate::files::source::{type_of, Data, Given, Room, Spool};
 use crate::methods::messages::media;
-use crate::methods::params::{Files, Params};
+use crate::methods::params::{Attached, Files, Params};
 use crate::methods;
 use crate::utils::{self, log};
 use bytes::Bytes;
@@ -289,7 +289,7 @@ pub async fn read_params(query: &str, headers: &HeaderMap, body: &mut Incoming, 
     if lower.starts_with("multipart/form-data") {
         let (all, files) = read_form(kind, body, room).await?;
         out.all.extend(all);
-        out.files = Rc::new(files);
+        out.files = Rc::new(Attached { given: files, ..Attached::default() });
         return Ok(out);
     }
     let body = Limited::new(body, room.texts).collect().await.map_err(|e| match e.downcast_ref::<LengthLimitError>() {

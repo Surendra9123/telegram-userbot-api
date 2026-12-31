@@ -175,6 +175,7 @@ class World:
         self.slice, self.too_long, self.muted = 100, False, False
         self.servers, self.told_proxies, self.homes = [], set(), HOMES
         self.parts, self.files, self.tickets, self.photo_dc, self.trouble = {}, {}, {}, None, {}
+        self.totals = {}
         self.next_file, self.next_album = 5000, 900
         self.places, self.config_for, self.twice, self.media_knows, self.strays = [], 3600, 0.0, True, None
         from office import Office
@@ -295,6 +296,9 @@ class World:
             raise Refusal(400, "FILE_PART_SIZE_INVALID")
         whole = b"".join(parts[n] for n in range(file["parts"]))
         if (len(whole) > 10 << 20) != (file["_"] == "inputFileBig"):
+            raise Refusal(400, "FILE_PARTS_INVALID")
+        *others, last = [self.totals[person.id, file["id"]][n] for n in range(file["parts"])]
+        if file["_"] == "inputFileBig" and (last != file["parts"] or set(others) not in ({-1}, {last})):
             raise Refusal(400, "FILE_PARTS_INVALID")
         return whole
 
@@ -591,6 +595,7 @@ class World:
                 raise Refusal(400, "WRONG_DC")
             parts = self.parts.setdefault((person.id, q["file_id"]), {})
             parts[q["file_part"]] = data
+            self.totals.setdefault((person.id, q["file_id"]), {})[q["file_part"]] = q.get("file_total_parts")
             return True
         if name in self.anywhere:
             return self.anywhere[name](key, person, q)
@@ -772,7 +777,7 @@ class Conn(asyncio.Protocol):
     def __init__(self, world, dc, place=None):
         self.world, self.dc, self.place, self.session = world, dc, place or {}, None
         self.wire = Wire(self.place.get("secret"))
-        self.late = b""
+        self.late, self.deaf = b"", False
         self.nonces, self.due = {}, 0.0
 
     def connection_made(self, transport):
@@ -787,7 +792,7 @@ class Conn(asyncio.Protocol):
 
     def data_received(self, data):
         self.late += data
-        if self.world.muted:
+        if self.world.muted or self.deaf:
             return
         data, self.late = self.late, b""
         begun = self.wire.kind

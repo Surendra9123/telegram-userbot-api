@@ -30,7 +30,8 @@ idle: Waits until Ctrl+C.
 me: The account itself, a `User`.
 call: Calls a method by its name.
 invoke: Calls one of [Telegram's own methods](raw:).
-download: Saves the file of a message, photo or `file_id` and gives its path.
+download: Saves the file of a message, photo or `file_id` and gives its path. Can [show how far it is](guide:files#progress).
+stream: Reads such a file [piece by piece](guide:files#read-piece-by-piece) without saving it.
 history: Goes through the messages of a chat, newest first, page by page.
 search: Goes through the messages with certain words, in one chat or in all.
 chats: Goes through your chats.

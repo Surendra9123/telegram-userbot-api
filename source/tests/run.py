@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: MIT
 
 import asyncio, collections, contextlib, itertools, json, os, re, shutil, signal, sqlite3, struct, subprocess, sys, tempfile, time
-import base64
+import base64, hashlib
 import httpx
 import proxies, shapes
 import telegram
@@ -853,6 +853,45 @@ async def outages():
         await asyncio.sleep(2)
         await world.start()
     return await lively("outages", spoil)
+
+
+@test
+async def unheard():
+    a, b = anna(), ben()
+    world, program = await world_and_program("unheard", a, b)
+    me = await program.login(a)
+    said, got, going = [], [], True
+
+    async def talk():
+        while going:
+            said.append(f"line {len(said)}")
+            world.say(b, a, said[-1])
+            await asyncio.sleep(0.1)
+
+    async def read():
+        while going or len(got) < len(said):
+            got.extend(u["message"]["text"] for u in await me.updates(1, 1))
+    work = [asyncio.create_task(talk()), asyncio.create_task(read())]
+    await asyncio.sleep(3)
+    for round in range(2):
+        before = set(world.conns)
+        for conn in before:
+            conn.deaf = True
+        began = time.time()
+        answer = await asyncio.wait_for(me("sendMessage", chat_id=1002, text=f"round {round}"), 25)
+        took = time.time() - began
+        has(answer, {"text": f"round {round}"})
+        same(4 < took < 9, True, f"{took:.1f} s until Telegram hears the program again: in time")
+        await until(lambda: not before & world.conns, "a connection stays on which Telegram hears nothing", 5)
+        kept = set(world.conns)
+        await asyncio.sleep(7)
+        same(set(world.conns), kept, "good connections with many updates stay")
+        print(f"      heard again after {took:.1f} s")
+    going = False
+    await asyncio.wait_for(asyncio.gather(*work), 10)
+    same(got, said, "every update once and in order")
+    same([q["message"] for to, q in world.sent if q["_"] == "messages.sendMessage"], ["round 0", "round 1"], "messages sent once")
+    return world, program
 
 
 def blocked(on, network="4", ports="443,80,5222", how="DROP"):
@@ -4609,6 +4648,7 @@ class Piped:
     def __init__(self, name, account=None, folder="data"):
         self.home = os.path.join(RUNS, name)
         self.folder, self.account, self.number, self.answers, self.updates, self.odd, self.told = folder, account, 0, {}, [], [], []
+        self.progress = collections.defaultdict(list)
 
     async def start(self, **more):
         os.makedirs(self.home, exist_ok=True)
@@ -4625,6 +4665,8 @@ class Piped:
                 self.updates.append((line["account"], line["update"]))
                 shapes.update(line["update"])
                 self.told.append(line.get("for"))
+            elif "progress" in line:
+                self.progress[line["id"]].append(list(line["progress"].values()))
             elif isinstance(line.get("id"), int) and line["id"] in self.answers:
                 self.answers.pop(line["id"]).set_result(line)
             else:
@@ -4633,10 +4675,10 @@ class Piped:
     def write(self, text):
         self.process.stdin.write(text.encode() + b"\n")
 
-    async def ask(self, method, good=True, /, account=None, dc=None, **params):
+    async def ask(self, method, good=True, /, account=None, dc=None, progress=None, **params):
         self.number += 1
         self.answers[self.number] = answer = asyncio.get_running_loop().create_future()
-        self.write(json.dumps({"id": self.number, "account": account or self.account, "method": method, "params": params, **({} if dc is None else {"dc": dc})}))
+        self.write(json.dumps({"id": self.number, "account": account or self.account, "method": method, "params": params, **({} if dc is None else {"dc": dc}), **({} if progress is None else {"progress": progress})}))
         answer = await asyncio.wait_for(answer, 60)
         if good and not answer["ok"]:
             raise Wrong(f"{method} {params}: {answer}")
@@ -6003,7 +6045,7 @@ async def handled(kind, way):
     forwarded = lambda who: [u["message"]["message"] for u in who.log if "fwd_from" in u.get("message", {})]
     waits = lambda count: asyncio.sleep(0.25)
     try:
-        await noted("ApiError", "TypeError", "TypeError", 'threads True', "up", "start Anna")
+        await noted("ApiError", "ApiError", "TypeError", "TypeError", 'threads True', "up", "start Anna")
         if way == "async":
             say("/listen")
             await sent((1002, "heard"), (1002, "all?"), (1003, "all?"))
@@ -6874,6 +6916,209 @@ async def cancelled_downloads():
             os.kill(pid, signal.SIGTERM)
         await until(lambda: not any(s.conn for s in world.sessions.values() if s.key is key), "still connected")
     return world, program
+
+
+@test
+async def progress_and_parts():
+    world, program, solo, a, b, room, news = await piped("progress_and_parts")
+    big, small, part = os.urandom((25 << 20) + 77), os.urandom(9000), 512 << 10
+    for name, data in (("big.bin", big), ("small.jpg", small), ("other.bin", big[:-5])):
+        with open(f"{solo.home}/{name}", "wb") as file:
+            file.write(data)
+    await asyncio.sleep(0.2)
+    there = lambda name: f"file://{os.path.abspath(solo.home)}/{name}"
+    parts = lambda: world.calls["upload.saveFilePart"] + world.calls["upload.saveBigFilePart"]
+    asked = lambda: world.calls["messages.sendMedia"] + world.calls["messages.sendMultiMedia"]
+    world.rtt = 0.05
+
+    async def begin(method, **params):
+        task = asyncio.create_task(solo.ask(method, False, **params))
+        await asyncio.sleep(0)
+        return task, solo.number
+
+    async def steps(size, least, method, **params):
+        task, number = await begin(method, progress=True, **params)
+        answer = await task
+        has(answer, {"ok": True}, method)
+        got = solo.progress[number]
+        same((sorted(got), got[-1], len(got) >= least), (got, [size, size], True), f"progress of {method}")
+        return answer["result"], got
+
+    m, got = await steps(len(big), 3, "sendDocument", chat_id=1002, document=there("big.bin"), thumbnail=there("small.jpg"))
+    same({total for _, total in got}, {len(big)}, "the thumbnail does not count")
+    file_id = m["document"]["file_id"]
+    _, got = await steps(len(big), 1, "sendDocument", chat_id=1002, document=there("big.bin"))
+    same(len(got), 1, "a file that is already uploaded")
+    await steps(2 * len(big) - 5, 2, "sendMediaGroup", chat_id=1002, media=[{"type": "document", "media": there(name)} for name in ("big.bin", "other.bin")])
+    loaded, _ = await steps(len(big), 3, "downloadFile", file_id=file_id, path="back.bin")
+    same([loaded["file_size"], open(f"{solo.home}/back.bin", "rb").read() == big], [len(big), True])
+    task, number = await begin("sendDocument", chat_id=1002, document=there("small.jpg"))
+    has(await task, {"ok": True})
+    same(solo.progress[number], [], "progress that nobody asked for")
+
+    world.rtt = 0.2
+    sent = asked()
+    task, number = await begin("sendVideo", chat_id=1002, video=there("other.bin"), file_name="film.mp4", progress=True)
+    has(await task, {"ok": True})
+    os.utime(f"{solo.home}/other.bin")
+    await asyncio.sleep(0.2)
+    sent += 1
+    for method, params in (("sendDocument", {"document": there("other.bin")}), ("sendMediaGroup", {"media": [{"type": "document", "media": there("other.bin")}] * 2}), ("uploadFile", {"file": there("other.bin")})):
+        task, number = await begin(method, chat_id=1002, progress=True, **params)
+        await solo.until(lambda: solo.progress[number], "the upload does not begin")
+        same(await solo.ask("cancelTransfer", id=number), True, method)
+        has(await task, {"ok": False, "error_code": 400, "description": "Bad Request: the upload was cancelled."})
+        await asyncio.sleep(0.3)
+        before = parts()
+        await asyncio.sleep(0.5)
+        same([parts(), asked()], [before, sent], f"{method} goes on after it was cancelled")
+    has(await solo.ask("sendDocument", chat_id=1002, document=there("other.bin")), {"document": {"file_size": len(big) - 5}})
+    with open(f"{solo.home}/late.bin", "wb") as file:
+        file.write(small)
+    task, number = await begin("sendDocument", chat_id=1002, document=there("late.bin"), progress=True)
+    await solo.until(lambda: solo.progress[number] == [[9000, 9000]], "no progress")
+    same(await solo.ask("cancelTransfer", id=number), False, "too late, the message is on its way")
+    has(await task, {"ok": True})
+    same([await solo.ask("cancelTransfer", id=n) for n in (number, 99999)], [False, False])
+
+    world.rtt = 0.0
+    pieces = [(0, None), (1 << 20, 1 << 20), ((2 << 20) - 10, 20), (5, 1 << 30), (len(big) - 3, 100), (len(big), 100), (len(big) + 5, 100)]
+    for offset, limit in pieces:
+        got = await solo.ask("downloadPart", file_id=file_id, offset=offset, **({} if limit is None else {"limit": limit}))
+        same((base64.b64decode(got["data"]) == big[offset:offset + min(limit or 1 << 20, 1 << 20)], got["file_size"]), (True, len(big)), f"part at {offset}")
+    has(await solo.ask("downloadPart", False, file_id="nonsense"), {"error_code": 400, "description": "Bad Request: wrong file identifier/HTTP URL specified"})
+
+    text = lambda data: base64.b64encode(data).decode()
+    whole = list(range(0, len(big), part))
+    put = lambda n, good=True, **more: solo.ask("uploadPart", good, upload_id=-77, part=n, data=text(big[n * part:(n + 1) * part]), **more)
+    same(await asyncio.gather(*(put(n) for n in range(len(whole) - 1))), [{"size": part}] * (len(whole) - 1))
+    last = len(whole) - 1
+    for more, wanted in (({}, "a part must have 524288 bytes; only the last one, which comes with file_size, can be shorter."), ({"file_size": 9}, f"file_size must be {len(big)} when the file ends with this part.")):
+        has(await put(last, False, **more), {"error_code": 400, "description": "Bad Request: " + wanted})
+    has(await solo.ask("uploadPart", False, upload_id=5, part=0, data="?"), {"error_code": 400, "description": "Bad Request: data must be Base64."})
+    has(await solo.ask("uploadPart", False, part=0, data=text(b"x")), {"error_code": 400, "description": "Bad Request: upload_id not specified"})
+    has(await solo.ask("uploadPart", False, upload_id=5, part=8000, data=text(big[:part])), {"error_code": 413})
+    done = await put(last, file_size=len(big), name="a/stream of 1.bin")
+    same(done, {"size": 77, "file": f"upload://-77/{len(big)}/a/stream of 1.bin"})
+    before = parts()
+    for more in ({}, {"file_name": "own.bin"}):
+        m = await solo.ask("sendDocument", chat_id=1002, document=done["file"], thumbnail=there("small.jpg"), **more)
+        has(m["document"], {"file_size": len(big), "file_name": more.get("file_name", "a/stream of 1.bin")})
+    same(world.files[max(world.files)].data == big, True, "the streamed file")
+    same(parts() - before <= 2, True, "the streamed file is not uploaded again")
+    has(await solo.ask("sendDocument", False, chat_id=1002, document="upload://5"), {"error_code": 400, "description": "Bad Request: the address of the uploaded file is wrong."})
+    await solo.end()
+    return world, program
+
+
+async def transfers(name, command, wrong_words, runner=PYTHON):
+    a, b = anna(), ben()
+    world, program = await world_and_program(name, a, b)
+    data, name_of = os.urandom((25 << 20) + 77), [{"_": "documentAttributeFilename", "file_name": "whole.bin"}]
+    digest = hashlib.sha256(data).hexdigest()
+    folder = f"{RUNS}/{name}/there"
+    os.makedirs(folder + "/tmp")
+    _, text = logged_in(world, a)
+    talk = Talk(folder, *command, text, API_ID="12345", API_HASH="0123456789abcdef" * 2, TMPDIR=folder + "/tmp")
+    talk.command[0] = runner
+    await talk.start()
+    await talk.until("up")
+    world.rtt = 0.1
+    file = world.keep("document", data, 2, "", name_of)
+    world.say(b, a, "", media=telegram.Shown(file))
+    sent = lambda: world.calls["messages.sendMedia"] + world.calls["messages.sendMultiMedia"]
+    size = len(data)
+
+    async def steps(what, size, least, known=True):
+        *more, got = await talk.until(what, seconds=30)
+        same((sorted(got, key=lambda one: one[0]), got[-1], len(got) >= least), (got, [size, size], True), what)
+        same({total for _, total in got[:-1]} <= {size if known else 0}, True, f"{what}: totals in {got[:3]}")
+        return more
+    same(await steps("downloaded", size, 3), [digest])
+    same(await talk.until("stream"), [digest, 1 << 20, 26])
+    same(await talk.until("middle"), [True, 2, True, []])
+    same(await steps("path", size, 3), ["whole.bin", size])
+    for what, file_name in (("generator", "made.bin"), ("half", "half.bin"), ("later", "file"), ("process", "cat.bin"), ("passed on", "passed.bin")):
+        same(await steps(what, size, 3, False), [file_name, size], what)
+    same(await steps("small", 10 << 20, 1), ["small.bin", 10 << 20])
+    same(await talk.until("photo"), ["streamed", True])
+    sizes, got, *_ = await talk.until("album", seconds=30)
+    same([sizes, got[-1], sent()], [[size, size], [2 * size, 2 * size], 9], "album")
+    kept = [one.data for one in world.files.values() if one is not file and len(one.data) >= size]
+    same([one == data for one in kept], [True] * 8, "the files at Telegram")
+    for what, wanted in wrong_words.items():
+        same(await talk.until(what, seconds=30), wanted, what)
+    got = await talk.until("slow", seconds=30)
+    same((got[-1], len(got) < 5), ([size, size], True), f"a slow progress function: {got}")
+    same([await talk.until("folders", seconds=30), await talk.until("threads")], [[], []], "what is left")
+    same(sent(), 9, "messages of cancelled uploads")
+    await talk.until("end")
+    same(await talk.end(), 0, "\n".join(talk.said[-20:]))
+    return world, program
+
+
+PYTHON_WORDS = {
+    "broken": ["RuntimeError", "the source has ended too early"], "empty": ["ApiError", "Bad Request: file must be non-empty"], "words": ["TypeError", "memoryview: a bytes-like object is required, not 'str'"],
+    **{name: ["ValueError", "enough"] for name in ("stopped", "stopped stream", "stopped download")},
+}
+
+
+@test
+async def python_transfers():
+    return await transfers("python_transfers", ("transfer_check.py", "plain"), PYTHON_WORDS)
+
+
+@test
+async def python_transfers_async():
+    return await transfers("python_transfers_async", ("transfer_check.py", "async"), {**PYTHON_WORDS, "cancelled": ["CancelledError", ""], "cancelled stream": ["CancelledError", ""]})
+
+
+@test
+async def javascript_transfers():
+    if not shutil.which(NODE):
+        print("      not installed here: JavaScript")
+        return await world_and_program("javascript_transfers", anna())
+    stopped = {name: ["RangeError", "enough"] for name in ("stopped", "stopped stream", "stopped download")}
+    ended = {name: ["AbortError", "This operation was aborted"] for name in ("cancelled", "cancelled stream", "cancelled download", "cancelled before")}
+    wrong = {"broken": ["RangeError", "the source has ended too early"], "empty": ["ApiError", "Bad Request: file must be non-empty"], "words": ["TypeError", "A file must give its content as bytes, not as number."]}
+    return await transfers("javascript_transfers", ("transfer_check.mjs", os.path.join(EXAMPLES, "../packages/javascript/index.js")), {**wrong, **stopped, **ended, "closed": True, "parts": []}, NODE)
+
+
+@test
+async def kurigram_transfers():
+    a, b = anna(), ben()
+    world = World(1)
+    world.places = [{"dc": 2, "ip": "149.154.167.41"}]
+    [world.add(p) for p in (a, b)]
+    await world.start()
+    data = os.urandom((25 << 20) + 77)
+    whole, small = len(data), 1 << 20
+    file = world.keep("document", data, 2, "", [{"_": "documentAttributeFilename", "file_name": "whole.bin"}])
+    calls = lambda: world.calls["messages.sendMedia"]
+    shutil.rmtree(f"{RUNS}/kurigram_transfers", ignore_errors=True)
+    all = {}
+    for lib in ("pyrogram", "telegram_userbot_api.compat"):
+        folder = f"{RUNS}/kurigram_transfers/{lib}"
+        os.makedirs(folder)
+        _, text = logged_in(world, a)
+        talk = await Talk(folder, "kurigram_transfer_check.py", lib, text, API_ID="12345", API_HASH="0123456789abcdef" * 2).start()
+        await talk.until("up")
+        world.rtt, sent = 0.05, calls()
+        world.say(b, a, "", media=telegram.Shown(file))
+        await talk.until("end", seconds=60)
+        same(await talk.end(), 0, "\n".join(talk.said[-20:]))
+        all[lib] = [*talk.log, calls() - sent]
+        world.rtt = 0.002
+        for pid in engines(folder):
+            os.kill(pid, signal.SIGTERM)
+    steps = lambda size, *more: [True, [[size, size, *more]], True, True]
+    parts = [["part", [limit, offset, size, True]] for limit, offset, size in ((3, 0, 3 * small), (0, 24, small + 77), (2, 5, 2 * small), (0, -2, small + 77), (1, -3, small), (0, 99, 0))]
+    wanted = [["up", None], ["downloaded", [whole, steps(whole, "a", 1)]], ["held", ["whole.bin", True, steps(whole)]], ["stream", [True, [small] * 25 + [77]]], *parts]
+    wanted += [["path", ["Message", steps(whole, "path")]], ["bytes", ["Message", steps(whole - 1, "bytes")]], ["again", str(whole)], ["stopped", None], ["stopped download", None], ["stopped memory", None]]
+    wanted += [["saved", ["InputFileBig", 51, "copy.bin", steps(whole - 2)]], ["cancelled", None], ["left", ["whole.bin"]], ["end", None], 3]
+    wrong = [(lib, one, other) for lib, found in all.items() for one, other in itertools.zip_longest(found, wanted) if one != other]
+    same(wrong, [], "found and wanted")
+    return world, None
 
 
 @test

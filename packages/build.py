@@ -22,6 +22,8 @@ PLACES = {
 IN_PYTHON = {"chat": "Who", "chats": "Union[Who, Sequence[Who]]", "file": "InputFile", "str": "str", "int": "int", "float": "float", "bool": "bool", "ints": "Union[int, Sequence[int]]", "list": "Sequence[Any]", "any": "Any", "object": "Dict[str, Any]"}
 IN_SCRIPT = {"chat": "Who", "chats": "Who | Who[]", "file": "InputFile", "str": "string", "int": "number", "float": "number", "bool": "boolean", "ints": "number | number[]", "list": "any[]", "any": "any", "object": "Record<string, any>"}
 ANSWER_ONLY = ("get", "translate")
+WITH_FILES = ("media", "rich_message", "content", "stickers")
+UPLOADING = r"(send|edit|upload|create|post|add|replace)[A-Z]|set(Chat|MyProfile|BusinessAccountProfile)Photo|setStickerSetThumbnail"
 OWN_FIELDS = ("fullName", "command", "matches", "stopPropagation", "continuePropagation")
 SIMPLE = {"str": "string", "int": "number", "float": "number", "bool": "boolean", "Any": "any", "Object": "TelegramObject"}
 
@@ -135,6 +137,10 @@ def wrapped(start, words, end):
     return "\n".join([start, *(line.rstrip() for line in lines), space[4:] + end])
 
 
+def uploads(kinds, name, method):
+    return bool(re.match(UPLOADING, name)) and any(kinds[p] == "file" or p in WITH_FILES for names in method[:3] for p in names)
+
+
 def python_type(kind):
     if kind.endswith("[]"):
         return f"Many[{python_type(kind[:-2])}]"
@@ -145,17 +151,18 @@ def python_result(kind):
     return "Any" if kind in ("str", "int", "float", "bool") else python_type(kind)
 
 
-def python_heads(method, bound, kind):
+def python_heads(method, bound, kind, watched=False):
     free, loose, more = ([p for p in names if p not in bound] for names in method[:3])
     maybe = lambda names: [f"{p}: Optional[{kind(p)}] = None" for p in names]
-    return ["self", *[f"{p}: {kind(p)}" for p in free], *maybe(loose), *(["*"] if more else []), *maybe(more), "**more: Any"]
+    return ["self", *[f"{p}: {kind(p)}" for p in free], *maybe(loose), *(["*"] if more or watched else []), *maybe(more), *(["progress: Optional[Progress] = None"] if watched else []), "**more: Any"]
 
 
 def python_call(kinds, name, method, given, bound):
     needed, loose, others, gives = method
-    heads = python_heads(method, bound, lambda p: IN_PYTHON[kinds[p]])
+    watched = uploads(kinds, name, method)
+    heads = python_heads(method, bound, lambda p: IN_PYTHON[kinds[p]], watched)
     where = {p: ("self.message and " if path.startswith("message.") else "") + "self." + re.sub(r"^from\b", "from_user", path) for p, path in bound.items()}
-    values = [f"{p}={where.get(p, p)}" for p in needed + loose + others]
+    values = [f"{p}={where.get(p, p)}" for p in needed + loose + others] + ["progress=progress"] * watched
     client = "self._client" if bound else "self"
     return "\n".join([wrapped(f"    def {given}(", heads, f") -> {python_result(gives)}:"), wrapped(f"        return {client}._run(", [f'"{name}"', f'"{gives}"', "more", *values], ")")]) + "\n"
 
@@ -181,7 +188,7 @@ def write_python_handlers(kinds, methods, shortcuts, updates, head):
 
 def write_python(kinds, objects, methods, shortcuts, updates):
     head = license_lines("#")
-    out = [head + "from __future__ import annotations\n\nfrom typing import Any, Dict, Optional, Sequence, Union\n\nfrom .objects import Chats_, InputFile, Many, Message_, Object, User_, Who\n".replace("Chats_, ", "Chat_, ")]
+    out = [head + "from __future__ import annotations\n\nfrom typing import Any, Dict, Optional, Sequence, Union\n\nfrom .objects import Chats_, InputFile, Many, Message_, Object, Progress, User_, Who\n".replace("Chats_, ", "Chat_, ")]
     own = {"Message": "Message_", "Chat": "Chat_", "User": "User_"}
     for name, fields in objects.items():
         names = [(("from_user" if field == "from" else field), field, kind, free) for field, kind, free in fields]
@@ -192,7 +199,7 @@ def write_python(kinds, objects, methods, shortcuts, updates):
         out += ["\n" + python_call(kinds, method, methods[method], given, bound) for owner, given, method, bound in shortcuts if owner == name]
     with open(os.path.join(PYTHON, "telegram_userbot_api", "types.py"), "w") as file:
         file.write("".join(out))
-    out = [head + "from __future__ import annotations\n\nfrom typing import Any, Dict, Optional, Sequence, Union\n\nfrom .objects import InputFile, Many, Object, Who\n"]
+    out = [head + "from __future__ import annotations\n\nfrom typing import Any, Dict, Optional, Sequence, Union\n\nfrom .objects import InputFile, Many, Object, Progress, Who\n"]
     names = lambda *wanted: "{" + ", ".join(f'"{p}"' for p, kind in kinds.items() if kind in wanted) + "}"
     out.append("from .types import " + ", ".join(sorted({about[3].rstrip("[]") for about in methods.values()} & set(objects))) + f"\n\nFILES = {names('file')}\nLISTS = {names('chats', 'ints')}\n\n\nclass Methods:\n")
     write_python_handlers(kinds, methods, shortcuts, updates, head)
@@ -205,16 +212,17 @@ def script_type(kind):
     return script_type(kind[:-2]) + "[]" if kind.endswith("[]") else SIMPLE.get(kind, kind)
 
 
-def script_lines(given, method, bound, kind, gives):
+def script_lines(given, method, bound, kind, gives, extra=""):
     free, loose, others = ([p for p in names if p not in bound] for names in method[:3])
-    more = lambda names: "more?: { " + "".join(f"{p}?: {kind(p)}; " for p in names) + "[name: string]: any }"
+    more = lambda names: "more?: { " + "".join(f"{p}?: {kind(p)}; " for p in names) + extra + "[name: string]: any }"
     first = [f"{p}: {kind(p)}" for p in free]
     ways = [[*first, *[f"{p}?: {kind(p)}" for p in loose], more(others)]] + ([[*first, more(loose + others)]] if loose else [])
     return "\n".join(f"  {given}({', '.join(heads)}): {gives};" for heads in ways)
 
 
-def script_call(kinds, given, method, bound):
-    return script_lines(given, method, bound, lambda p: IN_SCRIPT[kinds[p]], f"Promise<{script_type(method[3])}>")
+def script_call(kinds, name, given, method, bound):
+    extra = "progress?: Progress; signal?: AbortSignal; " if uploads(kinds, name, method) else ""
+    return script_lines(given, method, bound, lambda p: IN_SCRIPT[kinds[p]], f"Promise<{script_type(method[3])}>", extra)
 
 
 def script_action(kinds, shape, given, about, bound):
@@ -253,10 +261,10 @@ def write_script(kinds, objects, methods, shortcuts, updates):
         extra = f" extends Omit<TelegramObject, {' | '.join(map(json.dumps, clash))}>" if clash else " extends TelegramObject, OwnMessage" if name == "Message" else " extends TelegramObject"
         lines = [f"export interface {name}{extra} {{", *[f"  {field}{'?' if free else ''}: {script_type(kind)};" for field, kind, free in rows]]
         lines += ["  ask(text: string, ...filtersAndMore: Asking): Promise<Message>;"] if name in ("Chat", "User") else []
-        lines += [script_call(kinds, camel(given), methods[method], bound) for owner, given, method, bound in shortcuts if owner == name]
+        lines += [script_call(kinds, method, camel(given), methods[method], bound) for owner, given, method, bound in shortcuts if owner == name]
         out.append("\n".join(lines) + "\n}\n\n")
     out.append(script_handlers(kinds, methods, shortcuts, updates))
-    out.append("export interface Methods {\n" + "\n".join(script_call(kinds, name, method, {}) for name, method in methods.items()) + "\n}\n\n")
+    out.append("export interface Methods {\n" + "\n".join(script_call(kinds, name, name, method, {}) for name, method in methods.items()) + "\n}\n\n")
     with open(os.path.join(SCRIPT, "index.d.ts"), "w") as file:
         file.write("".join(out) + own)
 

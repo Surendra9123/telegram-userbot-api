@@ -49,7 +49,7 @@ pub fn shown(params: &Params) -> String {
         Value::String(text) if PARAMS_SHOWN.contains(&name) => format!("{name}={}", log::short(text)),
         _ => log::short(name),
     };
-    params.all.iter().map(|(name, given)| value(name, given)).chain(params.files.keys().map(|name| format!("{} as a file", log::short(name)))).collect::<Vec<_>>().join(", ")
+    params.all.iter().map(|(name, given)| value(name, given)).chain(params.files.given.keys().map(|name| format!("{} as a file", log::short(name)))).collect::<Vec<_>>().join(", ")
 }
 
 pub fn noted(me: &Account, method: &str, given: String, began: f64, done: Result<String, ApiError>) -> Result<String, ApiError> {

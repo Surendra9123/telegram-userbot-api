@@ -122,7 +122,7 @@ app.onMessage(
   { group: 1 },
 );
 
-for (const wrong of [() => app.onMessage(filters.text).replyPhoto(Buffer.from("bytes")), () => app.onMessage(5, note), () => app.onStart()]) {
+for (const wrong of [() => app.onMessage(filters.text).replyPhoto(Buffer.from("bytes")), () => app.onMessage(filters.text).replyPhoto(new Blob(["bytes"])), () => app.onMessage(5, note), () => app.onStart()]) {
   try {
     wrong();
     note("no error");

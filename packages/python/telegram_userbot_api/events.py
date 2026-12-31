@@ -102,7 +102,7 @@ class Actions:
     def _act(self: A, method: str, more: Dict[str, Any], /, **params: Any) -> A:
         params.update(more)
         tried = Params(params)
-        if tried.folders:
+        if tried.folders or tried.streams:
             tried.clean()
             raise ApiError("An action needs the path, link or file_id of a file, not its content.")
         to = params.get("chat_id")

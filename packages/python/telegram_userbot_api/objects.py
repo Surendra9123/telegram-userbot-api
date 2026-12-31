@@ -7,13 +7,14 @@ from __future__ import annotations
 
 import json
 import os
-from typing import IO, Any, Dict, List, Optional, TypeVar, Union
+from typing import IO, Any, AsyncIterable, Callable, Dict, Iterable, List, Optional, TypeVar, Union
 
 from .constants import OTHER_NAMES
 
 T = TypeVar("T")
 Who = Union[int, str]
-InputFile = Union[str, os.PathLike[str], bytes, IO[bytes]]
+InputFile = Union[str, os.PathLike[str], bytes, IO[bytes], Iterable[bytes], AsyncIterable[bytes]]
+Progress = Callable[[int, int], Any]
 KINDS: Dict[str, type] = {}
 
 
@@ -134,5 +135,8 @@ class Message_(Object):
         sender = None if self.is_mine else self.from_user
         return self._client.ask(self.chat.id, text, (filters or all) & user(sender.id) if sender else filters, timeout, **more)
 
-    def download(self, path: Optional[Union[str, "os.PathLike[str]"]] = None) -> Any:
-        return self._client.download(self, path)
+    def download(self, path: Optional[Union[str, "os.PathLike[str]"]] = None, progress: Optional[Progress] = None) -> Any:
+        return self._client.download(self, path, progress)
+
+    def stream(self, offset: int = 0, limit: int = 0) -> Any:
+        return self._client.stream(self, offset, limit)

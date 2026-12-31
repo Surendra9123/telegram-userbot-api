@@ -102,7 +102,7 @@ pub async fn set(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
         return Err(ApiError::bad("secret token contains illegal characters"));
     }
     let kinds = allowed(params)?;
-    let pem = match params.files.get("certificate") {
+    let pem = match params.files.given.get("certificate") {
         Some(given) => String::from_utf8_lossy(&given.data.part(0, BIGGEST_PEM).await.map_err(ApiError::bad)?).into_owned(),
         None => params.whole_text("certificate").unwrap_or_default(),
     };

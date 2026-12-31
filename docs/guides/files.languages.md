@@ -1,6 +1,6 @@
 ---
 title: Files
-about: Send and download files, with and without a server.
+about: Send and download files, with and without a server, and show the progress.
 for: languages
 ---
 
@@ -40,7 +40,7 @@ Telegram may remember for a while what was behind a link. If the picture there c
 {"id": 3, "method": "downloadFile", "params": {"file_id": "AgACAgIAAxkB…", "path": "/home/me/photo.jpg"}}
 ```
 
-Until it is complete, the file is called `path` with `.part` at the end.
+Until it is complete, the file is called `path` with `.part` at the end. `downloadPart` gives a piece of the file without saving it. [How far a transfer is, and how to stop it](guide:protocol#files)
 
 Over HTTP, ask {getFile} and then fetch the `file_path` it gives:
 

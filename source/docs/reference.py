@@ -8,7 +8,7 @@ from collections import defaultdict
 
 import calls, examples, facts, parts, values
 from calls import camel
-from constants import ABOUT_TYPES, CONTENT_FILTERS, FIELD_WORDS, FLOW_GROUPS, KIND_WORDS, LAST_GROUPS, LONG_ANSWER, MIN_GROUP, REPOSITORY, ROOT, SERVICE_FILTERS, WHO_FILTERS
+from constants import ABOUT_TYPES, CONTENT_FILTERS, FIELD_WORDS, FLOW_GROUPS, KIND_WORDS, LAST_GROUPS, LONG_ANSWER, MIN_GROUP, REPOSITORY, ROOT, SERVICE_FILTERS, TRANSFER_WORDS, WHO_FILTERS
 from parts import badge, box, escape, first, folded, heading, item, items, kinds, lead, need, rows, sentence, usable
 
 SETTING = re.compile(r"\b[A-Z]+_[A-Z_]+\b|\b[A-Z]{4,}=\w+|\b\w+://(?:\S+:port\b|\w+@\w+\b)?|\b\w+_\w+\b|\b[a-z]+[A-Z]\w+\b|\b(?:\d+\.){3}\d+|::1")
@@ -47,6 +47,8 @@ class Reference:
             out += [heading("Optional", level=3), items(map(self.param, plain))]
         for title in dict.fromkeys(apart.values()):
             out += [heading(title, level=3), items(self.param(one) for one in free if apart.get(one.origin) == title)]
+        if method.name in self.facts.uploading and TRANSFER_WORDS[self.edition]:
+            out += [heading("During the upload", level=3), items(item(name, name, self.line(about), kinds(self.words(kind))) for name, (kind, about) in TRANSFER_WORDS[self.edition].items())]
         return "".join(out)
 
     def answer(self, gives):

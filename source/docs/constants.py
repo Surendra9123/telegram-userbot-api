@@ -30,8 +30,8 @@ RAW_TABS = {"python": "Python", "javascript": "JavaScript", **TABS}
 LEXERS = {"shell": "bash", "http": "bash", "js": "javascript", "mjs": "javascript", "py": "python", "rb": "ruby", "cs": "csharp", "rs": "rust", "sh": "bash", "nginx": "nginx", "text": "text", "ini": "ini"}
 CODE_NAMES = {"python": "Python", "javascript": "JavaScript", "bash": "Shell", "json": "JSON", "ini": "File", "nginx": "nginx", "text": "Text", "html": "HTML", **{name: title for name, title in TABS.items() if name != "bash"}}
 
-PYTHON_WORDS = {"chat": "int | str", "chats": "int | str | list", "file": "str | bytes | file", "str": "str", "int": "int", "float": "float", "bool": "bool", "ints": "int | list", "list": "list", "any": "any", "object": "dict"}
-SCRIPT_WORDS = {"chat": "number | string", "chats": "number | string | array", "file": "string | Buffer", "str": "string", "int": "number", "float": "number", "bool": "boolean", "ints": "number | array", "list": "array", "any": "any", "object": "object"}
+PYTHON_WORDS = {"chat": "int | str", "chats": "int | str | list", "file": "str | bytes | file | stream", "str": "str", "int": "int", "float": "float", "bool": "bool", "ints": "int | list", "list": "list", "any": "any", "object": "dict"}
+SCRIPT_WORDS = {"chat": "number | string", "chats": "number | string | array", "file": "string | Buffer | stream", "str": "string", "int": "number", "float": "number", "bool": "boolean", "ints": "number | array", "list": "array", "any": "any", "object": "object"}
 OTHER_WORDS = {"chat": "number or text", "chats": "list of numbers or texts", "file": "file", "str": "text", "int": "number", "float": "decimal number", "bool": "true or false", "ints": "list of numbers", "list": "list", "any": "any", "object": "object"}
 KIND_WORDS = {"python": PYTHON_WORDS, "javascript": SCRIPT_WORDS, "languages": OTHER_WORDS}
 
@@ -43,6 +43,11 @@ FIELD_WORDS = {
 
 FLOW_GROUPS = {
     "send": "In every method that sends", "also": "In every method that sends", "caption": "For the caption", "list": "To go through the list", "audience": "Who may see it", "folder": "What is in the folder", "bill": "More about the invoice",
+}
+TRANSFER_WORDS = {
+    "python": {"progress": ("function", "Is told [how far the upload is](guide:files#progress), in bytes: `progress(done, total)`.")},
+    "javascript": {"progress": ("function", "Is told [how far the upload is](guide:files#progress), in bytes: `progress(done, total)`."), "signal": ("AbortSignal", "[Stops the upload](guide:files#stop-a-transfer).")},
+    "languages": {},
 }
 LAST_GROUPS = ("send", "also", "list", "bill")
 MIN_GROUP = 4
@@ -65,7 +70,7 @@ SERVER_NEEDED = {"getFile": ["file_id"], "setWebhook": ["url"]}
 SHAPE_WORDS = {"Message": "message", "CallbackQuery": "query", "InlineQuery": "query", "PreCheckoutQuery": "query", "ShippingQuery": "query", "WidgetQuery": "query", "Album": "album", "Story": "story", "Call": "call", "Poll": "poll", "PollAnswer": "answer", "NewLogin": "login", "Connection": "connection"}
 PROOF_NAMES = {"message": "Message", "query": "CallbackQuery", "chat": "Chat", "user": "User", "story": "Story", "album": "Album", "login": "NewLogin"}
 OBJECT_GIVES = {
-    "*": ("stop_propagation", "continue_propagation", "get", "to_dict", "command", "matches"), "Message": ("id", "is_mine", "ask", "download"), "Chat": ("full_name", "ask"), "User": ("full_name", "ask"),
+    "*": ("stop_propagation", "continue_propagation", "get", "to_dict", "command", "matches"), "Message": ("id", "is_mine", "ask", "download", "stream"), "Chat": ("full_name", "ask"), "User": ("full_name", "ask"),
 }
 OTHER_PACKAGES = ("pyrogram", "pytgcalls", "aiogram", "grammy", "requests")
 UPDATE_NUMBER = 512346

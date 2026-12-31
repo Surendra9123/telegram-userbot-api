@@ -18,6 +18,8 @@ pub const BIG_FILE: u64 = 10 << 20;
 pub const MOST_UPLOAD_PARTS: u64 = 8000;
 pub const UPLOADS_KEPT_FOR: f64 = 3600.0;
 pub const UPLOADS_KEPT: usize = 1000;
+pub const PROGRESS_EVERY: f64 = 0.1;
+pub const SENT_BEFORE: &str = "upload://";
 
 pub const FILE_LINKS: usize = 4;
 pub const FILE_REQUESTS_AT_ONCE: usize = 16;

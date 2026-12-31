@@ -14,6 +14,12 @@ export const LAST_UPDATES = 500;
 export const FIRST_REST = 1000;
 export const LONGEST_REST = 30_000;
 
+export const PIECE = 1 << 20;
+export const PIECES_AT_ONCE = 4;
+export const UPLOAD_PART = 512 << 10;
+export const UPLOADS_AT_ONCE = 8;
+export const SMALL_PARTS = 20;
+
 export const ANSWER_ONLY = /^(get|translate)/;
 export const FIRST_NUMBER = -(2 ** 50);
 

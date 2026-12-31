@@ -41,4 +41,4 @@ Inside `async def` never forget the `await`. Without it nothing is waited for, a
 * Without `async` a program is easier to write. Up to {:workers} such handlers run at the same time, each in a thread of its own.
 * With `async` thousands of handlers can wait at the same time, and libraries such as `aiohttp` fit in.
 
-If the task that waits for a download is cancelled, also by `asyncio.wait_for`, the download ends and the unfinished file is deleted.
+If the task that waits for a download or an upload is cancelled, also by `asyncio.wait_for`, the transfer [ends as well](guide:files#stop-a-transfer).

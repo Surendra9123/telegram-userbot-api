@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import inspect
 import itertools
 import json
 import logging
@@ -16,16 +17,63 @@ import subprocess
 import tempfile
 import time
 from contextlib import suppress
+from functools import partial
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from ..engine import kinds_in
 from ..program import place, program_path, quiet_start
 from . import errors
-from .constants import LOCK, LONGEST_REST, LONG_PATH, OWN_FOLDER, READY_LIMIT, SOCKET, START_LIMIT
+from .constants import LOCK, LONGEST_REST, LONG_PATH, OLD_ENGINE, OWN_FOLDER, READY_LIMIT, SOCKET, START_LIMIT
 
 log = logging.getLogger(__name__)
 IS_SHARED = hasattr(socket, "AF_UNIX") and os.name != "nt"
+
+
+class StopTransmission(Exception):
+    pass
+
+
+class Watch:
+    def __init__(self, function: Callable[..., Any], more: Any, size: int) -> None:
+        self.function, self.more, self.size = function, more, size
+        self.stop: Callable[[], None] = lambda: None
+        self.latest: Optional[Tuple[int, int]] = None
+        self.problem: Optional[Exception] = None
+        self.task: Optional["asyncio.Task[None]"] = None
+
+    @classmethod
+    def of(cls, given: Dict[str, Any], size: int = 0) -> Optional["Watch"]:
+        return None if given.get("progress") is None else cls(given["progress"], given.get("progress_args") or (), size)
+
+    def tell(self, done: int, total: int) -> None:
+        self.latest = (done, total or self.size)
+        if self.problem is None and (self.task is None or self.task.done()):
+            self.task = asyncio.ensure_future(self._work())
+
+    async def _work(self) -> None:
+        while self.latest is not None and self.problem is None:
+            latest, self.latest = self.latest, None
+            try:
+                if inspect.iscoroutinefunction(self.function):
+                    await self.function(*latest, *self.more)
+                else:
+                    await asyncio.get_running_loop().run_in_executor(None, self.function, *latest, *self.more)
+            except Exception as problem:
+                self.problem = problem
+                self.stop()
+
+    async def end(self, is_done: bool = True) -> None:
+        if self.task is not None:
+            await self.task
+        if self.problem is not None and not is_done:
+            raise self.problem
+        if self.problem is not None and not isinstance(self.problem, StopTransmission):
+            log.error("The progress function has failed after the transfer.", exc_info=self.problem)
+
+    def drop(self) -> None:
+        if self.task is not None:
+            self.task.cancel()
 
 
 def usual_folder() -> Path:
@@ -143,6 +191,7 @@ class Engine:
         self.keys, self.on_update, self.on_problem, self.on_return = keys, on_update, on_problem, on_return
         self.numbers = itertools.count(1)
         self.answers: Dict[int, "asyncio.Future[Dict[str, Any]]"] = {}
+        self.watches: Dict[int, Watch] = {}
         self.wire: Optional[Wire] = None
         self.is_wanted = False
         self.is_up = asyncio.Event()
@@ -174,6 +223,9 @@ class Engine:
             self.on_update(line["update"])
         elif line.get("id") is None:
             self.on_problem(line)
+        elif "progress" in line:
+            if line["id"] in self.watches:
+                self.watches[line["id"]].tell(**line["progress"])
         else:
             future = self.answers.pop(line["id"], None)
             if future is not None and not future.done():
@@ -209,7 +261,12 @@ class Engine:
         finally:
             self.coming_back = None
 
-    async def ask(self, method: str, params: Dict[str, Any], account: Optional[int] = None, dc: Optional[int] = None) -> Any:
+    def _cancel(self, wire: Wire, number: int, account: Optional[int]) -> None:
+        if self.wire is wire:
+            about = {"id": next(self.numbers), "method": "cancelDownload", "params": {"id": number}, "account": account}
+            wire.write(json.dumps(about, separators=(",", ":")).encode() + b"\n")
+
+    async def ask(self, method: str, params: Dict[str, Any], account: Optional[int] = None, dc: Optional[int] = None, progress: Optional[Watch] = None) -> Any:
         if self.wire is None:
             if not self.is_wanted:
                 raise ConnectionError("Client has not been started yet")
@@ -225,16 +282,29 @@ class Engine:
             about["account"] = account
         if dc is not None:
             about["dc"] = dc
+        if progress is not None:
+            about["progress"] = True
+            progress.stop = partial(self._cancel, wire, number, account)
+            self.watches[number] = progress
         wire.write(json.dumps(about, separators=(",", ":")).encode() + b"\n")
         try:
             answer = await future
         except asyncio.CancelledError:
+            if progress is not None:
+                progress.drop()
             if method == "downloadFile" and self.wire is wire:
                 with suppress(errors.RPCError):
                     await self.ask("cancelDownload", {"id": number}, account)
+            else:
+                self._cancel(wire, number, account)
             raise
         finally:
             self.answers.pop(number, None)
+            self.watches.pop(number, None)
+        if progress is not None:
+            if OLD_ENGINE in answer.get("description", ""):
+                return await self.ask(method, params, account, dc)
+            await progress.end(answer["ok"])
         if log.isEnabledFor(logging.DEBUG):
             said = "done" if answer["ok"] else answer.get("telegram_error") or answer["description"]
             log.debug("%s(%s) of account %s took %.0f ms: %s", method, ", ".join(params), account, (time.monotonic() - began) * 1000, said)

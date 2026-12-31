@@ -7,7 +7,7 @@ import ast, re
 
 import facts
 from calls import camel, snake
-from constants import OBJECT_GIVES, OTHER_PACKAGES, PROOF_NAMES
+from constants import OBJECT_GIVES, OTHER_PACKAGES, PROOF_NAMES, TRANSFER_WORDS
 from facts import text_of
 
 BLOCK = re.compile(r"^```(python|js)[^\n]*\n(.*?)^```$", re.S | re.M)
@@ -19,7 +19,7 @@ class Proof:
         self.known = known
         own = facts.python_functions("client.py", "Client")
         self.python = {name: [one for one, _, _ in facts.python_params(function)] for name, function in own.items() if name[0] != "_"}
-        self.python |= {snake(name): [one.name for one in method.params] for name, method in known.methods.items() if snake(name) not in self.python and method.group != "receive"}
+        self.python |= {snake(name): [one.name for one in method.params] + self.more(name) for name, method in known.methods.items() if snake(name) not in self.python and method.group != "receive"}
         self.python |= {f"on_{name}": ["filters", "group"] for name in known.updates} | {name: ["function"] for name in ("on_start", "on_stop", "on_connect", "on_disconnect")} | {"on_error": ["*errors"], "me": []}
         self.script = {*facts.script_functions(), *(name for name, method in known.methods.items() if method.group != "receive"), *(camel(f"on_{name}") for name in known.updates)}
         self.options = [name for name, _, _ in facts.python_params(own["__init__"])], {*facts.script_options()}
@@ -27,7 +27,10 @@ class Proof:
         self.exported = {*ast.literal_eval(re.search(r"^__all__ = (.+)$", text_of("python/telegram_userbot_api/__init__.py"), re.M)[1])}, {*re.findall(r"\w+", re.search(r"^export \{(.+)\};$", text_of("javascript/index.js"), re.M)[1]), "Client"}
         self.gives = {}
         for owner, given, method, fixed in known.shortcuts:
-            self.gives.setdefault(owner, {})[given] = [one.name for one in known.methods[method].params if one.name not in fixed]
+            self.gives.setdefault(owner, {})[given] = [one.name for one in known.methods[method].params if one.name not in fixed] + self.more(method)
+
+    def more(self, method):
+        return [*TRANSFER_WORDS["python"]] if method in self.known.uploading else []
 
     def has(self, kind, name, script):
         fields = {("from_user" if one == "from" and not script else one): inner for one, inner, _ in self.known.objects[kind]}

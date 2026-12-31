@@ -4,7 +4,11 @@
 // SPDX-License-Identifier: MIT
 
 export type Who = number | string;
-export type InputFile = string | URL | Uint8Array | { data: Uint8Array; name: string };
+export type Source = Uint8Array | Blob | AsyncIterable<Uint8Array | string> | Iterator<Uint8Array | string>;
+export type InputFile = string | URL | Source | { data: Source; name: string };
+export type Progress = (done: number, total: number) => unknown;
+export type Transfer = { progress?: Progress; signal?: AbortSignal };
+export type Range = { offset?: number; limit?: number };
 export type Test<T = any> = (what: T) => unknown;
 export type Handler<T> = (what: T, client: Client) => unknown;
 export type Place = { group?: number };
@@ -37,7 +41,9 @@ export interface Actions {
 export interface OwnMessage {
   readonly id: number;
   readonly isMine: boolean;
-  download(path?: string): Promise<string>;
+  download(path?: string, more?: Transfer): Promise<string>;
+  download(more: Transfer): Promise<string>;
+  stream(range?: Range): AsyncGenerator<Uint8Array>;
   ask(text: string, ...filtersAndMore: Asking): Promise<Message>;
 }
 
@@ -90,7 +96,9 @@ export class Client {
   run(main?: (client: Client) => unknown): Promise<any>;
   call(method: string, params?: Record<string, any>): Promise<any>;
   invoke(method: string, params?: Record<string, any>): Promise<any>;
-  download(what: TelegramObject | string, path?: string): Promise<string>;
+  download(what: TelegramObject | string, path?: string, more?: Transfer): Promise<string>;
+  download(what: TelegramObject | string, more: Transfer): Promise<string>;
+  stream(what: TelegramObject | string, range?: Range): AsyncGenerator<Uint8Array>;
   history(chat_id: Who, more?: More): AsyncGenerator<Message>;
   search(more?: More & { chat_id?: Who; query?: string }): AsyncGenerator<Message>;
   chats(more?: More): AsyncGenerator<ChatInfo>;
