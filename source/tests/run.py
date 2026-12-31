@@ -6612,6 +6612,64 @@ async def faulty_proxy():
     return world, program
 
 
+def refusals(world, exits, answers, only_logins=False):
+    count, usual = itertools.count(), telegram.Conn.packet
+
+    def packet(self, packet):
+        if self.exit() not in exits or only_logins and packet[:8] == bytes(8):
+            return usual(self, packet)
+        answer = answers[next(count) % len(answers)]
+        world.calls["refused way"] += 1
+        self.write(struct.pack("<i", answer)) if answer else self.transport.close()
+    telegram.Conn.packet = packet
+    return lambda: setattr(telegram.Conn, "packet", usual)
+
+
+@test
+async def refused_proxy():
+    a, b = anna(), ben()
+    world, program, found, _ = await with_proxies("refused_proxy", (a, b))
+    (bad, bad_link), (good, good_link) = found["mtproxy"], found["socks4"]
+    await bad.start()
+    await good.start()
+    await program.start()
+    me = await program.login(a)
+    await me("getMe")
+    place = "mtproxy://127.0.0.1:4008"
+    write = ("sendMessage", {"chat_id": "me", "text": "never sent"})
+    for answers, reason, more in (((-429,), "Telegram refused the connection with code -429 because too many come from this address.", [write]), ((-404, 0), "", [])):
+        stop = refusals(world, {bad.exit}, answers)
+        same(await me("setProxy", proxy=bad_link), True)
+        began = time.time()
+        for answer in await asyncio.gather(*(me(method, False, **params) for method, params in [("raw/help.getNearestDc", {}), *more])):
+            same((answer.get("error_code"), place in str(answer), reason in str(answer)), (503, True, True), str(answer))
+        print(f"      {answers} is told after {time.time() - began:.1f}s")
+        assert time.time() - began < 17, "the reason comes too late"
+        began = time.time()
+        has(await me("raw/help.getNearestDc", False), {"error_code": 503})
+        assert time.time() - began < 4, "later requests wait again"
+        stop()
+        same(await me("deleteProxy"), True)
+        has(await me("sendMessage", chat_id="me", text="direct again"), {"text": "direct again"})
+    same([q["message"] for _, q in world.sent if q.get("message") == "never sent"], [])
+    stop = refusals(world, {bad.exit}, (-429,), only_logins=True)
+    good.delay = 0.3
+    before = world.calls["refused way"]
+    same(await me("setProxy", proxy=[bad_link, good_link]), True)
+    began = time.time()
+    has(await me("sendMessage", chat_id="me", text="over the other one"), {"text": "over the other one"})
+    print(f"      the other proxy is used after {time.time() - began:.1f}s")
+    assert world.calls["refused way"] > before and time.time() - began < 17
+    has(await me("getProxy"), {"current": "socks4://127.0.0.1:4001"})
+    same(await me("deleteProxy"), True)
+    await program.change(PUBLIC="yes", PROXY=bad_link)
+    for _ in range(3):
+        answer = await me("raw/help.getNearestDc", False)
+        same((answer.get("error_code"), "4008" in str(answer), "over the proxy of this server" in str(answer)), (503, False, True), str(answer))
+    stop()
+    return world, program
+
+
 @test
 async def every_call():
     world, counter, folder, *_ = robots("every_call")
@@ -6986,6 +7044,11 @@ async def progress_and_parts():
     for offset, limit in pieces:
         got = await solo.ask("downloadPart", file_id=file_id, offset=offset, **({} if limit is None else {"limit": limit}))
         same((base64.b64decode(got["data"]) == big[offset:offset + min(limit or 1 << 20, 1 << 20)], got["file_size"]), (True, len(big)), f"part at {offset}")
+    for offset, limit, wanted in ((-5, None, big[-5:]), (-5, 5, big[-5:]), (-5, 3, big[-5:-2]), (-(3 << 20), None, big[-(3 << 20):-(2 << 20)]), (-len(big) - 9, 4, big[:4]), ("-7", "2", big[-7:-5])):
+        got = await solo.ask("downloadPart", file_id=file_id, offset=offset, **({} if limit is None else {"limit": limit}))
+        same(base64.b64decode(got["data"]) == wanted, True, f"part at {offset} with {limit}")
+    for params, wrong in (({"limit": 0}, "limit must be at least 1."), ({"limit": -1}, "limit must be at least 1."), ({"offset": 1.5}, "offset must be a whole number."), ({"offset": "x"}, "offset must be a whole number.")):
+        has(await solo.ask("downloadPart", False, file_id=file_id, **params), {"error_code": 400, "description": "Bad Request: " + wrong})
     has(await solo.ask("downloadPart", False, file_id="nonsense"), {"error_code": 400, "description": "Bad Request: wrong file identifier/HTTP URL specified"})
 
     text = lambda data: base64.b64encode(data).decode()
@@ -7037,6 +7100,8 @@ async def transfers(name, command, wrong_words, runner=PYTHON):
     same(await steps("downloaded", size, 3), [digest])
     same(await talk.until("stream"), [digest, 1 << 20, 26])
     same(await talk.until("middle"), [True, 2, True, []])
+    same(await talk.until("from the end"), [True] * 8)
+    same(await talk.until("wrong limit"), ["ValueError" if runner == PYTHON else "RangeError", "limit must not be negative."])
     same(await steps("path", size, 3), ["whole.bin", size])
     for what, file_name in (("generator", "made.bin"), ("half", "half.bin"), ("later", "file"), ("process", "cat.bin"), ("passed on", "passed.bin")):
         same(await steps(what, size, 3, False), [file_name, size], what)
@@ -7101,7 +7166,9 @@ async def kurigram_transfers():
         folder = f"{RUNS}/kurigram_transfers/{lib}"
         os.makedirs(folder)
         _, text = logged_in(world, a)
-        talk = await Talk(folder, "kurigram_transfer_check.py", lib, text, API_ID="12345", API_HASH="0123456789abcdef" * 2).start()
+        talk = Talk(folder, "kurigram_transfer_check.py", lib, text, API_ID="12345", API_HASH="0123456789abcdef" * 2)
+        talk.command[0] = sys.executable if lib == "pyrogram" else PYTHON
+        await talk.start()
         await talk.until("up")
         world.rtt, sent = 0.05, calls()
         world.say(b, a, "", media=telegram.Shown(file))

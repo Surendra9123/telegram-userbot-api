@@ -10,7 +10,7 @@ pub mod network;
 pub mod pool;
 pub mod session;
 
-use crate::constants::telegram::TEST_SERVERS;
+use crate::constants::telegram::{TEST_SERVERS, TOO_MANY, UNKNOWN_KEY};
 use std::cell::Cell;
 use std::time::Duration;
 
@@ -73,6 +73,15 @@ impl std::fmt::Display for Failure {
             Failure::Unsure => f.write_str("the connection was lost; it is unknown whether Telegram carried out the request"),
             Failure::Timeout => f.write_str("Telegram did not answer in time"),
         }
+    }
+}
+
+pub fn no_entry(code: i32) -> Failure {
+    let text = format!("Telegram refused the connection with code {code}");
+    match code {
+        UNKNOWN_KEY => Failure::KeyLost(text),
+        TOO_MANY => Failure::TooMany(format!("{text} because too many come from this address")),
+        _ => Failure::Down(text),
     }
 }
 

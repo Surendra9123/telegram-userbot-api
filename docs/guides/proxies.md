@@ -72,6 +72,10 @@ How the packets are packed on the way to Telegram, as `TRANSPORT` in the setting
 
 For an MTProto or a web proxy the program takes care of this itself.
 
+## When a proxy does not work
+
+Requests wait up to 30 seconds for the connection. The error then names the proxy and the reason, for example `no connection to Telegram over socks5://10.0.0.1:1080: Telegram refused the connection with code -429 because too many come from this address.` If Telegram refuses a proxy from the start, the error comes after 10 to 15 seconds. The program goes on trying in both cases.
+
 ## Change and check
 
 * {setProxy} changes the proxy of an account while it runs. `default` goes back to the settings of the program.

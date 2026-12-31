@@ -6,12 +6,12 @@
 use super::clock::Clock;
 use super::crypto::Key;
 use super::network::framing::{next, Unwrap, Wrap};
-use super::network::way::{self, Open};
+use super::network::way::{self, Open, Route, Way};
 use super::network::{Line, Network};
 use super::pool::hello_through;
-use super::{bytes_at, i32_at, i64_at, pause, u32_at, Answer, Failure, HEARD_AT};
+use super::{bytes_at, i32_at, i64_at, no_entry, pause, u32_at, Answer, Failure, HEARD_AT};
 use crate::constants::engine::{ACKS_TOGETHER, AWAY_SHARE, BOXES_KEPT, BOX_BYTES, BULK_AGAIN_AFTER, BULK_PATIENCE, BULK_READ_SIZE, BUSY_FOR, CLOCK_SLACK, CONNECT_LIMIT, DEEPEST_CONTAINER, DISCONNECT_AFTER, FAILS_AT_ONCE, FAILS_SHOWN, FIRST_MESSAGE_AT, FIRST_TRIES_SOONER, FLOOD_RETRY, FLOOD_RETRY_MAX, GRACE, LOST_KEYS, MOST_IN_BOX, PACKET_START, PING_BUSY, PING_IDLE, PONG_LATE, PROXY_LIMIT, READ_AGAIN_AFTER, READ_SIZE, REFUSED_WITHIN, REPEATED, RESEND_LIMIT, SALTS_WANTED, SEEN_KEPT, TICK, TRY_EVERY, TRY_RARELY, UNEVEN_PAUSES, UNSENT_LIMIT, YOUNG_KEY, YOUNG_LOST_KEYS};
-use crate::constants::network::{ADDRESSES_AT_ONCE, ROOM};
+use crate::constants::network::{ADDRESSES_AT_ONCE, ROOM, WAY_JUDGED_EVERY};
 use crate::constants::telegram::{ACKS, BAD_MSG, BAD_SALT, BIGGEST_PACKET, CONTAINER, DETAILS, GZIP, NEW_DETAILS, NEW_SESSION, PING, PONG, RESEND_PLEASE, RESULT, RPC_ERROR, SALTS, SALTS_PLEASE, STATE, STATE_PLEASE, UNUSUAL_CODE, VECTOR};
 use crate::utils::{self, log, system};
 use bytes::{Buf, BytesMut};
@@ -143,6 +143,8 @@ pub struct Session {
     wanted: Notify,
     closed: Cell<bool>,
     pub lost: RefCell<Option<String>>,
+    pub trouble: RefCell<Option<String>>,
+    pub hopeless: Cell<bool>,
     busy_at: Cell<f64>,
     born: f64,
     place: RefCell<String>,
@@ -261,6 +263,8 @@ impl Session {
             wanted: Notify::new(),
             closed: Cell::new(false),
             lost: RefCell::new(None),
+            trouble: RefCell::new(None),
+            hopeless: Cell::new(false),
             busy_at: Cell::new(utils::now()),
             born: utils::now(),
             place: RefCell::default(),
@@ -322,6 +326,7 @@ impl Session {
             return;
         }
         let way = way::of(self.setup.key.id, &self.setup.net);
+        let (mut is_new, mut is_clean, mut is_refused) = (self.setup.careful, true, false);
         while !self.closed.get() {
             way.rest().await;
             let route = way.route();
@@ -330,6 +335,7 @@ impl Session {
             self.began.set(began);
             *self.place.borrow_mut() = format!("data center {} over {}", self.setup.dc, route.net.name(route.road));
             crate::debug!("{} to {} begins (try {}, limit {limit:.1} s).", self.name(), self.place.borrow(), fails + 1);
+            let mut has_asked = false;
             let why = match route.net.connect(route.road, self.setup.dc, self.setup.bulk, most, limit).await {
                 Ok((line, target)) => match way.enter(&route) {
                     Ok(open) => {
@@ -338,6 +344,7 @@ impl Session {
                         self.lane.borrow_mut().rtt = (utils::now() - began).max(0.001);
                         let hello = hello_through(&self.setup.hello, route.net.entry(route.road));
                         let stream = self.begin(line, hello, fails);
+                        has_asked = true;
                         let why = self.serve(&stream, &open).await;
                         self.end();
                         let was_up = self.lane.borrow().greeted;
@@ -358,6 +365,13 @@ impl Session {
             let (what, load) = (if was_up { "ended after" } else { "failed after" }, self.load());
             crate::log_at!(level, "{} to {} {what} {}: {why}. {load} requests are waiting.", self.name(), self.place.borrow(), utils::duration(utils::now() - self.began.get()));
             way.look_elsewhere(self.setup.dc);
+            let is_refusal = matches!(why, Failure::KeyLost(_) | Failure::TooMany(_));
+            (is_new, is_clean, is_refused) = (is_new && !was_up, is_clean && (is_refusal || !has_asked), is_refused || is_refusal);
+            *self.trouble.borrow_mut() = Some(route.net.trouble(route.road, &why));
+            let is_doubtful = is_new && is_refused && !route.is_direct();
+            if !is_doubtful {
+                self.hopeless.set(false);
+            }
             let rest = match &why {
                 Failure::KeyLost(text) => {
                     lost_keys += 1;
@@ -388,12 +402,39 @@ impl Session {
                     usual.max(((now - good_at) * AWAY_SHARE).min(TRY_RARELY) - (now - began))
                 }
             };
-            self.rest(rest, matches!(why, Failure::TooMany(_))).await;
+            tokio::select! {
+                _ = self.rest(rest, matches!(why, Failure::TooMany(_))) => {}
+                _ = self.look_on(&way, &route, is_clean), if is_doubtful => {}
+            }
         }
         let mut lane = self.lane.borrow_mut();
         let waiting: Vec<Ask> = std::mem::take(&mut lane.waiting).into_values().chain(std::mem::take(&mut lane.queue)).collect();
         drop(lane);
         waiting.into_iter().for_each(|a| a.answer(Err(Failure::down("the connection was closed"))));
+    }
+
+    async fn look_on(&self, way: &Rc<Way>, route: &Route, is_clean: bool) {
+        while !way.has_left(route) {
+            if way.is_vain() {
+                self.hopeless.set(true);
+                self.give_back(is_clean);
+            } else {
+                way.look_elsewhere(self.setup.dc);
+            }
+            pause(WAY_JUDGED_EVERY).await;
+        }
+        self.hopeless.set(false);
+    }
+
+    fn give_back(&self, is_clean: bool) {
+        let is_safe = |ask: &Ask| is_clean || ask.kind == Kind::Read;
+        let mut lane = self.lane.borrow_mut();
+        let (waiting, kept): (BTreeMap<_, _>, _) = std::mem::take(&mut lane.waiting).into_iter().partition(|(_, ask)| is_safe(ask));
+        let (queue, left): (Vec<_>, _) = std::mem::take(&mut lane.queue).into_iter().partition(is_safe);
+        (lane.waiting, lane.queue) = (kept, left);
+        drop(lane);
+        let why = Failure::down(self.trouble.borrow().as_deref().unwrap_or_default());
+        waiting.into_values().chain(queue).for_each(|ask| ask.answer(Err(why.clone())));
     }
 
     async fn rest(&self, seconds: f64, is_told: bool) {
@@ -467,10 +508,10 @@ impl Session {
                     match stream.try_read(&mut buf) {
                         Ok(0) => return Failure::down("closed by Telegram"),
                         Ok(n) => {
-                            open.answered();
                             if let Err(e) = self.on_data(&mut buf[..n]) {
                                 return e;
                             }
+                            open.answered();
                         }
                         Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
                         Err(e) => return lost(e),
@@ -719,13 +760,7 @@ impl Session {
 
     fn on_packet(&self, packet: &mut [u8]) -> Result<(), Failure> {
         if packet.len() < 56 {
-            let code = i32_at(packet, 0).unwrap_or(0);
-            let text = format!("Telegram refused the connection with code {code}");
-            return Err(match code {
-                -404 => Failure::KeyLost(text),
-                -429 => Failure::TooMany(text),
-                _ => Failure::Down(text),
-            });
+            return Err(no_entry(i32_at(packet, 0).unwrap_or(0)));
         }
         let size = 24 + (packet.len() - 24) / 16 * 16;
         let data = self.setup.key.decrypt(&mut packet[..size]).ok_or_else(damaged)?;

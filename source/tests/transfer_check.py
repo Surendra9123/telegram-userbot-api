@@ -103,6 +103,10 @@ async def tests():
     middle = await joined(app.stream(message.document.file_id, offset=1_500_000, limit=3_000_000))
     note("middle", [b"".join(middle) == data[1_500_000:4_500_000], len((await joined(message.stream(), 2))), b"".join(await joined(message.stream(len(data) - 5, 100))) == data[-5:], await joined(message.stream(len(data), 100))])
 
+    ends = ((-5, 0, data[-5:]), (-5, 5, data[-5:]), (-5, 3, data[-5:-2]), (-5, 99, data[-5:]), (-(2 << 20) - 3, 0, data[-(2 << 20) - 3:]), (-(3 << 20), (1 << 20) + 9, data[-(3 << 20):-(2 << 20) + 9]), (-len(data) - 7, 9, data[:9]), (-1, 0, data[-1:]))
+    note("from the end", [b"".join(await joined(message.stream(offset, limit))) == wanted for offset, limit, wanted in ends])
+    note("wrong limit", await failed(lambda: joined(message.stream(limit=-1))))
+
     async def sent(name, document, **more):
         steps = Steps()
         answer = await got(app.send_document("me", document, progress=steps.later if name == "path" else steps, **more))

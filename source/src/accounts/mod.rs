@@ -276,8 +276,9 @@ impl Account {
             return self.refused(why);
         }
         let net = self.net();
-        let way = name(net.entry(way::road(key, &net)));
-        self.stop_trying(Gone { why: format!("Telegram does not know this login over {way}; the way is being checked"), of_way: true });
+        let road = way::road(key, &net);
+        let (way, told) = (name(net.entry(road)), net.told(road));
+        self.stop_trying(Gone { why: format!("Telegram does not know this login over {told}; the way is being checked"), of_way: true });
         let (me, turn) = (self.clone(), self.turn.get());
         tokio::task::spawn_local(async move {
             let found = me.look_at_way(&net).await;
@@ -299,7 +300,8 @@ impl Account {
                     if me.is_time_to_remind() {
                         crate::warning!("[{}] The way to Telegram does not work: {text}. The login itself may be good; it is tried every {:.0} s. Another way can be chosen with setProxy, deleteProxy or PROXY.", me.id, REFUSED_PAUSE.1);
                     }
-                    me.stop_trying(Gone { why: text, of_way: true });
+                    let why = if net.is_hidden() { format!("this login cannot be used over {told}") } else { text };
+                    me.stop_trying(Gone { why, of_way: true });
                     me.try_later();
                 }
             }

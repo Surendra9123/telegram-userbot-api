@@ -7,7 +7,7 @@ use super::framing::next;
 use super::{Line, Network};
 use crate::constants::network::{ADDRESSES_AT_ONCE, LONGEST_TALK, PROBE_LIMIT, ROOM, TALK_HEAD};
 use crate::engine::clock::first_id;
-use crate::engine::{i32_at, u32_at, within, Failure};
+use crate::engine::{i32_at, no_entry, u32_at, within, Failure};
 use crate::utils;
 use std::rc::Rc;
 use grammers_tl_types as tl;
@@ -49,9 +49,7 @@ impl Talk {
         self.line.stream.write_all(&out).await.map_err(|e| Failure::down(e.to_string()))?;
         let answer = self.packet().await?;
         if answer.len() < TALK_HEAD + 4 {
-            let code = i32_at(&answer, 0).unwrap_or(0);
-            let text = format!("Telegram refused the connection with code {code}");
-            return Err(if code == -429 { Failure::TooMany(text) } else { Failure::Down(text) });
+            return Err(no_entry(i32_at(&answer, 0).unwrap_or(0)));
         }
         let size = u32_at(&answer, 16).unwrap_or(0) as usize;
         let body = answer.get(TALK_HEAD..TALK_HEAD + size).ok_or_else(|| Failure::down("damaged packet"))?;

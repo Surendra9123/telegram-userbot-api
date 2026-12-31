@@ -161,6 +161,7 @@ for piece in app.stream(message):
 
 start = b"".join(app.stream(message, limit=1000))
 rest = app.stream(message, offset=1000)
+end = b"".join(app.stream(message, offset=-128))
 ```
 
 ```js
@@ -170,9 +171,10 @@ const seen = createHash("sha256");
 for await (const piece of app.stream(message)) seen.update(piece);
 
 for await (const piece of app.stream(message, { offset: 1000, limit: 500 })) console.log(piece);
+for await (const piece of app.stream(message, { offset: -128 })) console.log(piece);
 ```
 
-`offset` and `limit` count bytes. A piece has up to 1 MiB. {{Inside `async def` write `async for`.||}}
+`offset` and `limit` count bytes, and a negative `offset` counts from the end of the file. A piece has up to 1 MiB. {{Inside `async def` write `async for`.||}}
 
 ## Send a stream
 

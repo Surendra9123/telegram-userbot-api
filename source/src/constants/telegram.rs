@@ -25,6 +25,8 @@ pub const SALTS_PLEASE: u32 = tl::functions::GetFutureSalts::CONSTRUCTOR_ID;
 pub const PING: u32 = tl::functions::PingDelayDisconnect::CONSTRUCTOR_ID;
 pub const BIGGEST_PACKET: usize = 1 << 24;
 pub const UNUSUAL_CODE: u32 = 10_000;
+pub const UNKNOWN_KEY: i32 = -404;
+pub const TOO_MANY: i32 = -429;
 
 pub const INVOKE_WITH_LAYER: u32 = 0xda9b0d0d;
 pub const INIT_CONNECTION: u32 = 0xc1cd5ea9;

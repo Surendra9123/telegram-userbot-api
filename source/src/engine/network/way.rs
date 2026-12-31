@@ -28,6 +28,7 @@ pub struct Way {
     good_at: Cell<f64>,
     moves: Cell<u32>,
     looking: Cell<bool>,
+    vain: Cell<bool>,
     fresh: Cell<bool>,
     moved: Notify,
 }
@@ -65,6 +66,7 @@ pub fn of(key: [u8; 8], net: &Rc<Network>) -> Rc<Way> {
             good_at: Cell::new(utils::now()),
             moves: Cell::new(0),
             looking: Cell::new(false),
+            vain: Cell::new(false),
             fresh: Cell::new(false),
             moved: Notify::new(),
         };
@@ -73,6 +75,7 @@ pub fn of(key: [u8; 8], net: &Rc<Network>) -> Rc<Way> {
     if !Rc::ptr_eq(&way.net.borrow(), net) {
         way.net.replace(net.clone());
         way.moves.set(0);
+        way.worked.set(false);
         way.take(net.first.get());
     }
     way
@@ -97,6 +100,7 @@ impl Way {
         self.turn.set(self.turn.get() + 1);
         self.older.set(self.older.get() + self.open.replace(0));
         self.good_at.set(utils::now());
+        self.vain.set(false);
         self.fresh.set(true);
         self.moved.notify_waiters();
     }
@@ -126,6 +130,14 @@ impl Way {
         self.working.get() == 0 && utils::now() - self.good_at.get() > after * 2f64.powi(self.moves.get().min(LONGEST_DOUBLING) as i32)
     }
 
+    pub fn has_left(&self, route: &Route) -> bool {
+        self.turn.get() != route.turn
+    }
+
+    pub fn is_vain(&self) -> bool {
+        self.vain.get()
+    }
+
     pub fn look_elsewhere(self: &Rc<Self>, dc: i32) {
         if !self.stuck() || self.looking.replace(true) {
             return;
@@ -135,6 +147,7 @@ impl Way {
             let (net, road, turn) = (me.net.borrow().clone(), me.road.get(), me.turn.get());
             let found = net.quickest(dc, 0..net.roads.len(), Some(road)).await;
             me.looking.set(false);
+            me.vain.set(found.is_none() && me.turn.get() == turn);
             if let Some(other) = found.filter(|_| me.stuck() && me.turn.get() == turn) {
                 crate::warning!("[Telegram] There is no answer over {}. Trying {}.", net.name(road), net.name(other));
                 me.moves.set(me.moves.get() + 1);
@@ -156,6 +169,7 @@ impl Open {
         if !self.works.replace(true) {
             add(&self.way.working, true);
             self.way.worked.set(true);
+            self.way.vain.set(false);
         }
     }
 

@@ -137,13 +137,16 @@ def piece_in(answer: Dict[str, Any]) -> Tuple[bytes, Optional[int]]:
 
 class Pieces:
     def __init__(self, ask: Callable[[int, int], "Future[Any]"], offset: int, limit: int):
-        self.ask, self.at, self.end = ask, offset, offset + limit if limit else None
+        if limit < 0:
+            raise ValueError("limit must not be negative.")
+        self.ask, self.offset, self.limit = ask, offset, limit
+        self.at, self.end = offset, offset + limit if limit else None
         self.is_sure = False
         self.flying: "Deque[Tuple[int, Future[Any]]]" = deque()
 
     def _next(self) -> "Optional[Future[Any]]":
         while len(self.flying) < (PIECES_AT_ONCE if self.is_sure else 1) and (self.end is None or self.at < self.end):
-            size = PIECE - self.at % PIECE
+            size = PIECE - max(self.at, 0) % PIECE
             if self.end is not None:
                 size = min(size, self.end - self.at)
             self.flying.append((size, self.ask(self.at, size)))
@@ -154,6 +157,9 @@ class Pieces:
         data, whole = answer
         size, _ = self.flying.popleft()
         if whole and not self.is_sure:
+            if self.offset < 0:
+                start = max(whole + self.offset, 0)
+                self.at, self.end = start + len(data), start + self.limit if self.limit else None
             self.end, self.is_sure = min(self.end or whole, whole), True
         elif len(data) < size:
             self.end = self.at

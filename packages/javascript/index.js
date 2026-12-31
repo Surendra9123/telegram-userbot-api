@@ -123,6 +123,7 @@ export class Client {
 
   stream(what, { offset = 0, limit = 0 } = {}) {
     const [file_id] = fileIn(what);
+    if (limit < 0) throw new RangeError("limit must not be negative.");
     return pieces((offset, limit) => this.request("downloadPart", { file_id, offset, limit }), offset, limit);
   }
 

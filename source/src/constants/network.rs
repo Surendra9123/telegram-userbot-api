@@ -31,6 +31,7 @@ pub const CHANGE_AFTER: f64 = 40.0;
 pub const CHANGE_EARLY: f64 = 10.0;
 pub const WAY_REST: f64 = 1.0;
 pub const WAY_LOOK_AGAIN: f64 = 0.02;
+pub const WAY_JUDGED_EVERY: f64 = 0.25;
 pub const LONGEST_DOUBLING: u32 = 5;
 pub const WAYS_KEPT: usize = 500;
 
@@ -55,6 +56,8 @@ pub const SOCKS5_REASONS: [&str; 9] = [
 ];
 
 pub const DIRECT: &str = "direct";
+pub const HIDDEN_PROXY: &str = "the proxy of this server";
+pub const NO_CONNECTION: &str = "no connection to Telegram";
 pub const SECRET_PLAIN: usize = 16;
 pub const SECRET_PADDED: u8 = 0xdd;
 pub const SECRET_DISGUISED: u8 = 0xee;

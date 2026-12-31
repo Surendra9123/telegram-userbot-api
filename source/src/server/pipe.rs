@@ -574,8 +574,17 @@ async fn send_file(me: &Rc<Account>, params: &Params) -> Result<String, ApiError
 
 async fn load_part(me: &Rc<Account>, params: &Params) -> Result<String, ApiError> {
     let file = media::wanted(me, params)?;
-    let (from, most) = (params.int("offset").unwrap_or(0).max(0) as u64, params.int("limit").unwrap_or(i64::MAX).clamp(1, DOWNLOAD_PART as i64) as u64);
-    let (size, end) = (file.size.max(0) as u64, from.saturating_add(most));
+    let size = file.size.max(0) as u64;
+    let from = match params.precise("offset")?.unwrap_or(0) {
+        offset @ 0.. => offset as u64,
+        _ if size == 0 => return Err(ApiError::bad("the size of this file is not known, so it cannot be read from its end.")),
+        offset => size.saturating_sub(offset.unsigned_abs()),
+    };
+    let most = match params.precise("limit")? {
+        Some(..=0) => return Err(ApiError::bad("limit must be at least 1.")),
+        limit => limit.map_or(DOWNLOAD_PART, |limit| (limit as u64).min(DOWNLOAD_PART)),
+    };
+    let end = from.saturating_add(most);
     let data = download::piece(me, file, from..if size > 0 { end.min(size) } else { end }).await?;
     let size = if size > 0 { format!(",\"file_size\":{size}") } else { String::new() };
     Ok(format!("{{\"data\":\"{}\"{size}}}", base64_of(&data)))

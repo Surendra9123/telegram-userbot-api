@@ -61,6 +61,22 @@ async function tests(message) {
   const end = Buffer.concat(await joined(message.stream({ offset: data.length - 5, limit: 100 })));
   note("middle", [middle.equals(data.subarray(1_500_000, 4_500_000)), (await joined(message.stream(), 2)).length, end.equals(data.subarray(-5)), await joined(message.stream({ offset: data.length, limit: 100 }))]);
 
+  const [size, mib] = [data.length, 1 << 20];
+  const ends = [
+    [-5, 0, data.subarray(-5)],
+    [-5, 5, data.subarray(-5)],
+    [-5, 3, data.subarray(-5, -2)],
+    [-5, 99, data.subarray(-5)],
+    [-2 * mib - 3, 0, data.subarray(-2 * mib - 3)],
+    [-3 * mib, mib + 9, data.subarray(-3 * mib, -2 * mib + 9)],
+    [-size - 7, 9, data.subarray(0, 9)],
+    [-1, 0, data.subarray(-1)],
+  ];
+  const agree = [];
+  for (const [offset, limit, wanted] of ends) agree.push(Buffer.concat(await joined(message.stream({ offset, limit }))).equals(wanted));
+  note("from the end", agree);
+  note("wrong limit", await failed(async () => message.stream({ limit: -1 })));
+
   const sent = async (name, document, more) => {
     const steps = [];
     const progress = async (done, total) => {

@@ -53,7 +53,7 @@ With `"progress": true`, a request that uploads or downloads tells how far it is
 | Method | What it does |
 |---|---|
 | `downloadFile` | Saves `file_id` as the file `path`. Until it is complete, the file is called `path` with `.part` at the end. |
-| `downloadPart` | Gives a piece of `file_id` as Base64 in `data`, without saving it: `limit` bytes from `offset`, at most 1 MiB. `file_size` is the size of the whole file, if it is known. |
+| `downloadPart` | Gives a piece of `file_id` as Base64 in `data`, without saving it: `limit` bytes from `offset`, at most 1 MiB. A negative `offset` counts from the end of the file. `file_size` is the size of the whole file, if it is known. |
 | `uploadFile` | Uploads `file` without sending it, and gives Telegram's own `InputFile` in `input_file`, for the [`raw/…` methods](raw:). |
 | `uploadPart` | Uploads a file that your program is still making, see below. |
 | `cancelTransfer` | Ends an upload or download. `id` is the `id` of its request, which then answers with an error. What a download had saved is gone. The answer is `false` if it is too late or there is no such request. An older name is `cancelDownload`. |

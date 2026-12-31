@@ -13,7 +13,7 @@ pub mod talk;
 pub mod way;
 
 use super::{pause, Failure};
-use crate::constants::network::{FORGIVE_AFTER, NEXT_ADDRESS_AFTER, NEXT_THROUGH_PROXY, UNFIT_FOR};
+use crate::constants::network::{FORGIVE_AFTER, HIDDEN_PROXY, NEXT_ADDRESS_AFTER, NEXT_THROUGH_PROXY, NO_CONNECTION, UNFIT_FOR};
 use crate::utils;
 use crate::utils::web::Trust;
 use book::Target;
@@ -37,6 +37,7 @@ pub struct Network {
     pub entries: Vec<Entry>,
     pub shape: Shape,
     pub trust: Rc<Trust>,
+    hidden: Cell<bool>,
     roads: Vec<Road>,
     first: Cell<usize>,
     marks: RefCell<HashMap<(usize, Address), f64>>,
@@ -63,7 +64,7 @@ impl Network {
         let with_six = |e: &&Entry| e.as_ref().is_none_or(|p| !p.is_whole_road() && p.kind != Kind::Socks4);
         let road = |six: bool| move |e: &Entry| Road { entry: e.clone(), six };
         let roads = entries.iter().map(road(false)).chain(entries.iter().filter(with_six).map(road(true))).collect();
-        Rc::new(Network { entries, shape, trust, roads, first: Cell::new(0), marks: Default::default(), raced: Default::default() })
+        Rc::new(Network { entries, shape, trust, hidden: Cell::new(false), roads, first: Cell::new(0), marks: Default::default(), raced: Default::default() })
     }
 
     pub fn is_direct(&self) -> bool {
@@ -72,6 +73,26 @@ impl Network {
 
     pub fn same(&self, other: &Network) -> bool {
         self.entries == other.entries && self.shape == other.shape && Rc::ptr_eq(&self.trust, &other.trust)
+    }
+
+    pub fn hide(&self, is_hidden: bool) {
+        self.hidden.set(is_hidden);
+    }
+
+    pub fn is_hidden(&self) -> bool {
+        self.hidden.get()
+    }
+
+    pub fn told(&self, road: usize) -> String {
+        if self.hidden.get() { HIDDEN_PROXY.into() } else { proxy::name(self.entry(road)) }
+    }
+
+    pub fn trouble(&self, road: usize, why: &Failure) -> String {
+        match self.entry(road) {
+            None => format!("{NO_CONNECTION}: {why}"),
+            Some(_) if self.hidden.get() => format!("{NO_CONNECTION} over {HIDDEN_PROXY}"),
+            Some(_) => format!("{NO_CONNECTION} over {}: {why}", self.told(road)),
+        }
     }
 
     pub fn shown(&self) -> String {

@@ -109,7 +109,7 @@ export async function* pieces(ask, offset, limit) {
   const flying = [];
   for (;;) {
     while (flying.length < (isSure ? PIECES_AT_ONCE : 1) && at < end) {
-      const size = Math.min(PIECE - (at % PIECE), end - at);
+      const size = Math.min(PIECE - (Math.max(at, 0) % PIECE), end - at);
       const answer = ask(at, size);
       answer.catch(() => {});
       flying.push([size, answer]);
@@ -119,8 +119,11 @@ export async function* pieces(ask, offset, limit) {
     const [size, answer] = flying.shift();
     const { data, file_size: whole } = await answer;
     const piece = Buffer.from(data, "base64");
-    if (whole && !isSure) [end, isSure] = [Math.min(end, whole), true];
-    else if (piece.length < size) end = at;
+    if (whole && !isSure) {
+      const start = Math.max(whole + offset, 0);
+      if (offset < 0) [at, end] = [start + piece.length, limit ? start + limit : Infinity];
+      [end, isSure] = [Math.min(end, whole), true];
+    } else if (piece.length < size) end = at;
     if (piece.length) yield piece;
   }
 }

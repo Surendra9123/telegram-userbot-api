@@ -10,6 +10,7 @@ use super::network::Network;
 use super::session::{Event, Kind, Session, Setup};
 use super::{put_bytes, Answer, Failure};
 use crate::constants::engine::{ASK_NEXT_AFTER, POOL_LOOK_AGAIN, SILENT_AFTER};
+use crate::constants::network::NO_CONNECTION;
 use crate::constants::telegram::{CLIENT_PROXY, INIT_CONNECTION, INIT_FLAGS_AT, INVOKE_WITH_LAYER};
 use crate::utils;
 use std::cell::RefCell;
@@ -121,12 +122,21 @@ impl Pool {
             if self.sessions.iter().all(|s| s.is_closed()) {
                 return Err(Failure::down(self.why.borrow().as_deref().unwrap_or("the connection was closed")));
             }
-            if utils::now() > end {
-                return Err(Failure::down("no connection to Telegram"));
-            }
             self.sessions.iter().for_each(|s| s.hurry());
+            if utils::now() > end || self.sessions.iter().all(|s| s.hopeless.get()) {
+                return Err(self.out_of_reach());
+            }
             let _ = tokio::time::timeout(Duration::from_secs_f64(POOL_LOOK_AGAIN), self.ready.notified()).await;
         }
+    }
+
+    fn out_of_reach(&self) -> Failure {
+        let why = self.sessions.iter().find_map(|s| s.trouble.borrow().clone());
+        Failure::down(why.unwrap_or_else(|| NO_CONNECTION.into()))
+    }
+
+    fn late(&self) -> Failure {
+        if self.first_up().is_some() { Failure::Timeout } else { self.out_of_reach() }
     }
 
     pub async fn ask(&self, body: Vec<u8>, kind: Kind, limit: f64) -> Answer {
@@ -161,8 +171,9 @@ impl Pool {
             };
             match answer {
                 Ok(Ok(data)) => return Ok(data),
-                Ok(Err(e @ (Failure::Refused(..) | Failure::Timeout | Failure::KeyLost(_)))) => return Err(e),
-                _ if utils::now() > end => return Err(Failure::Timeout),
+                Ok(Err(e @ (Failure::Refused(..) | Failure::KeyLost(_)))) => return Err(e),
+                Ok(Err(Failure::Timeout)) => return Err(self.late()),
+                _ if utils::now() > end => return Err(self.late()),
                 _ => super::pause(POOL_LOOK_AGAIN).await,
             }
         }
@@ -176,8 +187,8 @@ impl Pool {
             match tokio::time::timeout(left, session.ask(body.clone(), Kind::Read)).await {
                 Ok(Ok(Ok(data))) => return Ok(data),
                 Ok(Ok(Err(e @ (Failure::Refused(..) | Failure::KeyLost(_))))) => return Err(e),
-                Err(_) => return Err(Failure::Timeout),
-                _ if utils::now() > end => return Err(Failure::Timeout),
+                Err(_) => return Err(self.late()),
+                _ if utils::now() > end => return Err(self.late()),
                 _ => super::pause(POOL_LOOK_AGAIN).await,
             }
         }

@@ -52,6 +52,10 @@ impl Params {
         self.get(name).and_then(number)
     }
 
+    pub fn precise(&self, name: &str) -> Result<Option<i64>, ApiError> {
+        self.get(name).map(|value| number(value).ok_or_else(|| ApiError::bad(format!("{name} must be a whole number.")))).transpose()
+    }
+
     pub fn flag(&self, name: &str) -> bool {
         self.get(name).and_then(truth).unwrap_or(false)
     }

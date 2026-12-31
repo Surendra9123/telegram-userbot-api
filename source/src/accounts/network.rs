@@ -98,7 +98,11 @@ impl App {
         let cfg = self.cfg();
         let shape = own["transport"].as_str().and_then(|n| Shape::named(n).ok()).unwrap_or(cfg.shape);
         match read(&own["proxies"]).unwrap_or_default() {
-            none if none.is_empty() => Network::new(cfg.entries.clone(), shape, self.owner_trust.clone()),
+            none if none.is_empty() => {
+                let net = Network::new(cfg.entries.clone(), shape, self.owner_trust.clone());
+                net.hide(cfg.public);
+                net
+            }
             entries => Network::new(entries, shape, self.trust.clone()),
         }
     }
@@ -110,6 +114,7 @@ impl App {
             crate::notice!("[Telegram] The way to Telegram is now {}, transport {}.", new.shown(), new.shape.name());
             *self.net.borrow_mut() = new;
         }
+        self.net.borrow().hide(cfg.public);
         self.accounts.borrow().values().for_each(|a| a.use_network());
     }
 
@@ -160,6 +165,7 @@ impl Account {
 
     pub fn use_network(&self) {
         let new = self.app.network(&self.own_net.borrow());
+        self.net().hide(new.is_hidden());
         if !new.same(&self.net()) {
             crate::info!("[{}] The way to Telegram is now {}, transport {}.", self.id, new.shown(), new.shape.name());
             *self.net.borrow_mut() = new;
