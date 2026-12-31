@@ -395,9 +395,16 @@ async def kurigram_side_by_side():
     world.add(Person(1004, "15550001004", name="Dora", username="dora_d"))
     address = "https://pictures.example.com/"
     world.pages = {address + "one.jpg": os.urandom(30_000), address + "two.jpg": os.urandom(40_000)}
+    film = {"_": "documentAttributeVideo", "duration": 3, "w": 9, "h": 9}
+    sound = {"_": "documentAttributeAudio", "duration": 3}
+    shown = [world.keep("photo", os.urandom(20_000), 2)] + [world.keep("document", os.urandom(700), 2, mime, about, thumb) for mime, about, thumb in (
+        ("video/mp4", [film], b"small"), ("video/mp4", [film, {"_": "documentAttributeAnimated"}], b"small"), ("video/mp4", [{**film, "round_message": True}], None),
+        ("audio/mpeg", [sound], None), ("audio/ogg", [{**sound, "voice": True}], None), ("application/pdf", [], b"small"),
+        ("image/webp", [{"_": "documentAttributeSticker", "alt": "x", "stickerset": {"_": "inputStickerSetEmpty"}}, {"_": "documentAttributeImageSize", "w": 9, "h": 9}], None))]
+    room.more["photo"] = {"_": "chatPhoto", "photo_id": shown[0].id, "dc_id": 2}
     await world.start()
     key, text = logged_in(world, bot)
-    found, ids, loaded = {}, "{}", {}
+    found, ids, back, loaded = {}, "{}", {}, {}
     for lib in ("pyrogram", "telegram_userbot_api.compat"):
         talk = Talk(folder, "kurigram_check.py", lib, text, ids, API_ID="", API_HASH="")
         talk.command[0] = sys.executable if lib == "pyrogram" else PYTHON
@@ -419,6 +426,12 @@ async def kurigram_side_by_side():
         await talk.until("shared")
         world.say(a, bot, f"/member {TEAM}:1002 {TEAM}:1004 {TRIO}:1002 {TRIO}:1004 {TEAM}:{bot.id}")
         await talk.until("member")
+        for file in shown:
+            world.say(a, bot, "", media=telegram.Shown(file))
+        await talk.until("ids", len(shown), seconds=20)
+        talk.notes["ids"].sort()
+        world.say(a, bot, f"/look {TEAM}")
+        await talk.until("look")
         before = {name: world.calls[name] for name in ("link", "upload.saveFilePart")}
         world.say(a, bot, "/links " + address)
         await talk.until("links")
@@ -436,9 +449,25 @@ async def kurigram_side_by_side():
             await talk.until("up", seconds=30)
         world.say(a, bot, "/again")
         found.setdefault(lib, talk.notes)["again"] = [await talk.until("again", seconds=30)]
+        if lib != "pyrogram":
+            world.say(a, bot, "/files")
+            back = await talk.until("files", seconds=30)
+            talk.notes.pop("files")
         same(await talk.end(), 0)
-        if lib == "pyrogram":
-            await until(lambda: not any(s.conn for s in world.sessions.values() if s.key is key), "still connected")
+        for pid in engines(folder):
+            os.kill(pid, signal.SIGTERM)
+        await until(lambda: not any(s.conn for s in world.sessions.values() if s.key is key), "still connected")
+    talk = Talk(folder, "kurigram_check.py", "pyrogram", text, json.dumps(back), API_ID="", API_HASH="")
+    talk.command[0] = sys.executable
+    await talk.start()
+    await talk.until("up", seconds=30)
+    world.say(a, bot, "/again")
+    reread = {one[0]: one[1:] for one in await talk.until("again", seconds=30) if one[1] is not True}
+    same(await talk.end(), 0)
+    from pyrogram.file_id import FileId
+    behind = {kind: world.files[FileId.decode(name).media_id] for kind, name in back.items()}
+    wanted = {kind: file.thumb if kind == "thumbnail" else file.data for kind, file in behind.items()}
+    same(reread, {kind: [len(data), hashlib.sha1(data).hexdigest()] for kind, data in wanted.items()}, "Kurigram reads the names of this package")
     old, new = found["pyrogram"], dict(found["telegram_userbot_api.compat"])
     with open(folder + "/found.json", "w") as out:
         json.dump(found, out, indent=1)
@@ -505,10 +534,33 @@ async def usual_file_ids():
     await me.refused("sendPhoto", 400, "Bad Request: can't use file of type video as photo", chat_id=1002, photo=usual(clip, FileType.VIDEO, 57))
     for wrong in (known[:-6], known[6:], known[:40], usual(clip, FileType.ENCRYPTED, 57), usual(clip, FileType.SECURE, 57), FileId(file_type=FileType.PHOTO, dc_id=2, url="https://example.com/a.jpg", media_id=1, access_hash=5, thumbnail_source=ThumbnailSource.LEGACY, secret=0).encode(minor=57)):
         await me.refused("sendPhoto", 400, refused, chat_id=1002, photo=wrong)
+    compat = files_of_the_layer()
+    world.say(b, me.person, "", media=telegram.Shown(picture))
+    world.say(b, me.person, "", media=telegram.Shown(clip))
+    photo, video = [u["message"] for u in await me.updates(2)]
+    names = {photo["photo"][-1]["file_id"]: (picture, picture.data), photo["photo"][0]["file_id"]: (picture, picture.data[:900]), video["video"]["file_id"]: (clip, clip.data), video["video"]["thumbnail"]["file_id"]: (clip, clip.thumb)}
+    exact, longer = ({compat.file_id(name, is_bot): about for name, about in names.items()} for is_bot in (True, False))
+    for name, (file, _) in {**exact, **longer}.items():
+        inside = FileId.decode(name)
+        same([inside.media_id, inside.dc_id, inside.access_hash, inside.file_reference], [file.id, file.dc, file.id * 11 + 1001, file.reference()])
+        same(compat.file_id(name), name, "a name of Pyrogram stays as it is")
+    same([compat.file_id(name, True) for name in ("", "abc", "http://example.com/a.jpg", "@#")], ["", "abc", "http://example.com/a.jpg", "@#"])
+    for name, (file, data) in {**exact, **longer}.items():
+        same((await get(name)).content == data, True, "the names of the layer")
+        has(await me("getFile", file_id=name), {"file_size": len(data) if name in longer else None})
+    zoe = world.add(Person(7668905736, "15550001077", name="Zoe"))
+    hers = await program.login(zoe)
+    name = base64.urlsafe_b64encode(struct.pack("<4B6q", 1, 9, 2, 0, 9215339404959890437, 20767808088464247, 1853153858, zoe.id, -1000470521522, 16418003) + b"\x03jpg\x01c\x00").decode().rstrip("=")
+    same(await hers("getFile", file_id=compat.file_id(name)), await hers("getFile", file_id=name), "a name that could be taken for an older one")
+    clip.version += 1
     before = len(world.sent)
     picture.version += 1
     await me.refused("sendPhoto", 400, "Bad Request: wrong file_id or the file is temporarily unavailable", chat_id=1002, photo=known)
     same([(await get(known)).status_code, len(world.sent)], [400, before], "too old")
+    for name in exact:
+        same((await get(name)).status_code, 400, "an old name that does not say where the file is from")
+    for name, (file, data) in {**longer, **exact}.items():
+        same((await get(name)).content == data, True, "an old name that does, and then the others too")
     await program.change(MAX_DOWNLOAD_MB=2)
     for size, good in ((2_000_000, True), (3 * STEP, False)):
         name = usual(world.keep("document", bytes(size), 2), FileType.DOCUMENT, 57)
@@ -1925,6 +1977,14 @@ async def whole(me, file_id):
         raise Wrong(f"download: {answer.status_code} {answer.text[:300]}")
     same(len(answer.content), about["file_size"], "size")
     return answer.content
+
+
+def files_of_the_layer():
+    folder = os.path.join(EXAMPLES, "../packages/python")
+    if folder not in sys.path:
+        sys.path.append(folder)
+    from telegram_userbot_api.compat import files
+    return files
 
 
 async def pair(name, **more):
@@ -5313,10 +5373,51 @@ async def unknown_video_chats():
 
 
 @test
+async def own_changes():
+    world, program, me, office = await club("own_changes")
+    await program.change(CACHE_SECONDS=600)
+    count = lambda name: world.calls[name]
+    full, sets = "channels.getFullChannel", "messages.getStickerSet"
+    title = lambda: me("getStickerSet", name="frogs")
+    office.sets["frogs"] = {"id": 60, "name": "frogs", "title": "Frogs", "files": []}
+    has(await title(), {"title": "Frogs"})
+    office.lag = 0.5
+    same(await me("setStickerSetTitle", name="frogs", title="New"), True)
+    has(await title(), {"title": "Frogs"}, "Telegram still gives the old one")
+    await asyncio.sleep(0.6)
+    has(await title(), {"title": "New"}, "the old one is not kept")
+    await asyncio.sleep(0.6)
+    before = count(sets)
+    [has(await title(), {"title": "New"}) for _ in range(5)]
+    same(count(sets) - before, 1, "kept again")
+
+    world.late_answers = {full: 0.5}
+    before = count(full)
+    early = asyncio.create_task(me("getChat", chat_id=TEAM))
+    await until(lambda: count(full) > before, "not asked")
+    same(await me("setChatDescription", chat_id=TEAM, description="fresh"), True)
+    late = await me("getChat", chat_id=TEAM)
+    same(["description" in await early, late.get("description"), count(full) - before], [False, "fresh", 2], "a question from before the change is not shared")
+    world.late_answers = {}
+    await asyncio.sleep(1.1)
+
+    m = await me("sendMessage", chat_id=TEAM, text="one")
+    before = count(full)
+    await me("editMessageText", chat_id=TEAM, message_id=m["message_id"], text="two")
+    await me("raw/messages.setTyping", peer=TEAM, action={"_": "sendMessageTypingAction"})
+    [await me("getChat", chat_id=TEAM) for _ in range(5)]
+    same(count(full) - before, 1, "messages do not change what is kept about a chat")
+    await me("raw/channels.editTitle", channel=TEAM, title="Crew")
+    [await me("getChat", chat_id=TEAM) for _ in range(3)]
+    same(count(full) - before, 4, "a raw request may have changed something")
+    return world, program
+
+
+@test
 async def kept_answers():
     world, program, me, office = await club("kept_answers")
     a = world.people[1001]
-    await program.change(CACHE_SECONDS=2)
+    await program.change(CACHE_SECONDS=3)
     count = lambda name: world.calls[name]
     full, seat, names, topics = "channels.getFullChannel", "channels.getParticipant", "contacts.resolveUsername", "messages.getForumTopics"
     before = count(full)
@@ -5327,6 +5428,7 @@ async def kept_answers():
     await me("getChat", chat_id=NEWS)
     same(count(full) - before, 2)
     await me("setChatDescription", chat_id=TEAM, description="new")
+    await asyncio.sleep(1.1)
     [await me("getChat", chat_id=chat) for chat in (TEAM, NEWS, TEAM)]
     same(count(full) - before, 3, "only the chat this account has changed is asked for again")
     world.tell(a, {"_": "updateChannel", "channel_id": 501})
@@ -5337,11 +5439,12 @@ async def kept_answers():
     await me("getChat", chat_id=TEAM)
     same(count(full) - before, 5, "raw requests always go to Telegram")
     [await me("raw/channels.editTitle", channel=TEAM, title=title) for title in ("Other", "Team")]
+    await asyncio.sleep(1.1)
     await me("getChat", chat_id=TEAM)
     same(count(full) - before, 6, "a raw request may have changed something")
-    await asyncio.sleep(2.1)
+    await asyncio.sleep(3.1)
     await me("getChat", chat_id=TEAM)
-    same(count(full) - before, 7, "2 seconds are over")
+    same(count(full) - before, 7, "3 seconds are over")
 
     before = count(seat)
     [has(await me("getChatMember", chat_id=TEAM, user_id=1002), {"status": "member"}) for _ in range(4)]
@@ -5351,13 +5454,13 @@ async def kept_answers():
     await me("banChatMember", chat_id=TEAM, user_id=1002)
     has(await me("getChatMember", chat_id=TEAM, user_id=1002), {"status": "kicked"})
 
-    await asyncio.sleep(2.1)
+    await asyncio.sleep(3.1)
     before = count(full)
     world.refuse[full] = [400, "CHANNEL_PRIVATE", 1]
     await me("getChat", False, chat_id=TEAM)
     has(await me("getChat", chat_id=TEAM), {"title": "Team"})
     same(count(full) - before, 2, "an error is not kept")
-    await asyncio.sleep(2.1)
+    await asyncio.sleep(3.1)
     before = count(full)
     world.refuse[full] = [420, "FLOOD_WAIT_2", 1]
     for _ in range(4):
@@ -7362,9 +7465,9 @@ async def refused_proxy():
     await me("getMe")
     place = "mtproxy://127.0.0.1:4008"
     write = ("sendMessage", {"chat_id": "me", "text": "never sent"})
-    for answers, reason, more in (((-429,), "Telegram refused the connection with code -429 because too many come from this address.", [write]), ((-404, 0), "", [])):
-        stop = refusals(world, {bad.exit}, answers)
-        same(await me("setProxy", proxy=bad_link), True)
+    for answers, reason, more in (((-429,), "Telegram refused the connection with code -429 because too many come from this address.", [write]), ((-404, 0), "", []), ((-404,), "code -404", [write, ("getMe", {}), ("raw/help.getNearestDc", {})])):
+        stop = refusals(world, {bad.exit, good.exit}, answers)
+        same(await me("setProxy", proxy=[bad_link, good_link] if answers == (-404,) else bad_link), True)
         began = time.time()
         for answer in await asyncio.gather(*(me(method, False, **params) for method, params in [("raw/help.getNearestDc", {}), *more])):
             same((answer.get("error_code"), place in str(answer), reason in str(answer)), (503, True, True), str(answer))
@@ -7855,6 +7958,7 @@ async def cancelled_downloads():
         for name in names:
             got = await talk.until(name, seconds=30)
             same(got, [None if name == "stop" else "CancelledError" if name in ("cancel", "watched") else "TimeoutError", [], True], f"{lib} {name}")
+            await asyncio.sleep(0.15)
             before = asked()
             await asyncio.sleep(0.6)
             same(asked(), before, f"{lib} {name}: the download goes on")

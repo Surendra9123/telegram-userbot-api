@@ -295,7 +295,7 @@ impl Account {
         let net = self.net();
         let road = way::road(key, &net);
         let (way, told) = (name(net.entry(road)), net.told(road));
-        self.stop_trying(Gone { why: format!("Telegram does not know this login over {told}; the way is being checked"), of_way: true });
+        self.stop_trying(Gone { why: format!("{why} over {told}, as if it did not know this login; the way is being checked"), of_way: true });
         let (me, turn) = (self.clone(), self.turn.get());
         tokio::task::spawn_local(async move {
             let found = me.look_at_way(&net).await;

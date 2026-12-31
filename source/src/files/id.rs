@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 use crate::accounts::peers::channel_id;
-use crate::constants::files::{ANY_SIZE, BIG_PHOTO, FILE_ID_VERSION, FROM_STORY, HAS_REFERENCE, LONGEST_ENDING, SMALL_PHOTO, WITHOUT_VOLUME, WITH_MINOR};
+use crate::constants::files::{ANY_SIZE, BIG_PHOTO, FILE_ID_VERSION, FROM_STORY, HAS_REFERENCE, LONGEST_ENDING, PLACE_MARK, SMALL_PHOTO, WITHOUT_VOLUME, WITH_MINOR};
 use crate::constants::formats::{FILE_KINDS, TELEGRAM_FILE_KINDS};
 use crate::engine::bytes_at;
 use crate::schema::decode::base64_of;
@@ -130,7 +130,10 @@ impl FileId {
 
     pub fn parse(text: &str) -> Option<Self> {
         let data = URL_SAFE_NO_PAD.decode(text.trim()).ok()?;
-        Self::own(&data).or_else(|| Self::usual(&unpacked(&data)))
+        match Self::usual(&unpacked(&data)) {
+            Some((file, true)) => Some(file),
+            usual => Self::own(&data).or(usual.map(|found| found.0)),
+        }
     }
 
     fn own(data: &[u8]) -> Option<Self> {
@@ -153,7 +156,7 @@ impl FileId {
         from.0.is_empty().then_some(out)
     }
 
-    fn usual(data: &[u8]) -> Option<Self> {
+    fn usual(data: &[u8]) -> Option<(Self, bool)> {
         let (major, rest) = data.split_last()?;
         let (minor, rest) = if *major < WITH_MINOR { (0, rest) } else { rest.split_last().map(|(n, rest)| (*n, rest))? };
         let mut from = Reader(rest);
@@ -183,8 +186,23 @@ impl FileId {
                 _ if kind == "photo" => thumb = ANY_SIZE.into(),
                 _ => return None,
             }
+            if minor < WITHOUT_VOLUME && (1..=3).contains(&source) {
+                from.int()?;
+            }
         }
-        Some(FileId { kind: number(kind)?, dc, id, hash, size: 0, place, ending: ending.into(), thumb, reference: reference.to_vec() })
+        let (mut size, mut ending) = (0, ending.to_string());
+        let placed = from.0.strip_prefix(PLACE_MARK);
+        if let Some(rest) = placed {
+            from.0 = rest;
+            place.from = from.take(1)?[0];
+            size = from.long().filter(|n| *n >= 0)?;
+            (place.account, place.chat, place.message) = (from.long()?, from.long()?, from.long()?);
+            ending = from.text()?;
+            if place.from > FROM_STORY || !from.0.is_empty() {
+                return None;
+            }
+        }
+        Some((FileId { kind: number(kind)?, dc, id, hash, size, place, ending, thumb, reference: reference.to_vec() }, placed.is_some()))
     }
 
     pub fn unique(&self) -> String {

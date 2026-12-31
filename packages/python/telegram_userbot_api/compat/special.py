@@ -21,7 +21,7 @@ from typing import Any, AsyncIterator, Callable, Dict, Iterable, List as Listing
 from ..constants import PIECE
 from ..program import place
 from ..transfer import Pieces, piece_in
-from . import calls, enums, errors, raw, types
+from . import calls, enums, errors, files, raw, types
 from .calls import both
 from .constants import ALL_PERMISSIONS, CHANNEL_BASE, FAR_FUTURE, FILE_ENDINGS, INVITE_LINK, MEDIA_FIELDS, OLD_PARTS, SEARCH_FILTERS, TOP_CHATS
 from .extras import Extras
@@ -944,7 +944,7 @@ class Special(Extras):
         if isinstance(message, str):
             return "document", message
         if isinstance(message, types.ChatPhoto):
-            return ("video", message.animation.animation) if message.animation else ("photo", message.big_file_id)
+            return ("video", message.animation.animation) if message.animation else ("photo", files.own_id(message, "big_file_id"))
         if isinstance(message, (types.Message, types.Story)):
             home = getattr(message, "story", None) or getattr(message, "reply_to_story", None) or message
             for name in MEDIA_FIELDS:
@@ -1005,7 +1005,7 @@ class Special(Extras):
         return self.download_dir if wanted in ("", usual.rstrip("/")) else self.download_dir / place(wanted)
 
     async def _download(self, media: Any, kind: str, file_name: str, in_memory: bool, progress: Any, more: Any) -> Any:
-        file_id, size = media if isinstance(media, str) else media.file_id, getattr(media, "file_size", None) or 0
+        file_id, size = files.own_id(media), getattr(media, "file_size", None) or 0
         known = ntpath.basename(getattr(media, "file_name", None) or "").strip(".") and ntpath.basename(media.file_name)
         folder, name = os.path.split(str(file_name))
         name = name or known
@@ -1041,7 +1041,7 @@ class Special(Extras):
     @both
     async def stream_media(self, message: Any, limit: int = 0, offset: int = 0) -> AsyncIterator[bytes]:
         _, media = self._wanted(message)
-        file_id = media if isinstance(media, str) else media.file_id
+        file_id = files.own_id(media)
         if offset < 0:
             size = getattr(media, "file_size", None) or (await self.request("downloadPart", {"file_id": file_id, "limit": 1})).get("file_size")
             if not size:

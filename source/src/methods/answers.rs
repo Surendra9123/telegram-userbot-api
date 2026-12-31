@@ -7,7 +7,7 @@ use super::carry_out;
 use crate::accounts::peers::chat_id_of;
 use crate::accounts::{Account, ApiError};
 use crate::config::Limit;
-use crate::constants::methods::{BIGGEST_KEPT_ANSWER, KEPT_ANSWERS, NOT_KEPT_STATUS, ONLY_READS, PLACES_CHANGED, SHARED_ANSWERS};
+use crate::constants::methods::{BIGGEST_KEPT_ANSWER, IN_PASSING, KEPT_ANSWERS, NOT_KEPT_STATUS, ONLY_READS, PLACES_CHANGED, SHARED_ANSWERS, UNSETTLED_KEPT};
 use crate::constants::updates::TELL_OF_CHANGES;
 use crate::methods::params::Params;
 use crate::updates::kinds::place;
@@ -18,6 +18,7 @@ use std::rc::Rc;
 use tokio::sync::oneshot;
 
 const NO_CHAT: i64 = 0;
+const EVERYWHERE: i64 = i64::MIN;
 
 type Done = Result<String, ApiError>;
 
@@ -26,16 +27,24 @@ struct Answer {
     text: Rc<str>,
 }
 
-#[derive(Default)]
+type Question = (u64, String);
+
 pub struct Answers {
     kept: Kept<String, Answer>,
-    asking: HashMap<String, Vec<oneshot::Sender<Done>>>,
+    asking: HashMap<Question, Vec<oneshot::Sender<Done>>>,
     changes: u64,
+    unsettled: Kept<i64, ()>,
 }
 
 struct Asker<'a> {
     me: &'a Account,
-    key: &'a str,
+    key: &'a Question,
+}
+
+impl Default for Answers {
+    fn default() -> Self {
+        Answers { kept: Kept::default(), asking: HashMap::new(), changes: 0, unsettled: Kept::new(UNSETTLED_KEPT.0, UNSETTLED_KEPT.1) }
+    }
 }
 
 impl Drop for Asker<'_> {
@@ -47,6 +56,7 @@ impl Drop for Asker<'_> {
 impl Answers {
     pub fn tidy(&mut self) {
         self.kept.tidy();
+        self.unsettled.tidy();
     }
 
     fn forget(&mut self, is_over: impl Fn(i64) -> bool) {
@@ -55,6 +65,23 @@ impl Answers {
             self.kept.forget(|answer| is_over(answer.chat));
         }
     }
+
+    fn change(&mut self, name: &str, places: &[i64]) {
+        self.forget(|chat| places.contains(&chat) || places.contains(&EVERYWHERE));
+        if !starts_with_one_of(name, &IN_PASSING) {
+            for place in places {
+                self.unsettled.put(*place, ());
+            }
+        }
+    }
+
+    fn is_settled(&self, chat: i64) -> bool {
+        [chat, EVERYWHERE].iter().all(|place| self.unsettled.get(place).is_none())
+    }
+}
+
+fn starts_with_one_of(name: &str, starts: &[&str]) -> bool {
+    starts.iter().any(|start| name.starts_with(start))
 }
 
 fn key_of(method: &str, params: &Params) -> String {
@@ -73,8 +100,9 @@ fn is_lasting(method: &str, text: &str) -> bool {
 }
 
 pub fn changed(me: &Account, method: &str) {
-    if !ONLY_READS.iter().any(|start| method.rsplit('.').next().is_some_and(|name| name.to_ascii_lowercase().starts_with(start))) {
-        me.answers.borrow_mut().forget(|_| true);
+    let name = method.rsplit('.').next().unwrap_or(method).to_ascii_lowercase();
+    if !starts_with_one_of(&name, &ONLY_READS) {
+        me.answers.borrow_mut().change(&name, &[EVERYWHERE]);
     }
 }
 
@@ -99,6 +127,7 @@ pub async fn run(me: &Rc<Account>, method: &str, params: Params) -> Done {
     }
     let key = key_of(&name, &params);
     loop {
+        let question = (me.answers.borrow().changes, key.clone());
         let turn = {
             let mut answers = me.answers.borrow_mut();
             answers.kept.limit(me.meter.bytes(Limit::CacheMb) as usize, seconds);
@@ -106,14 +135,14 @@ pub async fn run(me: &Rc<Account>, method: &str, params: Params) -> Done {
                 crate::debug!("[{}] The answer to {method} is still known.", me.id);
                 return Ok(answer.text.to_string());
             }
-            match answers.asking.get_mut(&key) {
+            match answers.asking.get_mut(&question) {
                 Some(line) => {
                     let (tell, turn) = oneshot::channel();
                     line.push(tell);
                     Some(turn)
                 }
                 None => {
-                    answers.asking.insert(key.clone(), Vec::new());
+                    answers.asking.insert(question.clone(), Vec::new());
                     None
                 }
             }
@@ -124,20 +153,19 @@ pub async fn run(me: &Rc<Account>, method: &str, params: Params) -> Done {
                     return done;
                 }
             }
-            None => return ask(me, &name, method, params, &key, is_kept).await,
+            None => return ask(me, &name, method, params, &question, is_kept).await,
         }
     }
 }
 
-async fn ask(me: &Rc<Account>, name: &str, method: &str, params: Params, key: &str, is_kept: bool) -> Done {
+async fn ask(me: &Rc<Account>, name: &str, method: &str, params: Params, key: &Question, is_kept: bool) -> Done {
     let _asker = Asker { me, key };
     let place = Params { all: params.all.iter().filter(|(name, _)| *name == "chat_id").map(|(name, value)| (name.clone(), value.clone())).collect(), ..Params::default() };
-    let before = me.answers.borrow().changes;
     let done = carry_out(me, method, params).await;
     let chat = chat_in(me, &place, "chat_id").unwrap_or(NO_CHAT);
     let mut answers = me.answers.borrow_mut();
-    if let Some(text) = done.as_ref().ok().filter(|text| is_kept && answers.changes == before && is_lasting(name, text)) {
-        answers.kept.put_heavy(key.to_string(), Answer { chat, text: text.as_str().into() }, text.len() + 2 * key.len());
+    if let Some(text) = done.as_ref().ok().filter(|text| is_kept && answers.changes == key.0 && answers.is_settled(chat) && is_lasting(name, text)) {
+        answers.kept.put_heavy(key.1.clone(), Answer { chat, text: text.as_str().into() }, text.len() + 2 * key.1.len());
     }
     let line = answers.asking.get_mut(key).map(std::mem::take).unwrap_or_default();
     line.into_iter().for_each(|tell| drop(tell.send(done.clone())));
@@ -145,7 +173,7 @@ async fn ask(me: &Rc<Account>, name: &str, method: &str, params: Params, key: &s
 }
 
 async fn straight(me: &Rc<Account>, name: &str, method: &str, params: Params) -> Done {
-    if ONLY_READS.iter().any(|start| name.starts_with(start)) {
+    if starts_with_one_of(name, &ONLY_READS) {
         return carry_out(me, method, params).await;
     }
     let given: Vec<Value> = PLACES_CHANGED.iter().filter_map(|name| params.get(name).cloned()).collect();
@@ -155,6 +183,6 @@ async fn straight(me: &Rc<Account>, name: &str, method: &str, params: Params) ->
     if name.contains("sticker") || name.contains("emoji") {
         places.push(NO_CHAT);
     }
-    me.answers.borrow_mut().forget(|chat| places.contains(&chat));
+    me.answers.borrow_mut().change(name, &places);
     done
 }

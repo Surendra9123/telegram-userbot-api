@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import re
+import struct
 from typing import Dict, Tuple
 
 FIELD_WORD = re.compile(r"(\w+)(?::([^<=]+))?(?:<([\w.]+))?(?:=(.*))?")
@@ -13,6 +14,16 @@ TEXT_FIELDS = ("message_text", "caption", "text", "title")
 UNUSED_VALUES = ("", 0, None)
 HIDDEN_FIELD = "raw"
 FILE_FIELDS = ("animation", "audio", "cover", "document", "live_photo", "media", "photo", "sticker", "thumbnail", "video", "video_note", "voice")
+OWN_FILE = struct.Struct("<4B6q")
+OWN_FILE_VERSION = 1
+OWN_UNIQUE_SIZE = 9
+FILE_NUMBERS = (2, 4, 5, 10, 9, 3, 13, 8, 0, 1)
+FILE_FORMAT = bytes((30, 4))
+HAS_REFERENCE = 1 << 25
+BIG_CHAT_PHOTO = b"c"
+SAME_FILE = 2
+PLACE_MARK = b"tu1"
+ZEROS = re.compile(rb"\0{1,255}")
 CHAT_FIELDS = ("chat_id", "from_chat_id", "user_id", "chat_ids", "user_ids", "sender_chat_id", "to_chat_id", "new_owner_chat_id", "actor_chat_id", "linked_chat_id", "receiver_user_id", "manager_bot_id")
 CHAT_LINK = re.compile(r"(?:(?:https?://)?(?:www\.)?(?:t|telegram)\.(?:me|dog)/|@)?([A-Za-z]\w{3,31})/?")
 

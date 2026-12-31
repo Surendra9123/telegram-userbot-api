@@ -17,7 +17,7 @@ import tempfile
 from datetime import datetime, timedelta
 from typing import Any, Callable, Dict, Iterable, List as Listing, Optional, Tuple
 
-from . import enums, parser
+from . import enums, files, parser
 from ..constants import USUAL_NAMES
 from .constants import CHAT_FIELDS, CHAT_LINK, FIELD_WORD, FILE_FIELDS, HIDDEN_FIELD, TEXT_FIELDS, UNUSED_VALUES
 
@@ -45,6 +45,8 @@ PLAIN: Dict[str, Callable[[Any, Any], Any]] = {
     "int": lambda value, _: int(value),
     "date": lambda value, _: dated(value),
     "bytes": lambda value, _: bytes_in(value),
+    "file": lambda value, client: files.file_id(value, getattr(client, "_is_bot", False)),
+    "unique": lambda value, _: files.unique_id(value),
 }
 
 

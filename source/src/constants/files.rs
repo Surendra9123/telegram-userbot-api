@@ -44,5 +44,6 @@ pub const HAS_REFERENCE: i32 = 1 << 25;
 pub const WITH_MINOR: u8 = 4;
 pub const WITHOUT_VOLUME: u8 = 32;
 pub const ANY_SIZE: &str = "x";
+pub const PLACE_MARK: &[u8] = b"tu1";
 
 pub const THUMB_SIDE: i64 = 320;

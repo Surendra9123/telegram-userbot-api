@@ -71,5 +71,25 @@ pub const KEPT_ANSWERS: [&str; 10] = [
 pub const SHARED_ANSWERS: [&str; 6] = ["getmessages", "getchathistory", "getchatmembers", "getchats", "getvideochatmembers", "getuserprofilephotos"];
 pub const NOT_KEPT_STATUS: [&str; 2] = ["left", "kicked"];
 pub const ONLY_READS: [&str; 9] = ["get", "search", "send", "answer", "forward", "copy", "check", "resolve", "download"];
+pub const IN_PASSING: [&str; 17] = [
+    "click",
+    "deletemessage",
+    "deletescheduled",
+    "editephemeral",
+    "editinline",
+    "editmessage",
+    "read",
+    "received",
+    "savebigfilepart",
+    "savedraft",
+    "savefilepart",
+    "setbotcallbackanswer",
+    "setinlinebotresults",
+    "setmessagereaction",
+    "settyping",
+    "updatestatus",
+    "view",
+];
+pub const UNSETTLED_KEPT: (usize, f64) = (1000, if cfg!(feature = "fake") { 1.0 } else { 30.0 });
 pub const PLACES_CHANGED: [&str; 3] = ["chat_id", "user_id", "from_chat_id"];
 pub const BIGGEST_KEPT_ANSWER: usize = 256 << 10;

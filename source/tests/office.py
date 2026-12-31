@@ -3,7 +3,7 @@
 # Licensed under the MIT License, see the file LICENSE
 # SPDX-License-Identifier: MIT
 
-import re
+import re, time
 from desk import Desk
 from telegram import BASE, Group, Person, Refusal, Room, Shown, b64, un64
 
@@ -21,6 +21,7 @@ class Office:
         self.pins, self.staff, self.links, self.asking, self.gone, self.reacted = {}, {}, {}, {}, set(), {}
         self.emptied = []
         self.topics, self.photos, self.sets, self.next_poll, self.friends, self.blocked, self.typed, self.about, self.seen_up_to = {}, {}, {}, 7000, set(), set(), [], {}, {}
+        self.lag = 0
         self.polls, self.default, self.unpin_rounds, self.look = {}, {}, 0, {}
         self.desk = Desk(self)
 
@@ -453,8 +454,13 @@ class Office:
             if not found:
                 raise Refusal(400, "STICKERSET_INVALID")
             s = found[0]
-            about = {"_": "stickerSet", "id": s["id"], "access_hash": s["id"] + 3, "title": s["title"], "short_name": s["name"], "count": len(s["files"]), "hash": 1, **({"emojis": True} if s.get("emojis") else {})}
+            old, until = s.get("before", ("", 0))
+            about = {"_": "stickerSet", "id": s["id"], "access_hash": s["id"] + 3, "title": old if time.time() < until else s["title"], "short_name": s["name"], "count": len(s["files"]), "hash": 1, **({"emojis": True} if s.get("emojis") else {})}
             return {"_": "messages.stickerSet", "set": about, "packs": [], "keywords": [], "documents": [f.show(person) for f in s["files"]]}
+        if name == "stickers.renameStickerSet" and q["stickerset"].get("short_name") in self.sets:
+            s = self.sets[q["stickerset"]["short_name"]]
+            s.update(before=(s["title"], time.time() + self.lag), title=q["title"])
+            return {"_": "messages.stickerSetNotModified"}
         if name == "messages.getCustomEmojiDocuments":
             return [w.files[n].show(person) for n in q["document_id"] if n in w.files]
         if name == "premium.getUserBoosts":

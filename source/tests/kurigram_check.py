@@ -80,6 +80,20 @@ async def files(_, message):
     note("files", out)
 
 
+@app.on_message(filters.media)
+async def named(_, message):
+    kind = message.media.value
+    media = getattr(message, kind)
+    small = [] if kind == "photo" else getattr(media, "thumbs", None) or []
+    note("ids", [kind, media.file_id, media.file_unique_id, [[one.file_id, one.file_unique_id] for one in small]])
+
+
+@app.on_message(filters.command("look"))
+async def look(_, message):
+    photo = (await app.get_chat(int(message.command[1]))).photo
+    note("look", [photo.small_file_id, photo.small_photo_unique_id, photo.big_file_id, photo.big_photo_unique_id, await kept("small", photo.small_file_id), await kept("big", photo)])
+
+
 @app.on_message(filters.command("again"))
 async def again(_, message):
     out = []
