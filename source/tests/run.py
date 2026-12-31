@@ -413,6 +413,8 @@ async def kurigram_side_by_side():
             world.refuse["updates.getState" if how else "messages.sendMessage"] = [420, trouble, times]
             world.say(a, bot, "/send" + how)
             await talk.until("sent", number)
+        world.say(a, bot, f"/rawpeers {TEAM} 1002")
+        same(await talk.until("rawpeers"), [501, [501], 1002, [1002, bot.id]], lib)
         world.say(a, bot, "/shared one two")
         await talk.until("shared")
         world.say(a, bot, f"/member {TEAM}:1002 {TEAM}:1004 {TRIO}:1002 {TRIO}:1004 {TEAM}:{bot.id}")
@@ -1683,6 +1685,14 @@ async def raw():
     same(len(got["messages"]), 5)
     answer = await program.http.get(f"{API}/user{me.token}/raw/users.getUsers", params={"id": '["me", "@ben_b"]'})
     same([u["id"] for u in answer.json()["result"]], [1001, 1002])
+    peers = {name: (await me("resolvePeer", chat_id=who))["input_peer"] for name, who in (("me", "me"), ("ben", 1002), ("team", -BASE - 501))}
+    same([peer["_"] for peer in peers.values()], ["inputPeerSelf", "inputPeerUser", "inputPeerChannel"])
+    same([u["id"] for u in await me("raw/users.getUsers", id=[peers["me"], peers["ben"]])], [1001, 1002])
+    same((await me("raw/users.getFullUser", id=peers["ben"]))["full_user"]["id"], 1002)
+    same([c["id"] for c in (await me("raw/channels.getChannels", id=[peers["team"]]))["chats"]], [501])
+    same((await me("raw/channels.getFullChannel", channel=peers["team"]))["full_chat"]["id"], 501)
+    same(len((await me("raw/messages.getHistory", peer={**peers["team"], "_": "inputChannel"}))["messages"]), 5)
+    await me.refused("raw/channels.getFullChannel", 400, "Bad Request: a chat must be a number or a @username.", channel=peers["ben"])
     same(await me("raw/account.updateStatus", offline=False), False)
     await me.refused("raw/messages.nothing", 400, "Bad Request: method messages.nothing is not in Telegram's list (layer 237).")
     await me.refused("raw/messages.sendMessage", 400, "Bad Request: parameter message is missing in messages.sendMessage.", peer=1002)
@@ -4925,6 +4935,22 @@ async def unreadable_objects():
                     same(odd[0].get("caption", odd[0].get("text")), f"{name} odd")
                 if name == "entity":
                     same([e["type"] for e in odd[0]["entities"]], ["bold", "italic"])
+    for number, (trouble, wanted) in enumerate((({}, ["first odd", *(f"first {n}" for n in range(3))]), ({"channels.getFullChannel": [420, "FLOOD_WAIT_4", 2]}, [f"first {n}" for n in range(3)]))):
+        solo.updates.clear()
+        fresh = world.add(Room(510 + number, f"Fresh {number}"))
+        a.rooms.add(fresh.id), bot.rooms.add(fresh.id)
+        world.refuse.update(trouble)
+        world.late_answers = {"channels.getFullChannel": 0.4}
+        world.post(fresh, b, "first odd", media=new())
+        for n in range(3):
+            await asyncio.sleep(0.05)
+            world.post(fresh, b, f"first {n}")
+        for person in (a, bot):
+            texts = lambda: [u["message"].get("text", u["message"].get("caption")) for to, u in solo.updates if to == person.id]
+            await until(lambda: len(texts()) >= len(wanted), f"new group, {person.name}: {texts()}", 5)
+            await asyncio.sleep(0.6 if not trouble or person is a else 5)
+            same(texts(), wanted, f"new group {number}, {person.name}")
+    world.late_answers = {}
     await solo.end()
     solo = await Piped("unreadable_objects").start()
     await listen()
@@ -5009,8 +5035,7 @@ async def too_long_is_told():
             to, told = told[0]
             same([u["message"]["message_id"] for who, u in solo.updates if who == to and "message" in u], ids[-20:], f"{way}, {person.name}")
             same((told["chat"]["id"], told["before_message_id"]), (-1000000000501, ids[-20]))
-            if way == "running":
-                assert told["after_message_id"] < ids[0], told
+            same(told["after_message_id"], ids[0] - 1, f"{way}: the last message before the gap")
             for other in (a, bot):
                 world.push(other, world.wrap(other, [{"_": "updateChannelTooLong", "channel_id": 501, "pts": room.pts}]))
             await asyncio.sleep(0.8)
@@ -7505,6 +7530,20 @@ async def start_without_a_way():
                 same((name, problem and reason in problem[1], problem and problem[2]), (None, True, True), f"{way}: {problem}")
                 assert took < most, f"{way}: told after {took} s"
                 print(f"      {way}: {took:.1f}s, {problem[0]}: {problem[1]}")
+        refused = login.replace("me%40home", "me")
+        if way == "layer":
+            await begin(proxy=refused, session_string=text)
+            name, problem, _ = await begin(session_string=text)
+            same((name, problem), ("Anna", None), "without proxy= there is none, as in Pyrogram")
+        else:
+            for first in (["delete_proxy"], ["set_proxy", login]):
+                await begin(proxy=refused)
+                name, problem, _ = await begin()
+                same((name, problem and problem[2]), (None, True), f"{way}: the saved proxy is still used")
+                name, problem, _ = await begin(first=first)
+                same((name, problem), ("Anna", None), f"{way}: {first[0]}")
+                name, problem, _ = await begin()
+                same((name, problem), ("Anna", None), f"{way}: after {first[0]}")
         name, problem, _ = await begin(proxy=login, session_string=text)
         same((name, problem), ("Anna", None), way)
         up.add(way)

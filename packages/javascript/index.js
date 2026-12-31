@@ -6,7 +6,7 @@
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
-import { CODE_WAYS, ENDINGS, KEYS_FROM, WITH_FILES } from "./constants.js";
+import { CODE_WAYS, ENDINGS, KEYS_FROM, PROXY_METHODS, WITH_FILES } from "./constants.js";
 import { ApiError, Engine, OutcomeUnknown, log } from "./engine.js";
 import { Desk, TimeoutError, plugins } from "./events.js";
 import * as filters from "./filters.js";
@@ -67,7 +67,7 @@ export class Client {
   }
 
   async request(method, params = {}, kind = "") {
-    await this.start();
+    await this.#ready(method);
     return wrap(await this.#engine.ask(method, withStyle(method, params, this.parseMode), this.#account), kind, this);
   }
 
@@ -191,14 +191,18 @@ export class Client {
   }
 
   start() {
-    this.#starting ??= this.#start().catch((problem) => {
+    return this.#ready();
+  }
+
+  #ready(first) {
+    this.#starting ??= this.#start(first).catch((problem) => {
       this.#starting = undefined;
       throw problem;
     });
     return this.#starting;
   }
 
-  async #start() {
+  async #start(first) {
     mkdirSync(this.folder, { recursive: true, mode: 0o700 });
     if (!existsSync(join(this.folder, ".gitignore"))) writeFileSync(join(this.folder, ".gitignore"), "*\n");
     const terminal = new Terminal();
@@ -212,7 +216,7 @@ export class Client {
         onProblem: (problem) => this.#desk.problem(problem),
         onRestart: () => this.#listen(true),
       });
-      await this.#enter(engine, terminal);
+      await this.#enter(engine, terminal, first);
       if (this.skipUpdates) {
         const waiting = await engine.ask("getUpdates", { offset: -1, limit: 1, timeout: 0 }, this.#account);
         if (waiting.length) await engine.ask("getUpdates", { offset: waiting[0].update_id + 1, timeout: 0 }, this.#account);
@@ -247,13 +251,13 @@ export class Client {
     return Object.fromEntries(Object.entries(given).filter(([, value]) => value).map(([name, value]) => [name, String(value)]));
   }
 
-  async #enter(engine, terminal) {
+  async #enter(engine, terminal, first) {
     const { accounts } = await engine.ask("admin/getAccounts");
     this.#account = accounts[0]?.id;
     if (accounts.length && !this.sessionString) {
       if (this.proxy || this.transport) await engine.ask("setProxy", this.#way(), this.#account);
       try {
-        this.me = wrap(await this.#found(engine, accounts[0]), "User", this);
+        this.me = wrap(await this.#found(engine, accounts[0], first), "User", this);
         return;
       } catch (problem) {
         if (problem.code !== 401) throw problem;
@@ -268,14 +272,16 @@ export class Client {
     if (login) console.log(`Logged in as ${this.me.fullName}.`);
     else if (this.proxy || this.transport) {
       await engine.ask("setProxy", this.#way(), this.#account);
-      this.me = wrap(await this.#found(engine, user), "User", this);
+      this.me = wrap(await this.#found(engine, user, first), "User", this);
     }
   }
 
-  async #found(engine, known) {
+  async #found(engine, known, first) {
     try {
       return await engine.ask("getMe", {}, this.#account);
     } catch (problem) {
+      if (problem.proxyRefused && PROXY_METHODS.includes(first)) return known;
+      if (problem.proxyRefused && !this.proxy) console.error("This proxy was saved by an earlier start. deleteProxy() removes it, setProxy() saves another one.");
       if (problem.proxyRefused || problem.code === 401) throw problem;
       console.error("There is no connection to Telegram yet. The program goes on trying.", problem.message);
       return known;

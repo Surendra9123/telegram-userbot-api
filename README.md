@@ -16,7 +16,7 @@ The methods are the same everywhere: over 500, named like those of the Bot API.
 ## Python
 
 ```bash
-pip install --force-reinstall telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.8.4
+pip install --force-reinstall telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.8.5
 ```
 
 The same command replaces an older version.
@@ -57,7 +57,7 @@ All bots on a computer then share one small program, which saves most of the mem
 ## JavaScript
 
 ```bash
-npm install https://github.com/Surendra9123/telegram-userbot-api/releases/download/v0.8.4/telegram-userbot-api-0.8.4.tgz
+npm install https://github.com/Surendra9123/telegram-userbot-api/releases/download/v0.8.5/telegram-userbot-api-0.8.5.tgz
 ```
 
 ```js

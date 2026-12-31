@@ -24,3 +24,4 @@ export const ANSWER_ONLY = /^(get|translate)/;
 export const FIRST_NUMBER = -(2 ** 50);
 
 export const SPACE = /(?:[^\S\ufeff]|[\x1c-\x1f\x85])+/u;
+export const PROXY_METHODS = ["setProxy", "deleteProxy", "getProxy", "checkProxy"];

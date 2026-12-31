@@ -92,5 +92,5 @@ After an update of the package, start all programs again that use the same folde
 * **Inner modules.** `pyrogram.utils`, `pyrogram.file_id`, `pyrogram.storage` and the files inside `pyrogram.types` and `pyrogram.errors` do not exist here. Import from `pyrogram.types` and `pyrogram.errors` themselves, also with `*`.
 * **Other data centers.** To call a raw method in another one, use `client.media_sessions.get(dc_id).invoke(…)`. There is always a session for it, the program connects and logs in there by itself. `Session` and `Auth` from `compat.session` can be used in the same way, but there is no key in them.
 * **Order.** As in Kurigram, several handlers run at the same time, and a later message can be ready before an earlier one. `workers=1` handles everything one after the other.
-* **Proxies.** `proxy`, `transport` and `protocol_factory` work, with [more kinds of proxies](guide:proxies).
+* **Proxies.** `proxy`, `transport` and `protocol_factory` work, with [more kinds of proxies](guide:proxies). Without `proxy` none is used, as in Pyrogram, also if one was given at an earlier start.
 * **Without effect.** `init_connection_params`, `connection_factory`, `storage_engine`, `in_memory`, `takeout`, `device_model`, `app_version` and the sizes of caches are accepted and ignored.

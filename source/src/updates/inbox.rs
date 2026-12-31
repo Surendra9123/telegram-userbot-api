@@ -9,7 +9,7 @@ use super::rules::{Handler, Handlers};
 use super::webhook::Hook;
 use crate::constants::updates::{BOT, CATCH_UP_TRIES, CHANNELS_AT_ONCE, COMMON, COMPLAIN_EVERY, CONNECTION, COUNT_REST, GAP_WAIT, MARKS_KEPT, PATIENCE, SILENCE, TEXTS_IN_MEMORY, USUAL_FOR_BOTS, USUAL_LENGTH, USUAL_UPDATES, WATCH_EVERY};
 use crate::shapes::recent::Recent;
-use crate::storage::{Change, Waiting};
+use crate::storage::{Change, Position, Waiting};
 use crate::utils;
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
@@ -167,6 +167,12 @@ impl Line {
         ready
     }
 
+    fn place_first(&mut self) {
+        if let (0, Some(first)) = (self.pts, self.waiting.iter().map(|s| s.pts - s.count).min()) {
+            (self.pts, self.unplaced) = (first.max(1), None);
+        }
+    }
+
     fn let_go(&mut self) -> Vec<Step> {
         self.behind = self.fetched_to();
         self.drain(Some(f64::INFINITY))
@@ -212,9 +218,9 @@ impl Counted {
 }
 
 impl Inbox {
-    pub fn load(is_bot: bool, state: &Value, channels: HashMap<i64, i32>, updates: Vec<Waiting>, rooms: Vec<(i64, String)>) -> Self {
+    pub fn load(is_bot: bool, state: &Value, channels: HashMap<i64, Position>, updates: Vec<Waiting>, rooms: Vec<(i64, String)>) -> Self {
         let number = |name: &str| state[name].as_i64().unwrap_or(0);
-        let mut lines: HashMap<i64, Line> = channels.into_iter().map(|(id, pts)| (id, Line { pts: pts as i64, ..Line::default() })).collect();
+        let mut lines: HashMap<i64, Line> = channels.into_iter().map(|(id, at)| (id, Line { pts: at.pts as i64, newest: at.newest as i64, ..Line::default() })).collect();
         lines.insert(COMMON, Line { pts: number("pts"), wanted: true, ..Line::default() });
         lines.insert(BOT, Line { pts: number("qts") + 1, ..Line::default() });
         let last = updates.last().map_or(0, |u| u.id);
@@ -270,7 +276,7 @@ impl Inbox {
 
     pub fn feed(&mut self, place: i64, step: Step) -> Vec<Step> {
         let line = self.lines.entry(place).or_default();
-        if line.pts == 0 && place > COMMON {
+        if line.pts == 0 && place > COMMON && line.unplaced.is_none() {
             line.pts = (step.pts - step.count).max(1);
         }
         line.waiting.push(step);
@@ -467,7 +473,11 @@ impl Inbox {
             line.wanted = true;
             line.try_at = utils::now() + wait.max((0.25 * 2f64.powi(line.fails.min(10) as i32)).min(most));
             let fails = line.fails;
-            if line.pts == 0 || line.behind == 0 && !(refused && (wait > PATIENCE || fails >= CATCH_UP_TRIES)) {
+            let is_hopeless = refused && (wait > PATIENCE || fails >= CATCH_UP_TRIES);
+            if is_hopeless && place > COMMON {
+                line.place_first();
+            }
+            if line.pts == 0 || line.behind == 0 && !is_hopeless {
                 return (Vec::new(), fails);
             }
             let ready = line.let_go();
@@ -475,8 +485,8 @@ impl Inbox {
             return (ready, fails);
         }
         (line.fails, line.try_at) = (0, 0.0);
-        if let (true, 0, Some(first)) = (place > COMMON, line.pts, line.waiting.iter().map(|s| s.pts - s.count).min()) {
-            line.pts = first.max(1);
+        if place > COMMON {
+            line.place_first();
         }
         let ready = line.drain(Some(began));
         self.advanced(place, !ready.is_empty());
@@ -496,9 +506,9 @@ impl Inbox {
         self.counted.start(number("seq"));
     }
 
-    pub fn moved(&mut self) -> Vec<(i64, i32)> {
+    pub fn moved(&mut self) -> Vec<(i64, Position)> {
         let places: Vec<i64> = self.moved.drain().collect();
-        places.into_iter().map(|place| (place, self.lines.get(&place).map_or(0, |l| l.fetched_to() as i32))).collect()
+        places.into_iter().map(|place| (place, self.lines.get(&place).map_or(Position::default(), |l| Position { pts: l.fetched_to() as i32, newest: l.newest as i32 }))).collect()
     }
 
     pub fn changed(&mut self) -> Option<String> {

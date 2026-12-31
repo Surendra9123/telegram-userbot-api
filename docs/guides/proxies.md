@@ -23,6 +23,8 @@ setProxy {"proxy": "socks5://user:password@10.0.0.1:1080"}
 `login` takes `proxy` too, so the first connection already goes through it.
 :::
 
+The account keeps its proxy for later starts. {setProxy} saves another one, and {deleteProxy} goes back to the settings. Both also work when the saved proxy refuses the connection.
+
 For all accounts of a program, in the [settings](guide:settings):
 
 ```ini

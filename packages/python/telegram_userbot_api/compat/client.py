@@ -185,8 +185,10 @@ class Client(Special):
             self.account, self._is_bot = self.names.read()
         if self.account is None:
             return False
-        if (self.proxy or self.transport) and self.account:
+        if self.proxy or self.transport:
             await self.request("setProxy", {name: value for name, value in (("proxy", proxy_of(self.proxy)), ("transport", self.transport)) if value})
+        elif (await self.request("getProxy"))["is_own"]:
+            await self.request("deleteProxy")
         try:
             self.me = await self.get_me()
         except errors.Unauthorized:

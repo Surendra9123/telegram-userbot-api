@@ -29,6 +29,23 @@ pub struct Waiting {
     text: Option<String>,
 }
 
+#[derive(Clone, Copy, Default)]
+pub struct Position {
+    pub pts: i32,
+    pub newest: i32,
+}
+
+impl Position {
+    fn read(data: &[u8]) -> Option<Self> {
+        let number = |at: usize| data.get(at..at + 4)?.try_into().ok().map(i32::from_le_bytes);
+        Some(Position { pts: number(0)?, newest: number(4).unwrap_or(0) })
+    }
+
+    fn written(self) -> [u8; 8] {
+        ((self.newest as u32 as u64) << 32 | self.pts as u32 as u64).to_le_bytes()
+    }
+}
+
 #[derive(Default)]
 pub struct Saved {
     pub id: i64,
@@ -39,7 +56,7 @@ pub struct Saved {
     pub me: Value,
     pub state: Value,
     pub peers: Vec<(i64, String)>,
-    pub channels: HashMap<i64, i32>,
+    pub channels: HashMap<i64, Position>,
     pub updates: Vec<Waiting>,
     pub keys: Vec<(i32, Vec<u8>)>,
     pub limits: Value,
@@ -53,7 +70,7 @@ pub enum Change {
     Peer(i64, String),
     Forget(i64),
     Room(i64, Option<String>),
-    Channel(i64, i32),
+    Channel(i64, Position),
     Limits(String),
     Addresses(String),
     Key(i32, Vec<u8>),
@@ -90,7 +107,7 @@ struct Book {
 #[derive(Default)]
 struct Newest<'a> {
     state: Option<&'a String>,
-    channels: HashMap<i64, i32>,
+    channels: HashMap<i64, Position>,
     confirmed: i64,
 }
 
@@ -242,7 +259,7 @@ impl Saved {
     fn all(&self) -> Change {
         let mut out = vec![self.login(), Change::State(self.state.to_string()), Change::Limits(self.limits.to_string()), Change::Addresses(self.addresses.to_string())];
         out.extend(self.peers.iter().map(|(id, data)| Change::Peer(*id, data.clone())));
-        out.extend(self.channels.iter().map(|(id, pts)| Change::Channel(*id, *pts)));
+        out.extend(self.channels.iter().map(|(id, position)| Change::Channel(*id, *position)));
         out.extend(self.rooms.iter().map(|(chat, call)| Change::Room(*chat, Some(call.clone()))));
         out.extend(self.keys.iter().map(|(dc, key)| Change::Key(*dc, key.clone())));
         out.extend(self.updates.iter().map(|u| Change::Update(u.id, u.date, u.text.clone().unwrap_or_default())));
@@ -281,7 +298,7 @@ impl Book {
                 (FACT_ADDRESSES, data) => out.addresses = json(data),
                 (FACT_PEER, data) => out.peers.push((id, String::from_utf8_lossy(data).into_owned())),
                 (FACT_ROOM, data) => out.rooms.push((id, String::from_utf8_lossy(data).into_owned())),
-                (FACT_CHANNEL, data) => out.channels.extend(data.try_into().map(|n| (id, i32::from_le_bytes(n)))),
+                (FACT_CHANNEL, data) => out.channels.extend(Position::read(data).map(|position| (id, position))),
                 (FACT_KEY, data) => out.keys.push((id as i32, data.to_vec())),
                 _ => {}
             }
@@ -349,7 +366,7 @@ impl Book {
         if let Some(state) = newest.state {
             self.fact(&tx, FACT_STATE, 0, state.as_bytes())?;
         }
-        newest.channels.iter().try_for_each(|(id, pts)| self.fact(&tx, FACT_CHANNEL, *id, &pts.to_le_bytes()).map(|_| ()))?;
+        newest.channels.iter().try_for_each(|(id, position)| self.fact(&tx, FACT_CHANNEL, *id, &position.written()).map(|_| ()))?;
         tx.commit()
     }
 
@@ -357,8 +374,8 @@ impl Book {
         match change {
             Change::Together(all) => return all.iter().try_for_each(|c| self.write_one(tx, c, newest)),
             Change::State(state) => newest.state = Some(state),
-            Change::Channel(id, pts) => {
-                newest.channels.insert(*id, *pts);
+            Change::Channel(id, position) => {
+                newest.channels.insert(*id, *position);
             }
             Change::Update(id, ..) if *id < newest.confirmed => {}
             other => {

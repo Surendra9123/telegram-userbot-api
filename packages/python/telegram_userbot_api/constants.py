@@ -28,3 +28,4 @@ SMALL_PARTS = 20
 TEXT_FIELDS = ("text", "caption", "data", "query", "invoice_payload")
 OTHER_NAMES = {"from_user": "from"}
 PATTERN_FLAGS = {"i": re.I, "m": re.M, "s": re.S, "x": re.X, "a": re.A}
+PROXY_METHODS = ("setProxy", "deleteProxy", "getProxy", "checkProxy")

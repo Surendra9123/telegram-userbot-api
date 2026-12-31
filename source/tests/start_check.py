@@ -10,10 +10,11 @@ lib = import_module(sys.argv[1])
 
 for line in sys.stdin:
     given = json.loads(line)
+    first, *values = given.pop("first", ["start"])
     app = lib.Client(given.pop("folder"), **given, api_id=12345, api_hash="0123456789abcdef" * 2)
     began, problem = time.time(), None
     try:
-        app.start()
+        getattr(app, first)(*values)
         name = app.me.first_name
         app.stop()
     except Exception as e:

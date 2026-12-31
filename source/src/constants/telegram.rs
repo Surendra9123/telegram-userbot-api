@@ -67,3 +67,11 @@ pub const FOREVER: i64 = 0x7fff_ffff;
 pub const VIEW_ONCE: i64 = 0x7fff_ffff;
 
 pub const GENERAL_TOPIC: i64 = 1;
+
+pub const PEER_TWINS: [[&str; 2]; 5] = [
+    ["inputPeerSelf", "inputUserSelf"],
+    ["inputPeerUser", "inputUser"],
+    ["inputPeerChannel", "inputChannel"],
+    ["inputPeerUserFromMessage", "inputUserFromMessage"],
+    ["inputPeerChannelFromMessage", "inputChannelFromMessage"],
+];

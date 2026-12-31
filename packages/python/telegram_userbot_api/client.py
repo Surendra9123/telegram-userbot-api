@@ -28,7 +28,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set,
 
 from . import events
 from . import filters as tests
-from .constants import CANCELLED_REST, ENDINGS, FIRST_NUMBER, KEYS_FROM, LAST_REST, WITH_FILES
+from .constants import CANCELLED_REST, ENDINGS, FIRST_NUMBER, KEYS_FROM, LAST_REST, PROXY_METHODS, WITH_FILES
 from .engine import ApiError, Engine
 from .events import Actions, ConnectHandler, DisconnectHandler, ErrorHandler, Handler, Life, LifeHandler, StartHandler, StopHandler, plugins
 from .handlers import Handlers, MessageHandler
@@ -248,7 +248,7 @@ class Client(Methods, Handlers):
 
     def _request(self, method: str, params: Dict[str, Any], kind: str = "") -> "Future[Any]":
         if not self._engine:
-            self._start()
+            self._start(method)
         return self._engine.ask(method, params, lambda result: shaped(result, kind, self), self._account)
 
     def _run(self, name: str, gives: str, more: Dict[str, Any], /, **params: Any) -> Any:
@@ -504,7 +504,7 @@ class Client(Methods, Handlers):
     def start(self) -> Any:
         return result_of(after(self._start(), self))
 
-    def _start(self) -> "Future[Any]":
+    def _start(self, first: str = "") -> "Future[Any]":
         with self._starting:
             if self._engine:
                 return finished()
@@ -525,7 +525,7 @@ class Client(Methods, Handlers):
                 threading.Thread(target=self._loop.run_forever, daemon=True).start()
             engine = Engine(self.folder, self._keys(), self.sleep_threshold, self._take, self._problem, lambda: self._listen(True))
             try:
-                self._enter(engine)
+                self._enter(engine, first)
             except BaseException:
                 engine.stop()
                 self._close()
@@ -555,7 +555,7 @@ class Client(Methods, Handlers):
                 file.write(("" if not there or there.endswith("\n") else "\n") + lines)
         return {name: str(value) for name, value in given.items() if value}
 
-    def _enter(self, engine: Engine) -> None:
+    def _enter(self, engine: Engine, first: str) -> None:
         ask = lambda method, **params: engine.ask(method, params, account=self._account).result()
         accounts = ask("admin/getAccounts")["accounts"]
         if accounts and not self.session_string:
@@ -563,7 +563,7 @@ class Client(Methods, Handlers):
             if self._way():
                 ask("setProxy", **self._way())
             try:
-                self.me = shaped(self._found(ask, accounts[0]), "User", self)
+                self.me = shaped(self._found(ask, accounts[0], first), "User", self)
                 return
             except ApiError as problem:
                 if problem.code != 401:
@@ -577,12 +577,16 @@ class Client(Methods, Handlers):
             print(f"Logged in as {self.me.full_name}.")
         elif self._way():
             ask("setProxy", **self._way())
-            self.me = shaped(self._found(ask, state["user"]), "User", self)
+            self.me = shaped(self._found(ask, state["user"], first), "User", self)
 
-    def _found(self, ask: Callable[..., Any], known: Dict[str, Any]) -> Dict[str, Any]:
+    def _found(self, ask: Callable[..., Any], known: Dict[str, Any], first: str) -> Dict[str, Any]:
         try:
             return ask("getMe")
         except ApiError as problem:
+            if problem.proxy_refused and first in PROXY_METHODS:
+                return known
+            if problem.proxy_refused and not self.proxy:
+                log.error("This proxy was saved by an earlier start. delete_proxy() removes it, set_proxy() saves another one.")
             if problem.proxy_refused or problem.code == 401:
                 raise
             log.warning("There is no connection to Telegram yet. The program goes on trying. %s", problem)

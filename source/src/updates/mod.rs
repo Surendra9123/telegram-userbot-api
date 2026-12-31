@@ -585,7 +585,7 @@ fn expire(me: &Account) {
 pub fn save(me: &Account) {
     let mut inbox = me.inbox.borrow_mut();
     let mut all = std::mem::take(&mut inbox.pending);
-    all.extend(inbox.moved().into_iter().map(|(channel, pts)| Change::Channel(channel, pts)));
+    all.extend(inbox.moved().into_iter().map(|(channel, position)| Change::Channel(channel, position)));
     all.extend(inbox.changed().map(Change::State));
     all.extend(inbox.memory.rooms.changes());
     if !all.is_empty() {

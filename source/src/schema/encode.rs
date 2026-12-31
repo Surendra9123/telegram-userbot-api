@@ -6,7 +6,7 @@
 use super::{Def, Kind, Schema};
 use crate::constants::methods::DEEPEST_OBJECT;
 use crate::constants::names::{METHODS_ONLY_ONCE, READING_METHODS, REPEATABLE_METHODS};
-use crate::constants::telegram::{FLAG_FIELDS, NO, VECTOR, YES};
+use crate::constants::telegram::{FLAG_FIELDS, NO, PEER_TWINS, VECTOR, YES};
 use crate::engine::{put_bytes, session};
 use crate::utils;
 use base64::engine::DecodePaddingMode;
@@ -254,6 +254,10 @@ impl Writer<'_> {
             "InputChannel" => Some(Side::Channel),
             _ => None,
         };
+        let twins = value.get("_").and_then(Value::as_str).and_then(|name| PEER_TWINS.iter().find(|twins| twins.contains(&name)));
+        if let Some(def) = twins.and_then(|twins| choices.iter().find(|d| twins.contains(&&*d.name))) {
+            return self.fields(def, value, out, depth + 1);
+        }
         if let Some(side) = side {
             let found = self.book.find(value, side)?;
             let def = choices.iter().find(|d| found["_"] == *d.name).ok_or_else(|| wrong("a chat"))?;

@@ -47,6 +47,16 @@ async def peers(_, message):
     note("peers", [await peer(int(number)) for number in message.command[1:]])
 
 
+@app.on_message(filters.command("rawpeers"))
+async def raw_peers(_, message):
+    team, person, itself = [await app.resolve_peer(who) for who in (int(message.command[1]), int(message.command[2]), "me")]
+    whole = await app.invoke(functions.channels.GetFullChannel(channel=team))
+    rooms = await app.invoke(functions.channels.GetChannels(id=[team]))
+    about = await app.invoke(functions.users.GetFullUser(id=person))
+    people = await app.invoke(functions.users.GetUsers(id=[person, itself]))
+    note("rawpeers", [whole.full_chat.id, [one.id for one in rooms.chats], about.full_user.id, [one.id for one in people]])
+
+
 @app.on_message(filters.command("send"))
 async def send(_, message):
     how = {name: int(value) for name, _, value in (word.partition("=") for word in message.command[1:])}
