@@ -91,5 +91,7 @@ pub const IN_PASSING: [&str; 17] = [
     "view",
 ];
 pub const UNSETTLED_KEPT: (usize, f64) = (1000, if cfg!(feature = "fake") { 1.0 } else { 30.0 });
+pub const TOLD_KEPT: (usize, f64) = (1000, if cfg!(feature = "fake") { 2.0 } else { 10.0 });
+pub const TOLD_ANSWER_LASTS: f64 = if cfg!(feature = "fake") { 0.4 } else { 2.0 };
 pub const PLACES_CHANGED: [&str; 3] = ["chat_id", "user_id", "from_chat_id"];
 pub const BIGGEST_KEPT_ANSWER: usize = 256 << 10;

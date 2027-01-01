@@ -7,11 +7,12 @@ use super::carry_out;
 use crate::accounts::peers::chat_id_of;
 use crate::accounts::{Account, ApiError};
 use crate::config::Limit;
-use crate::constants::methods::{BIGGEST_KEPT_ANSWER, IN_PASSING, KEPT_ANSWERS, NOT_KEPT_STATUS, ONLY_READS, PLACES_CHANGED, SHARED_ANSWERS, UNSETTLED_KEPT};
+use crate::constants::methods::{BIGGEST_KEPT_ANSWER, IN_PASSING, KEPT_ANSWERS, NOT_KEPT_STATUS, ONLY_READS, PLACES_CHANGED, SHARED_ANSWERS, TOLD_ANSWER_LASTS, TOLD_KEPT, UNSETTLED_KEPT};
 use crate::constants::updates::TELL_OF_CHANGES;
 use crate::methods::params::Params;
 use crate::updates::kinds::place;
 use crate::utils::kept::Kept;
+use crate::utils::now;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -25,6 +26,7 @@ type Done = Result<String, ApiError>;
 struct Answer {
     chat: i64,
     text: Rc<str>,
+    until: f64,
 }
 
 type Question = (u64, String);
@@ -34,6 +36,7 @@ pub struct Answers {
     asking: HashMap<Question, Vec<oneshot::Sender<Done>>>,
     changes: u64,
     unsettled: Kept<i64, ()>,
+    told: Kept<i64, ()>,
 }
 
 struct Asker<'a> {
@@ -43,7 +46,8 @@ struct Asker<'a> {
 
 impl Default for Answers {
     fn default() -> Self {
-        Answers { kept: Kept::default(), asking: HashMap::new(), changes: 0, unsettled: Kept::new(UNSETTLED_KEPT.0, UNSETTLED_KEPT.1) }
+        let (unsettled, told) = (Kept::new(UNSETTLED_KEPT.0, UNSETTLED_KEPT.1), Kept::new(TOLD_KEPT.0, TOLD_KEPT.1));
+        Answers { kept: Kept::default(), asking: HashMap::new(), changes: 0, unsettled, told }
     }
 }
 
@@ -57,6 +61,7 @@ impl Answers {
     pub fn tidy(&mut self) {
         self.kept.tidy();
         self.unsettled.tidy();
+        self.told.tidy();
     }
 
     fn forget(&mut self, is_over: impl Fn(i64) -> bool) {
@@ -75,8 +80,12 @@ impl Answers {
         }
     }
 
-    fn is_settled(&self, chat: i64) -> bool {
-        [chat, EVERYWHERE].iter().all(|place| self.unsettled.get(place).is_none())
+    fn lasts(&self, chat: i64) -> f64 {
+        match () {
+            _ if [chat, EVERYWHERE].iter().any(|place| self.unsettled.get(place).is_some()) => 0.0,
+            _ if self.told.get(&chat).is_some() => TOLD_ANSWER_LASTS,
+            _ => f64::INFINITY,
+        }
     }
 }
 
@@ -107,15 +116,14 @@ pub fn changed(me: &Account, method: &str) {
 }
 
 pub fn told(me: &Account, update: &Value) {
-    if me.answers.borrow().kept.is_empty() && me.answers.borrow().asking.is_empty() {
+    if update["message"]["_"] != "messageService" && !update["_"].as_str().is_some_and(|name| TELL_OF_CHANGES.contains(&name)) || me.meter.get(Limit::CacheSeconds) == 0 {
         return;
     }
     let about = [update, &update["participants"], &update["message"]].into_iter().find(|about| about["peer_id"].is_object() || place(about) != NO_CHAT).unwrap_or(update);
-    if update["message"]["_"] != "messageService" && !update["_"].as_str().is_some_and(|name| TELL_OF_CHANGES.contains(&name)) {
-        return;
-    }
     let chat = chat_id_of(&about["peer_id"]).unwrap_or_else(|| place(about));
-    me.answers.borrow_mut().forget(|other| other == chat);
+    let mut answers = me.answers.borrow_mut();
+    answers.forget(|other| other == chat);
+    answers.told.put(chat, ());
 }
 
 pub async fn run(me: &Rc<Account>, method: &str, params: Params) -> Done {
@@ -131,7 +139,7 @@ pub async fn run(me: &Rc<Account>, method: &str, params: Params) -> Done {
         let turn = {
             let mut answers = me.answers.borrow_mut();
             answers.kept.limit(me.meter.bytes(Limit::CacheMb) as usize, seconds);
-            if let Some(answer) = answers.kept.get(&key).filter(|_| is_kept) {
+            if let Some(answer) = answers.kept.get(&key).filter(|answer| is_kept && now() < answer.until) {
                 crate::debug!("[{}] The answer to {method} is still known.", me.id);
                 return Ok(answer.text.to_string());
             }
@@ -164,8 +172,9 @@ async fn ask(me: &Rc<Account>, name: &str, method: &str, params: Params, key: &Q
     let done = carry_out(me, method, params).await;
     let chat = chat_in(me, &place, "chat_id").unwrap_or(NO_CHAT);
     let mut answers = me.answers.borrow_mut();
-    if let Some(text) = done.as_ref().ok().filter(|text| is_kept && answers.changes == key.0 && answers.is_settled(chat) && is_lasting(name, text)) {
-        answers.kept.put_heavy(key.1.clone(), Answer { chat, text: text.as_str().into() }, text.len() + 2 * key.1.len());
+    let lasts = answers.lasts(chat);
+    if let Some(text) = done.as_ref().ok().filter(|text| is_kept && answers.changes == key.0 && lasts > 0.0 && is_lasting(name, text)) {
+        answers.kept.put_heavy(key.1.clone(), Answer { chat, text: text.as_str().into(), until: now() + lasts }, text.len() + 2 * key.1.len());
     }
     let line = answers.asking.get_mut(key).map(std::mem::take).unwrap_or_default();
     line.into_iter().for_each(|tell| drop(tell.send(done.clone())));

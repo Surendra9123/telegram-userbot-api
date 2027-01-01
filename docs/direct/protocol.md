@@ -97,5 +97,5 @@ A line without `id` and with `"ok": false` says that an account has a problem, f
 * If your program ends or crashes, this one ends too.
 * If this one ever ends by itself, start it again. Waiting updates are still there.
 * Only one program can use a folder at a time, also together with the HTTP server. A second one stops with "The folder … is already used by another Userbot API.", because Telegram can cancel a login that is used twice. [How several can share it](guide:several-programs)
-* `API_ID`, `API_HASH` and `LOG_LEVEL` can be environment variables. What the `.env` of the folder says comes first for `LOG_LEVEL`.
+* `API_ID`, `API_HASH` and `LOG_LEVEL` can be environment variables. What the `.env` of the folder says comes first for `LOG_LEVEL`. All other settings are only read from the `.env`.
 * The [log](guide:logs) is in the folder. Only JSON is written to the output.

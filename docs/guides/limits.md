@@ -23,13 +23,13 @@ When an account does too much, Telegram asks for a break. {{Up to 60 seconds are
 Many small questions are the quickest way to such a break, so the library remembers answers:
 
 * {getChat}, {getChatMember}, {getChatAdministrators}, {getChatMemberCount}, topics and sticker sets give the same answer for 10 seconds without asking Telegram. They ask again sooner if Telegram tells of a change in the chat, or if this account changes something there. Whoever is not in the chat is asked for every time.
-* After this account has changed a chat or a sticker set, Telegram may still give the old answer for a few seconds. So nothing about it is remembered for the next 30 seconds.
+* After this account has changed a chat or a sticker set, Telegram may still give the old answer for a few seconds. So nothing about it is remembered for the next 30 seconds. After a change by somebody else, an answer is given again for 2 seconds at most, for the next 10 seconds.
 * If the same question is asked several times at the same moment, Telegram gets it once.
 * A username that does not exist is not looked up again for 5 minutes.
 * During a break that Telegram wants, the same question is refused at once and does not make the break longer. Sending is not affected.
 * A message that was deleted before somebody answered it is not looked for again for an hour.
 
-Raw methods always go to Telegram. `CACHE_SECONDS` in the [settings](guide:settings) changes the 10 seconds, and 0 switches this off. Write it into the file `.env`: an environment variable with this name has no effect.
+Raw methods always go to Telegram. `CACHE_SECONDS` in the [settings](guide:settings) changes the 10 seconds, and 0 switches this off. Write it into the file `.env` in the folder of the account: an environment variable with this name has no effect, also not in the packages and with `userbot_api pipe`.
 
 Telegram does not tell of every change. The new bio of somebody else, for example, can show up to 10 seconds late.
 

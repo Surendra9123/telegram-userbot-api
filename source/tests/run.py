@@ -5401,6 +5401,30 @@ async def own_changes():
     world.late_answers = {}
     await asyncio.sleep(1.1)
 
+    usual, until_when = office.answer, time.time() + 0.5
+    office.about[501] = "theirs"
+
+    def lagging(session, person, q):
+        found = usual(session, person, q)
+        if q["_"] == full and time.time() < until_when:
+            found["full_chat"]["about"] = "old"
+        return found
+    office.answer = lagging
+    world.tell(world.people[1001], {"_": "updateChannel", "channel_id": 501})
+    await asyncio.sleep(0.2)
+    before = count(full)
+    same([(await me("getChat", chat_id=TEAM))["description"] for _ in range(4)], ["old"] * 4, "somebody else has changed it, and Telegram still gives the old one")
+    same(count(full) - before, 1, "and is not asked every time")
+    await asyncio.sleep(0.5)
+    same([(await me("getChat", chat_id=TEAM))["description"] for _ in range(4)], ["theirs"] * 4, "the old one is soon forgotten")
+    same(count(full) - before, 2)
+    office.answer = usual
+    await asyncio.sleep(2)
+    [await me("getChat", chat_id=TEAM) for _ in range(2)]
+    await asyncio.sleep(0.6)
+    await me("getChat", chat_id=TEAM)
+    same(count(full) - before, 3, "kept as long as usual again")
+
     m = await me("sendMessage", chat_id=TEAM, text="one")
     before = count(full)
     await me("editMessageText", chat_id=TEAM, message_id=m["message_id"], text="two")
@@ -5435,6 +5459,9 @@ async def kept_answers():
     await asyncio.sleep(0.2)
     [await me("getChat", chat_id=chat) for chat in (NEWS, TEAM, TEAM)]
     same(count(full) - before, 4, "Telegram has told of a change")
+    await asyncio.sleep(2.1)
+    await me("getChat", chat_id=TEAM)
+    before += 1
     await me("raw/channels.getFullChannel", channel=TEAM)
     await me("getChat", chat_id=TEAM)
     same(count(full) - before, 5, "raw requests always go to Telegram")

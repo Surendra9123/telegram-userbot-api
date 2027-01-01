@@ -2,7 +2,7 @@
 
 Telegram **user accounts** in Python. Simple like Pyrogram, with a fast program inside: nothing to compile, nothing else to install.
 
-    pip install --force-reinstall telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.8.6
+    pip install --force-reinstall telegram-userbot-api --no-index --find-links https://github.com/Surendra9123/telegram-userbot-api/releases/expanded_assets/v0.8.7
 
 ```python
 from telegram_userbot_api import Client, filters
