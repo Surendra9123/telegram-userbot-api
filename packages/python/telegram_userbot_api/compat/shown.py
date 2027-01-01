@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import Any, Callable, Dict, List as Listing, Optional
 
 from . import enums, types
-from .constants import ASKED_RIGHTS, BIG_BLOCKS, CHANNEL_BASE, JOINED_HOW, NOT_SERVICES, OWNED_GIFT, REGULAR_GIFT, SERVICES, STICKER_KINDS, UNIQUE_GIFT, VIDEO_KIND
+from .constants import ASKED_RIGHTS, BIG_BLOCKS, CHANNEL_BASE, JOINED_HOW, NOT_SERVICES, OWNED_GIFT, PLAIN_PHOTO_SIDE, PREVIEW_SIZES, REGULAR_GIFT, SERVICES, STICKER_KINDS, UNIQUE_GIFT, VIDEO_KIND
 from .objects import List, Object, Str, dated
 
 
@@ -156,7 +156,11 @@ def media(owner: Object, _: Any) -> Any:
 def photo(owner: Object, value: Any) -> Any:
     if isinstance(value, dict):
         return one("Photo", value, owner)
-    return one("Photo", {"date": owner._raw.get("date"), **value[-1], "thumbs": value[:-2] or None}, owner) if value else None
+    if not value:
+        return None
+    main = value[-1]
+    left_out = 1 if max(main["width"], main["height"]) <= PLAIN_PHOTO_SIDE else 2
+    return one("Photo", {"date": owner._raw.get("date"), **main, "thumbs": value[:-left_out] or None}, owner)
 
 
 def dated_file(name: str) -> Callable[[Object, Any], Any]:
@@ -181,6 +185,26 @@ def video_kind(_: Object, value: Any) -> str:
 
 def video_name(owner: Object, value: Any) -> str:
     return value or f"video_{dated(owner._raw.get('date')) or datetime.now():%Y-%m-%d_%H-%M-%S}.mp4"
+
+
+def web_page(owner: Object, value: Any) -> Any:
+    if not value:
+        return None
+    about = owner._raw.get("link_preview_options") or {}
+    return one("WebPage", {"date": owner._raw.get("date"), **{name: about.get(name) for name in PREVIEW_SIZES}, **value}, owner)
+
+
+def link_preview(owner: Object, value: Any) -> Any:
+    page = owner._raw.get("web_page")
+    return one("LinkPreviewOptions", {**(value or {}), "url": page.get("url")} if page else value, owner)
+
+
+def place_id(owner: Object, value: Any) -> Any:
+    return value or owner._raw.get("google_place_id")
+
+
+def place_type(owner: Object, value: Any) -> Any:
+    return value or owner._raw.get("google_place_type")
 
 
 def thumbs(owner: Object, _: Any) -> Any:
@@ -310,10 +334,6 @@ def is_paid(owner: Object, _: Any) -> Any:
 
 def is_post(owner: Object, _: Any) -> Any:
     return (owner._raw.get("chat") or {}).get("type") == "channel"
-
-
-def web_page(owner: Object, value: Any) -> Any:
-    return one("WebPage", value, owner)
 
 
 def data(owner: Object, value: Any) -> Any:

@@ -130,8 +130,10 @@ class File:
     def show(self, viewer):
         out = {"_": self.kind, "id": self.id, "access_hash": self.id * 11 + viewer.id, "file_reference": b64(self.reference()), "date": 1700000000, "dc_id": self.dc}
         if self.letters:
-            sizes = [{"_": "photoSize", "type": letter, "w": 300 * n, "h": 200 * n, "size": len(data)} for n, (letter, data) in enumerate(self.parts().items(), 1)]
-            sizes[-1].update({"_": "photoSizeProgressive", "sizes": [10, 20, sizes[-1].pop("size")]})
+            sides = {"s": 90, "m": 320, "x": 800, "y": 1280, "w": 2560}
+            sizes = [{"_": "photoSize", "type": letter, "w": sides[letter], "h": sides[letter] * 3 // 4, "size": len(data)} for letter, data in self.parts().items()]
+            if self.letters[-1] not in "sm":
+                sizes[-1].update({"_": "photoSizeProgressive", "sizes": [10, 20, sizes[-1].pop("size")]})
             return {**out, "sizes": [{"_": "photoStrippedSize", "type": "i", "bytes": b64(b"tiny")}, *sizes]}
         if self.kind == "photo":
             parts = self.parts()

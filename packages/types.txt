@@ -405,6 +405,8 @@ file_size:int? Size in bytes
 thumbnail:PhotoSize? A small picture of it
 cover:PhotoSize[]? The picture that is shown before it plays, in all sizes
 start_timestamp:int? The second at which it starts
+supports_streaming:bool? It can be watched while it is being loaded
+codec:str? How the picture is stored, such as `h264`
 
 Animation: A GIF or a video without sound
 file_id:str Sends or downloads the file
@@ -445,6 +447,7 @@ file_unique_id:str Always the same for the same file
 duration:int Length in seconds
 mime_type:str? Kind of file, usually `audio/ogg`
 file_size:int? Size in bytes
+waveform:str? How loud it is over time, 5 bits for each step, in Base64
 
 VideoNote: A round video message
 file_id:str Sends or downloads the file
@@ -467,6 +470,7 @@ set_name:str? The set it belongs to, for `getStickerSet`
 custom_emoji_id:str? Its number as a custom emoji
 file_size:int? Size in bytes
 thumbnail:PhotoSize? A small picture of it
+file_name:str? Name of the file
 
 StickerSet: A set of stickers with everything in it
 name:str Its name, as in `t.me/addstickers/name`
@@ -510,6 +514,10 @@ Venue: A place with name and address
 location:Location Where it is
 title:str Its name
 address:str Its address
+foursquare_id:str? Its number at Foursquare
+foursquare_type:str? What kind of place it is, such as `food/icecream`
+google_place_id:str? Its number at Google Places
+google_place_type:str? What kind of place it is there
 
 Contact: A phone number that was sent
 phone_number:str The number

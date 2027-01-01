@@ -33,7 +33,7 @@ def plain(value):
 
 
 def note(name, value):
-    print("NOTE " + json.dumps([name, plain(value)], ensure_ascii=False), flush=True)
+    print("NOTE " + json.dumps([name, plain(value)], ensure_ascii=False) + "\n", end="", flush=True)
 
 
 app = Client("balance_bot", api_id=12345, api_hash="0123456789abcdef" * 2, bot_token=os.environ["BOT_TOKEN"], workers=8, workdir=".", fetch_topics=False, fetch_stories=False, max_topic_cache_size=10, max_message_cache_size=10, sleep_threshold=0)

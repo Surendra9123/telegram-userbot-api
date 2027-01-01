@@ -397,16 +397,29 @@ async def kurigram_side_by_side():
     world.pages = {address + "one.jpg": os.urandom(30_000), address + "two.jpg": os.urandom(40_000)}
     film = {"_": "documentAttributeVideo", "duration": 3, "w": 9, "h": 9}
     sound = {"_": "documentAttributeAudio", "duration": 3}
-    photos = [world.keep("photo", os.urandom(20_000), 2) for _ in range(3)]
-    for file, letters in zip(photos, ("mxy", "mxyw", "mx")):
+    called = lambda name: {"_": "documentAttributeFilename", "file_name": name}
+    photos = [world.keep("photo", os.urandom(20_000), 2) for _ in range(5)]
+    for file, letters in zip(photos, ("mxy", "mxyw", "mx", "sm", "s")):
         file.letters = letters
     shown = photos + [world.keep("document", os.urandom(700), 2, mime, about, thumb) for mime, about, thumb in (
         ("video/mp4", [film], b"small"), ("video/mp4", [film, {"_": "documentAttributeAnimated"}], b"small"), ("video/mp4", [{**film, "round_message": True}], None),
         ("audio/mpeg", [sound], None), ("audio/ogg", [{**sound, "voice": True}], None), ("application/pdf", [], b"small"),
-        ("image/webp", [{"_": "documentAttributeSticker", "alt": "x", "stickerset": {"_": "inputStickerSetEmpty"}}, {"_": "documentAttributeImageSize", "w": 9, "h": 9}], None))]
+        ("image/webp", [{"_": "documentAttributeSticker", "alt": "x", "stickerset": {"_": "inputStickerSetEmpty"}}, {"_": "documentAttributeImageSize", "w": 9, "h": 9}], None),
+        ("video/mp4", [{**film, "supports_streaming": True, "video_codec": "h264"}, called("a.mp4")], b"small"), ("video/mp4", [film, {"_": "documentAttributeAnimated"}, called("b.mp4")], None),
+        ("audio/mpeg", [{**sound, "title": "One", "performer": "Two"}, called("c.mp3")], b"small"), ("audio/ogg", [{**sound, "voice": True, "waveform": base64.b64encode(bytes(range(63))).decode()}], None),
+        ("application/pdf", [called("d.pdf")], None), ("video/webm", [{"_": "documentAttributeSticker", "alt": "y", "stickerset": {"_": "inputStickerSetEmpty"}}, film, called("e.webm")], None),
+        ("application/x-tgsticker", [{"_": "documentAttributeSticker", "alt": "z", "stickerset": {"_": "inputStickerSetEmpty"}}, {"_": "documentAttributeImageSize", "w": 9, "h": 9}, called("f.tgs")], None))]
+    page = {"_": "webPage", "id": 77, "url": "https://example.com/a", "display_url": "example.com/a", "hash": 0, "type": "article", "site_name": "Example", "title": "A", "description": "About it", "author": "Ann"}
+    point = {"_": "geoPoint", "long": 4.5, "lat": 52.25, "access_hash": 1}
+    words = lambda text: {"_": "textWithEntities", "text": text, "entities": []}
+    others = [("see https://example.com/a", {"_": "messageMediaWebPage", "webpage": {**page, **more}, **how}) for more, how in (({}, {}), ({"has_large_media": True, "photo": photos[0].show(bot)}, {"force_large_media": True}), ({"document": shown[6].show(bot)}, {"force_small_media": True, "manual": True, "safe": True}))]
+    others += [("", {"_": "messageMediaContact", "phone_number": "15550009", "first_name": "Eve", "last_name": "E", "vcard": "", "user_id": 0}), ("", {"_": "messageMediaGeo", "geo": point}), ("", {"_": "messageMediaDice", "value": 4, "emoticon": "🎲"}),
+               ("", {"_": "messageMediaGeoLive", "geo": point, "period": 600, "heading": 90}), ("", {"_": "messageMediaVenue", "geo": point, "title": "Here", "address": "Street 1", "provider": "foursquare", "venue_id": "v1", "venue_type": "food/cafe"}),
+               ("", {"_": "messageMediaVenue", "geo": point, "title": "There", "address": "Street 2", "provider": "gplaces", "venue_id": "g1", "venue_type": "bar"}),
+               ("", {"_": "messageMediaPoll", "poll": {"_": "poll", "id": 9, "question": words("Which?"), "answers": [{"_": "pollAnswer", "text": words(one), "option": base64.b64encode(one.encode()).decode()} for one in ("a", "b")], "hash": 0}, "results": {"_": "pollResults", "total_voters": 0}})]
     room.more["photo"] = {"_": "chatPhoto", "photo_id": shown[0].id, "dc_id": 2}
     from pyrogram import filters, types
-    fields = {name: [one for one in inspect.signature(getattr(types, name).__init__).parameters if one not in ("self", "client")] for name in ("Message", "Animation", "Audio", "Document", "Photo", "Sticker", "Video", "VideoNote", "Voice")}
+    fields = {name: [one for one in inspect.signature(getattr(types, name).__init__).parameters if one not in ("self", "client")] for name in ("Message", "Animation", "Audio", "Document", "Photo", "Sticker", "Video", "VideoNote", "Voice", "WebPage", "Contact", "Location", "Venue", "Dice", "Poll", "PollOption", "MessageEntity", "FormattedText")}
     with open(folder + "/known.json", "w") as known:
         json.dump([fields, sorted(name for name, one in vars(filters).items() if isinstance(one, filters.Filter) and name not in ("admin", "linked_channel"))], known)
     await world.start()
@@ -435,9 +448,12 @@ async def kurigram_side_by_side():
         await talk.until("member")
         for file in shown:
             world.say(a, bot, "", media=telegram.Shown(file))
-        await talk.until("fields", len(shown), seconds=20)
+        for text_of, media in others:
+            world.say(a, bot, text_of, media=media)
+        world.say(a, bot, "bold", media=telegram.Shown(photos[0], spoiler=True), entities=[{"_": "messageEntityBold", "offset": 0, "length": 4}], noforwards=True, grouped_id=5)
+        await talk.until("fields", len(shown) + len(others) + 1, seconds=20)
         talk.notes["ids"].sort()
-        talk.notes["fields"].sort(key=lambda one: one[:2])
+        talk.notes["fields"] = [one[1:] for one in sorted(talk.notes["fields"])]
         world.say(a, bot, f"/look {TEAM}")
         await talk.until("look")
         before = {name: world.calls[name] for name in ("link", "upload.saveFilePart")}
@@ -487,9 +503,11 @@ async def kurigram_side_by_side():
     same(loaded, dict.fromkeys(found, [4, 0]), "Telegram fetches pictures from links, nothing is uploaded")
     same([one[0] for one in new["links"][0]], [30_000, 30_000, 40_000, 40_000])
     for notes in (old, new):
-        for _, _, whole, media, _ in notes["fields"]:
-            [part.pop("raw", None) for part in (whole, media)]
-            media.update({name: {"float": "int", "List": "list"}.get(what, what) for name, what in media.items()})
+        for _, whole, _ in notes["fields"]:
+            if "web_page" in whole:
+                [whole["web_page"].pop(name, None) for name in ("manual", "safe")]
+            if whole.get("video", {}).get("file_name", "").startswith("video_"):
+                whole["video"]["file_name"] = "from the date"
     for name in sorted({*old, *new}):
         same(new.get(name), old.get(name), name)
     same(new["sent"], [["told", 1], [["FloodWait", 11], 0], ["told", 1], [["SlowmodeWait", 1], 0], [["FloodWait", 2], 0], ["State", 2], [["FloodWait", 1], 0]])
@@ -7731,8 +7749,8 @@ async def unknown_outcome():
     def slowly(rtt):
         world.rtt = rtt
 
-    async def cut_off():
-        await asyncio.sleep(0.5)
+    async def cut_off(before):
+        await until(lambda: world.calls["messages.exportChatInvite"] > before, "the request does not arrive")
         slowly(0.002)
         world.sessions.clear()
         world.drop_all()
@@ -7742,7 +7760,7 @@ async def unknown_outcome():
     world.office.staff[501, 1002] = world.office.staff[501, 1001]
     await me("getChat", chat_id="@team_room")
     slowly(2.0)
-    answer, _ = await asyncio.gather(me("createChatInviteLink", False, chat_id="@team_room"), cut_off())
+    answer, _ = await asyncio.gather(me("createChatInviteLink", False, chat_id="@team_room"), cut_off(0))
     has(answer, {"ok": False, "error_code": 500, "parameters": {"outcome_unknown": True}})
     await program.stop()
     for number, script in enumerate(["calls_check.py"] + ["calls_check.mjs"] * bool(shutil.which(NODE))):
@@ -7770,8 +7788,9 @@ async def unknown_outcome():
         same([m["message"] for _, m in world.sent[before:]].count("after"), 1)
         await talk.until("slow", 2)
         slowly(2.0)
+        before = world.calls["messages.exportChatInvite"]
         talk.process.stdin.write(b"\n")
-        await cut_off()
+        await cut_off(before)
         found = await talk.until("cut", seconds=30)
         same(found[:2] if isinstance(found, list) else found, [True, True], found)
         await talk.process.wait()

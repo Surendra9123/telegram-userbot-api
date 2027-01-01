@@ -16,7 +16,7 @@ async def main():
     sent = await app.send_document("me", "photo.jpg")
     load = app.download if lib == "telegram_userbot_api" else app.download_media
     found = [str(await load(sent, *([path] if path else []))) for path in paths]
-    print("NOTE " + json.dumps(["done", [app.me.id, found]]), flush=True)
+    print("NOTE " + json.dumps(["done", [app.me.id, found]]) + "\n", end="", flush=True)
     await app.stop()
 
 

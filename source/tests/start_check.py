@@ -19,4 +19,4 @@ for line in sys.stdin:
         app.stop()
     except Exception as e:
         name, problem = None, [type(e).__name__, str(e), getattr(e, "proxy_refused", None)]
-    print("NOTE " + json.dumps(["start", [name, problem, round(time.time() - began, 1)]]), flush=True)
+    print("NOTE " + json.dumps(["start", [name, problem, round(time.time() - began, 1)]]) + "\n", end="", flush=True)

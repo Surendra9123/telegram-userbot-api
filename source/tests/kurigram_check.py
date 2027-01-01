@@ -3,7 +3,7 @@
 # Licensed under the MIT License, see the file LICENSE
 # SPDX-License-Identifier: MIT
 
-import asyncio, hashlib, inspect, io, json, os, sys, time
+import asyncio, enum, hashlib, inspect, io, json, os, sys, time
 from importlib import import_module
 
 lib, text, *ids = sys.argv[1:]
@@ -89,15 +89,27 @@ async def fits(wanted, message):
     return bool(await found if inspect.isawaitable(found) else found)
 
 
+def plain(value):
+    if isinstance(value, enum.Enum):
+        return str(value)
+    if isinstance(value, bytes):
+        return value.hex()
+    if isinstance(value, (list, tuple)):
+        return [plain(one) for one in value]
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return str(value) if isinstance(value, str) else value
+    name = type(value).__name__
+    found = {one: getattr(value, one) for one in KNOWN.get(name, [])}
+    return {one: "filled" if one in ("id", "date") else plain(what) for one, what in found.items() if one != "raw" and what not in (None, False, "", [])} or name
+
+
 @app.on_message(filters.media)
 async def named(_, message):
     kind = message.media.value
-    media = getattr(message, kind)
-    small = getattr(media, "thumbs", None) or []
-    note("ids", [kind, media.file_id, media.file_unique_id, [[one.file_id, one.file_unique_id] for one in small]])
-    filled = lambda thing: {name: type(value).__name__ for name, value in ((name, getattr(thing, name)) for name in KNOWN[type(thing).__name__]) if value not in (None, False, "", [])}
-    fitting = [name for name in FILTERS if await fits(getattr(filters, name), message)]
-    note("fields", [kind, media.file_unique_id, filled(message), filled(media), fitting])
+    media = getattr(message, kind, None)
+    if hasattr(media, "file_id"):
+        note("ids", [kind, media.file_id, media.file_unique_id, [[one.file_id, one.file_unique_id] for one in getattr(media, "thumbs", None) or []]])
+    note("fields", [message.id, kind, plain(message), [name for name in FILTERS if await fits(getattr(filters, name), message)]])
 
 
 @app.on_message(filters.command("look"))

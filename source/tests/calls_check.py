@@ -13,7 +13,7 @@ LOOSE = {"name": "a", "gives": "b", "more": "c", "method": "d", "kind": "e", "li
 
 
 def note(name, value=None):
-    print("NOTE " + json.dumps([name, value]), flush=True)
+    print("NOTE " + json.dumps([name, value]) + "\n", end="", flush=True)
 
 
 def hints():

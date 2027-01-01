@@ -16,7 +16,7 @@ async def main():
     me = app.me
     sent = await app.send_message("@ben_b", f"with {lib}")
     out = await app.export_session_string(**({"remove": True} if leave else {}))
-    print("NOTE " + json.dumps(["done", [me.id, bool(me.is_bot), sent.text, out, bool(getattr(app, "is_connected", None))]]), flush=True)
+    print("NOTE " + json.dumps(["done", [me.id, bool(me.is_bot), sent.text, out, bool(getattr(app, "is_connected", None))]]) + "\n", end="", flush=True)
     if not leave or lib == "telegram_userbot_api":
         await app.stop()
 

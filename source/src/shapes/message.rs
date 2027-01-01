@@ -72,7 +72,14 @@ pub fn add_media(out: &mut Out, media: &Value, place: Place, peers: &Peers, rece
             "location"
         }
         "messageMediaVenue" => {
-            out.put("venue", json!({ "location": location(&media["geo"]), "title": media["title"], "address": media["address"] }));
+            let mut place = json!({ "location": location(&media["geo"]), "title": media["title"], "address": media["address"] });
+            let names = if media["provider"] == "gplaces" { ["google_place_id", "google_place_type"] } else { ["foursquare_id", "foursquare_type"] };
+            for (name, there) in names.into_iter().zip(["venue_id", "venue_type"]) {
+                if media[there].as_str().is_some_and(|text| !text.is_empty()) {
+                    place[name] = media[there].clone();
+                }
+            }
+            out.put("venue", place);
             "venue"
         }
         "messageMediaContact" => {

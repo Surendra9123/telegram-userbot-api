@@ -97,6 +97,10 @@ pub fn document(document: &Value, kind: &str, place: Place) -> Option<Value> {
             put("duration", rounded(&video["duration"]));
             put("width", rounded(&frame["w"]));
             put("height", rounded(&frame["h"]));
+            if kind == "video" {
+                put("supports_streaming", if video["supports_streaming"] == true { true.into() } else { Value::Null });
+                put("codec", video["video_codec"].clone());
+            }
         }
         "video_note" => {
             put("duration", rounded(&video["duration"]));
@@ -106,6 +110,7 @@ pub fn document(document: &Value, kind: &str, place: Place) -> Option<Value> {
             put("duration", rounded(&audio["duration"]));
             put("performer", audio["performer"].clone());
             put("title", audio["title"].clone());
+            put("waveform", audio["waveform"].clone());
         }
         "sticker" => {
             let emoji = attribute(document, "documentAttributeCustomEmoji");
@@ -126,7 +131,7 @@ pub fn document(document: &Value, kind: &str, place: Place) -> Option<Value> {
     if !["video_note", "sticker"].contains(&kind) {
         put("mime_type", mime.into());
     }
-    if !["video_note", "sticker", "voice"].contains(&kind) {
+    if !["video_note", "voice"].contains(&kind) {
         put("file_name", name.into());
     }
     put("thumbnail", thumbnail(document, place).unwrap_or(Value::Null));
