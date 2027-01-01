@@ -189,6 +189,8 @@ INVITE_LINK = re.compile(r"(?:https?://)?(?:www\.)?(?:t|telegram)\.(?:org|me|dog
 MEDIA_FIELDS = ("audio", "document", "photo", "live_photo", "sticker", "animation", "video", "voice", "video_note", "new_chat_photo")
 PLAIN_PHOTO_SIDE = 320
 PREVIEW_SIZES = ("prefer_large_media", "prefer_small_media")
+USUAL_PREVIEW = {"is_disabled": False, "prefer_large_media": False, "prefer_small_media": False, "show_above_text": False}
+LINK = re.compile(r"https?://[\w-]+\.[\w-][\w.,@?^=%&:/~+#-]*")
 STICKER_KINDS = ("image/webp", "application/x-tgsticker", "video/webm")
 VIDEO_KIND = "video/mp4"
 FILE_ENDINGS = {"photo": ".jpg", "new_chat_photo": ".jpg", "voice": ".ogg", "video": ".mp4", "animation": ".mp4", "video_note": ".mp4", "document": ".zip", "sticker": ".webp", "audio": ".mp3"}

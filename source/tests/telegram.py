@@ -203,8 +203,8 @@ class World:
             await self.open_place(place)
 
     async def open_place(self, place):
-        bits = 128 if ":" in place["ip"] else 32
-        subprocess.run(["ip", "addr", "replace", f"{place['ip']}/{bits}", "dev", "lo"], check=True)
+        bits, more = (128, ["nodad"]) if ":" in place["ip"] else (32, [])
+        subprocess.run(["ip", "addr", "replace", f"{place['ip']}/{bits}", "dev", "lo", *more], check=True)
         make = lambda: Conn(self, place["dc"], place)
         self.servers.append(await asyncio.get_running_loop().create_server(make, place["ip"], place.get("port", 443), backlog=512, reuse_address=True))
 

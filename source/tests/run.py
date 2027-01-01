@@ -451,11 +451,12 @@ async def kurigram_side_by_side():
             world.say(a, bot, "", media=telegram.Shown(file))
         for text_of, media in others:
             world.say(a, bot, text_of, media=media)
-        for text_of, at in (("plain words", 0), ("plain 😀 see https://example.com/b", 13), ("plain example.com", 6)):
+        for text_of, at in (("plain words", 0), ("plain 😀 see https://example.com/b", 13), ("plain example.com", 6), ("plain (https://example.com/d). And http://localhost/e", 7)):
             world.say(a, bot, text_of, entities=[{"_": "messageEntityUrl", "offset": at, "length": len(text_of.encode("utf-16-le")) // 2 - at}] if at else [])
+        world.say(a, bot, "plain http://localhost/x https://example.com/code?a=1,", entities=[{"_": "messageEntityCode", "offset": 6, "length": 48}])
         world.say(a, bot, "https://example.com/c", media=telegram.Shown(photos[1]), entities=[{"_": "messageEntityUrl", "offset": 0, "length": 21}])
         world.say(a, bot, "bold", media=telegram.Shown(photos[0], spoiler=True), entities=[{"_": "messageEntityBold", "offset": 0, "length": 4}], noforwards=True, grouped_id=5)
-        await talk.until("fields", len(shown) + len(others) + 5, seconds=20)
+        await talk.until("fields", len(shown) + len(others) + 7, seconds=20)
         talk.notes["ids"].sort()
         talk.notes["fields"] = [one[1:] for one in sorted(talk.notes["fields"])]
         world.say(a, bot, f"/look {TEAM}")
@@ -8288,7 +8289,7 @@ async def kurigram_transfers():
     steps = lambda size, *more: [True, [[size, size, *more]], True, True]
     parts = [["part", [limit, offset, size, True]] for limit, offset, size in ((3, 0, 3 * small), (0, 24, small + 77), (2, 5, 2 * small), (0, -2, small + 77), (1, -3, small), (0, 99, 0))]
     wanted = [["up", None], ["downloaded", [whole, steps(whole, "a", 1)]], ["held", ["whole.bin", True, steps(whole)]], ["stream", [True, [small] * 25 + [77]]], *parts]
-    wanted += [["path", ["Message", steps(whole, "path")]], ["bytes", ["Message", steps(whole - 1, "bytes")]], ["again", str(whole)], ["stopped", None], ["stopped download", None], ["stopped memory", None]]
+    wanted += [["path", ["Message", steps(whole, "path")]], ["bytes", ["Message", steps(whole - 1, "bytes")]], ["again", str(whole)], ["stopped", None], ["stopped download", None], ["stopped memory", None], ["stopped late", [None, None]]]
     wanted += [["saved", ["InputFileBig", 51, "copy.bin", steps(whole - 2)]], ["cancelled", None], ["left", ["whole.bin"]], ["end", None], 3]
     wrong = [(lib, one, other) for lib, found in all.items() for one, other in itertools.zip_longest(found, wanted) if one != other]
     same(wrong, [], "found and wanted")

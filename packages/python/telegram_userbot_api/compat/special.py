@@ -995,6 +995,8 @@ class Special(Extras):
             if not size:
                 watch.tell(held.tell(), held.tell())
             await watch.end()
+            if watch.is_stopped:
+                raise StopTransmission
         held.seek(0)
         return held
 
@@ -1021,6 +1023,9 @@ class Special(Extras):
             where.mkdir(parents=True, exist_ok=True)
             path = str((where / name).absolute())
             await self._fetched(file_id, path, watch)
+            if watch is not None and watch.is_stopped:
+                Path(path).unlink(missing_ok=True)
+                return None
             return path
         except StopTransmission:
             return None

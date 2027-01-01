@@ -100,7 +100,7 @@ def plain(value):
         return str(value) if isinstance(value, str) else value
     name = type(value).__name__
     found = {one: getattr(value, one) for one in KNOWN.get(name, [])}
-    return {one: "filled" if one in ("id", "date") else plain(what) for one, what in found.items() if one != "raw" and what not in (None, False, "", [])} or name
+    return {one: "filled" if one in ("id", "date") else plain(what) for one, what in found.items() if one != "raw" and what is not None and what not in ("", [])} or name
 
 
 @app.on_message(filters.media | filters.regex("^plain"))

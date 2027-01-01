@@ -34,6 +34,11 @@ def enough(done, total):
         app.stop_transmission()
 
 
+def at_the_end(done, total):
+    if done == total:
+        app.stop_transmission()
+
+
 async def tests():
     message = await messages.get()
     steps = Steps()
@@ -65,6 +70,7 @@ async def tests():
     note("stopped", await app.send_document("me", "copy.bin", progress=enough))
     note("stopped download", await message.download("here/other.bin", progress=enough))
     note("stopped memory", await message.download(in_memory=True, progress=enough))
+    note("stopped late", [await message.download("here/late.bin", progress=at_the_end), await message.download(in_memory=True, progress=at_the_end)])
     saved = await app.save_file("copy.bin", progress=(steps := Steps()).plain)
     note("saved", [type(saved).__name__, saved.parts, saved.name, shown(steps)])
     os.utime("copy.bin")

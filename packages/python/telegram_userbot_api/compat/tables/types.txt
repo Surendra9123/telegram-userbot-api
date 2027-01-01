@@ -394,7 +394,7 @@ UpgradedGiftPurchaseOffer() gift:Gift state:e.GiftPurchaseOfferState price:@gift
 UpgradedGiftPurchaseOfferRejected() gift:Gift price:@gift_price offer_message_id was_expired
 UpgradedGiftValueInfo() currency value is_value_average initial_sale_date:date initial_sale_star_count initial_sale_price last_sale_date:date last_sale_price is_last_sale_on_fragment minimum_price average_sale_price telegram_listed_gift_count fragment_listed_gift_count fragment_url
 Venue() location:Location title address foursquare_id:@place_id foursquare_type:@place_type
-Video() file_id:file file_unique_id:unique width height codec duration file_name:@video_name mime_type file_size supports_streaming ttl_seconds date:date thumbs:@thumbs video_cover:@photo<cover video_start_timestamp<start_timestamp alternative_videos:[Video]
+Video() file_id:file file_unique_id:unique width height codec duration file_name:@video_name mime_type file_size supports_streaming:flag ttl_seconds date:date thumbs:@thumbs video_cover:@photo<cover video_start_timestamp<start_timestamp alternative_videos:[Video]
 VideoNote() file_id:file file_unique_id:unique length duration thumbs:@thumbs mime_type:@video_kind file_size date:date ttl_seconds
 Voice() file_id:file file_unique_id:unique duration waveform:bytes mime_type file_size date:date ttl_seconds
 WebAppData() data button_text

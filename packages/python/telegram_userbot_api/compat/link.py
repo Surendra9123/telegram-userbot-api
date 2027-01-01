@@ -63,12 +63,16 @@ class Watch:
                 self.problem = problem
                 self.stop()
 
+    @property
+    def is_stopped(self) -> bool:
+        return isinstance(self.problem, StopTransmission)
+
     async def end(self, is_done: bool = True) -> None:
         if self.task is not None:
             await self.task
         if self.problem is not None and not is_done:
             raise self.problem
-        if self.problem is not None and not isinstance(self.problem, StopTransmission):
+        if self.problem is not None and not self.is_stopped:
             log.error("The progress function has failed after the transfer.", exc_info=self.problem)
 
     def drop(self) -> None:

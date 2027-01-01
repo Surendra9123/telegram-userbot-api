@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import Any, Callable, Dict, List as Listing, Optional
 
 from . import enums, types
-from .constants import ASKED_RIGHTS, BIG_BLOCKS, CHANNEL_BASE, JOINED_HOW, NOT_SERVICES, OWNED_GIFT, PLAIN_PHOTO_SIDE, PREVIEW_SIZES, REGULAR_GIFT, SERVICES, STICKER_KINDS, UNIQUE_GIFT, VIDEO_KIND
+from .constants import ASKED_RIGHTS, BIG_BLOCKS, CHANNEL_BASE, JOINED_HOW, LINK, NOT_SERVICES, OWNED_GIFT, PLAIN_PHOTO_SIDE, PREVIEW_SIZES, REGULAR_GIFT, SERVICES, STICKER_KINDS, UNIQUE_GIFT, USUAL_PREVIEW, VIDEO_KIND
 from .objects import List, Object, Str, dated
 
 
@@ -191,28 +191,18 @@ def web_page(owner: Object, value: Any) -> Any:
     if not value:
         return None
     about = owner._raw.get("link_preview_options") or {}
-    return one("WebPage", {"date": owner._raw.get("date"), **{name: about.get(name) for name in PREVIEW_SIZES}, **value}, owner)
+    large = {"has_large_media": False} if "display_url" in value else {}
+    return one("WebPage", {"date": owner._raw.get("date"), **large, **{name: about.get(name, False) for name in PREVIEW_SIZES}, **value}, owner)
 
 
 def link_preview(owner: Object, value: Any) -> Any:
-    page = owner._raw.get("web_page")
-    if page:
-        return one("LinkPreviewOptions", {**(value or {}), "url": page.get("url")}, owner)
-    link = first_link(owner._raw)
-    return one("LinkPreviewOptions", {"is_disabled": True, "url": link} if link and not value else value, owner)
-
-
-def first_link(raw: Dict[str, Any]) -> Optional[str]:
-    text = raw.get("text") or raw.get("caption") or ""
-    if "://" not in text:
-        return None
-    units = text.encode("utf-16-le", "surrogatepass")
-    for about in raw.get("entities") or raw.get("caption_entities") or []:
-        if about["type"] == "url":
-            link = units[about["offset"] * 2:(about["offset"] + about["length"]) * 2].decode("utf-16-le", "surrogatepass")
-            if link.startswith(("http://", "https://")):
-                return link
-    return None
+    raw = owner._raw
+    if raw.get("web_page"):
+        return one("LinkPreviewOptions", {**USUAL_PREVIEW, **(value or {}), "url": raw["web_page"].get("url")}, owner)
+    found = None if value else LINK.search(raw.get("text") or raw.get("caption") or "")
+    if found:
+        return one("LinkPreviewOptions", {"is_disabled": True, "url": found[0].rstrip(".,:"), "show_above_text": bool(raw.get("show_caption_above_media"))}, owner)
+    return one("LinkPreviewOptions", value, owner)
 
 
 def place_id(owner: Object, value: Any) -> Any:
