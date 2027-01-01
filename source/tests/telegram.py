@@ -115,18 +115,24 @@ class Room:
 class File:
     def __init__(self, number, kind, data, dc, mime="", attributes=(), thumb=None):
         self.id, self.kind, self.data, self.dc, self.mime, self.attributes, self.thumb = number, kind, data, dc, mime, list(attributes), thumb
-        self.version = 1
+        self.version, self.letters = 1, ""
 
     def reference(self):
         return struct.pack("<qi", self.id, self.version) + bytes(20)
 
     def parts(self):
+        if self.letters:
+            return {letter: self.data[:len(self.data) * n // len(self.letters)] for n, letter in enumerate(self.letters, 1)}
         if self.kind == "photo":
             return {"s": self.data[:900], "m": self.data[:9000], "x": self.data}
         return {"": self.data, **({"m": self.thumb} if self.thumb else {})}
 
     def show(self, viewer):
         out = {"_": self.kind, "id": self.id, "access_hash": self.id * 11 + viewer.id, "file_reference": b64(self.reference()), "date": 1700000000, "dc_id": self.dc}
+        if self.letters:
+            sizes = [{"_": "photoSize", "type": letter, "w": 300 * n, "h": 200 * n, "size": len(data)} for n, (letter, data) in enumerate(self.parts().items(), 1)]
+            sizes[-1].update({"_": "photoSizeProgressive", "sizes": [10, 20, sizes[-1].pop("size")]})
+            return {**out, "sizes": [{"_": "photoStrippedSize", "type": "i", "bytes": b64(b"tiny")}, *sizes]}
         if self.kind == "photo":
             parts = self.parts()
             return {**out, "sizes": [{"_": "photoStrippedSize", "type": "i", "bytes": b64(b"tiny")}, {"_": "photoSize", "type": "m", "w": 320, "h": 200, "size": len(parts["m"])},

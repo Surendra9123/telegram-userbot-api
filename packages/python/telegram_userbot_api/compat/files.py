@@ -66,6 +66,9 @@ def unique_id(text: str) -> str:
 
 
 def own_id(media: Any, name: str = "file_id") -> str:
-    if isinstance(media, str):
-        return media
-    return (getattr(media, "_raw", None) or {}).get(name) or getattr(media, name)
+    return media if isinstance(media, str) else own_value(media, name) or getattr(media, name)
+
+
+def own_value(media: Any, name: str) -> Any:
+    raw = getattr(media, "_raw", None)
+    return getattr(media, name, None) if raw is None else raw.get(name)

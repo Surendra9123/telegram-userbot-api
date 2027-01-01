@@ -1006,9 +1006,9 @@ class Special(Extras):
 
     async def _download(self, media: Any, kind: str, file_name: str, in_memory: bool, progress: Any, more: Any) -> Any:
         file_id, size = files.own_id(media), getattr(media, "file_size", None) or 0
-        known = ntpath.basename(getattr(media, "file_name", None) or "").strip(".") and ntpath.basename(media.file_name)
+        known = ntpath.basename(files.own_value(media, "file_name") or "")
         folder, name = os.path.split(str(file_name))
-        name = name or known
+        name = name or (known if known.strip(".") else "")
         if not name:
             ending = mimetypes.guess_extension(getattr(media, "mime_type", None) or "") or FILE_ENDINGS.get(kind, "")
             when = getattr(media, "date", None) or datetime.now()

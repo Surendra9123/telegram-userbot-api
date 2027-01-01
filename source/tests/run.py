@@ -3,7 +3,7 @@
 # Licensed under the MIT License, see the file LICENSE
 # SPDX-License-Identifier: MIT
 
-import asyncio, collections, contextlib, itertools, json, os, re, shutil, signal, sqlite3, struct, subprocess, sys, tempfile, time
+import asyncio, collections, contextlib, inspect, itertools, json, os, re, shutil, signal, sqlite3, struct, subprocess, sys, tempfile, time
 import base64, hashlib
 import httpx
 import proxies, shapes
@@ -397,11 +397,18 @@ async def kurigram_side_by_side():
     world.pages = {address + "one.jpg": os.urandom(30_000), address + "two.jpg": os.urandom(40_000)}
     film = {"_": "documentAttributeVideo", "duration": 3, "w": 9, "h": 9}
     sound = {"_": "documentAttributeAudio", "duration": 3}
-    shown = [world.keep("photo", os.urandom(20_000), 2)] + [world.keep("document", os.urandom(700), 2, mime, about, thumb) for mime, about, thumb in (
+    photos = [world.keep("photo", os.urandom(20_000), 2) for _ in range(3)]
+    for file, letters in zip(photos, ("mxy", "mxyw", "mx")):
+        file.letters = letters
+    shown = photos + [world.keep("document", os.urandom(700), 2, mime, about, thumb) for mime, about, thumb in (
         ("video/mp4", [film], b"small"), ("video/mp4", [film, {"_": "documentAttributeAnimated"}], b"small"), ("video/mp4", [{**film, "round_message": True}], None),
         ("audio/mpeg", [sound], None), ("audio/ogg", [{**sound, "voice": True}], None), ("application/pdf", [], b"small"),
         ("image/webp", [{"_": "documentAttributeSticker", "alt": "x", "stickerset": {"_": "inputStickerSetEmpty"}}, {"_": "documentAttributeImageSize", "w": 9, "h": 9}], None))]
     room.more["photo"] = {"_": "chatPhoto", "photo_id": shown[0].id, "dc_id": 2}
+    from pyrogram import filters, types
+    fields = {name: [one for one in inspect.signature(getattr(types, name).__init__).parameters if one not in ("self", "client")] for name in ("Message", "Animation", "Audio", "Document", "Photo", "Sticker", "Video", "VideoNote", "Voice")}
+    with open(folder + "/known.json", "w") as known:
+        json.dump([fields, sorted(name for name, one in vars(filters).items() if isinstance(one, filters.Filter) and name not in ("admin", "linked_channel"))], known)
     await world.start()
     key, text = logged_in(world, bot)
     found, ids, back, loaded = {}, "{}", {}, {}
@@ -428,8 +435,9 @@ async def kurigram_side_by_side():
         await talk.until("member")
         for file in shown:
             world.say(a, bot, "", media=telegram.Shown(file))
-        await talk.until("ids", len(shown), seconds=20)
+        await talk.until("fields", len(shown), seconds=20)
         talk.notes["ids"].sort()
+        talk.notes["fields"].sort(key=lambda one: one[:2])
         world.say(a, bot, f"/look {TEAM}")
         await talk.until("look")
         before = {name: world.calls[name] for name in ("link", "upload.saveFilePart")}
@@ -478,6 +486,10 @@ async def kurigram_side_by_side():
     same([one[1:3] for one in new["member"][0]], [["ChatMemberStatus.MEMBER"], ["UserNotParticipant", True], ["ChatMemberStatus.MEMBER"], ["UserNotParticipant", True], ["ChatMemberStatus.ADMINISTRATOR"]])
     same(loaded, dict.fromkeys(found, [4, 0]), "Telegram fetches pictures from links, nothing is uploaded")
     same([one[0] for one in new["links"][0]], [30_000, 30_000, 40_000, 40_000])
+    for notes in (old, new):
+        for _, _, whole, media, _ in notes["fields"]:
+            [part.pop("raw", None) for part in (whole, media)]
+            media.update({name: {"float": "int", "List": "list"}.get(what, what) for name, what in media.items()})
     for name in sorted({*old, *new}):
         same(new.get(name), old.get(name), name)
     same(new["sent"], [["told", 1], [["FloodWait", 11], 0], ["told", 1], [["SlowmodeWait", 1], 0], [["FloodWait", 2], 0], ["State", 2], [["FloodWait", 1], 0]])

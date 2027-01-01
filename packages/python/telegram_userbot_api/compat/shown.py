@@ -5,10 +5,11 @@
 from __future__ import annotations
 
 import base64
-from typing import Any, Dict, List as Listing, Optional
+from datetime import datetime
+from typing import Any, Callable, Dict, List as Listing, Optional
 
 from . import enums, types
-from .constants import ASKED_RIGHTS, BIG_BLOCKS, CHANNEL_BASE, JOINED_HOW, NOT_SERVICES, OWNED_GIFT, REGULAR_GIFT, SERVICES, UNIQUE_GIFT
+from .constants import ASKED_RIGHTS, BIG_BLOCKS, CHANNEL_BASE, JOINED_HOW, NOT_SERVICES, OWNED_GIFT, REGULAR_GIFT, SERVICES, STICKER_KINDS, UNIQUE_GIFT, VIDEO_KIND
 from .objects import List, Object, Str, dated
 
 
@@ -155,7 +156,31 @@ def media(owner: Object, _: Any) -> Any:
 def photo(owner: Object, value: Any) -> Any:
     if isinstance(value, dict):
         return one("Photo", value, owner)
-    return one("Photo", {"date": owner._raw.get("date"), **value[-1], "thumbs": value[:-1]}, owner) if value else None
+    return one("Photo", {"date": owner._raw.get("date"), **value[-1], "thumbs": value[:-2] or None}, owner) if value else None
+
+
+def dated_file(name: str) -> Callable[[Object, Any], Any]:
+    return lambda owner, value: one(name, {"date": owner._raw.get("date"), **value}, owner) if value else None
+
+
+animation, audio, sticker, video, video_note, voice = map(dated_file, ("Animation", "Audio", "Sticker", "Video", "VideoNote", "Voice"))
+any_document = dated_file("Document")
+
+
+def document(owner: Object, value: Any) -> Any:
+    return None if owner._raw.get("animation") else any_document(owner, value)
+
+
+def sticker_kind(owner: Object, value: Any) -> str:
+    return value or STICKER_KINDS[1 if owner._raw.get("is_animated") else 2 if owner._raw.get("is_video") else 0]
+
+
+def video_kind(_: Object, value: Any) -> str:
+    return value or VIDEO_KIND
+
+
+def video_name(owner: Object, value: Any) -> str:
+    return value or f"video_{dated(owner._raw.get('date')) or datetime.now():%Y-%m-%d_%H-%M-%S}.mp4"
 
 
 def thumbs(owner: Object, _: Any) -> Any:

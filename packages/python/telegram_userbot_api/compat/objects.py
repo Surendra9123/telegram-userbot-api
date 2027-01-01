@@ -87,9 +87,11 @@ class Field:
         for part in self.path:
             value = value.get(part) if isinstance(value, dict) else None
         if self.kind.startswith("@"):
-            from . import shown
+            if self.reader is None:
+                from . import shown
 
-            return getattr(shown, self.kind[1:])(owner, value)
+                self.reader = getattr(shown, self.kind[1:])
+            return self.reader(owner, value)
         if value is None:
             return False if self.kind == "flag" else self.default
         if not self.kind:

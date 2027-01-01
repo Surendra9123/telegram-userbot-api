@@ -3,7 +3,7 @@
 # Licensed under the MIT License, see the file LICENSE
 # SPDX-License-Identifier: MIT
 
-import asyncio, hashlib, io, json, os, sys, time
+import asyncio, hashlib, inspect, io, json, os, sys, time
 from importlib import import_module
 
 lib, text, *ids = sys.argv[1:]
@@ -80,12 +80,24 @@ async def files(_, message):
     note("files", out)
 
 
+with open("known.json") as known:
+    KNOWN, FILTERS = json.load(known)
+
+
+async def fits(wanted, message):
+    found = wanted(app, message)
+    return bool(await found if inspect.isawaitable(found) else found)
+
+
 @app.on_message(filters.media)
 async def named(_, message):
     kind = message.media.value
     media = getattr(message, kind)
-    small = [] if kind == "photo" else getattr(media, "thumbs", None) or []
+    small = getattr(media, "thumbs", None) or []
     note("ids", [kind, media.file_id, media.file_unique_id, [[one.file_id, one.file_unique_id] for one in small]])
+    filled = lambda thing: {name: type(value).__name__ for name, value in ((name, getattr(thing, name)) for name in KNOWN[type(thing).__name__]) if value not in (None, False, "", [])}
+    fitting = [name for name in FILTERS if await fits(getattr(filters, name), message)]
+    note("fields", [kind, media.file_unique_id, filled(message), filled(media), fitting])
 
 
 @app.on_message(filters.command("look"))

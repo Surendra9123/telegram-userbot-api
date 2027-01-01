@@ -187,6 +187,8 @@ ASKED_RIGHTS = {
 
 INVITE_LINK = re.compile(r"(?:https?://)?(?:www\.)?(?:t|telegram)\.(?:org|me|dog)/(?:joinchat/|\+)([\w-]+)")
 MEDIA_FIELDS = ("audio", "document", "photo", "live_photo", "sticker", "animation", "video", "voice", "video_note", "new_chat_photo")
+STICKER_KINDS = ("image/webp", "application/x-tgsticker", "video/webm")
+VIDEO_KIND = "video/mp4"
 FILE_ENDINGS = {"photo": ".jpg", "new_chat_photo": ".jpg", "voice": ".ogg", "video": ".mp4", "animation": ".mp4", "video_note": ".mp4", "document": ".zip", "sticker": ".webp", "audio": ".mp3"}
 SEARCH_FILTERS = {"empty": "", "voice_note": "voice", "audio_video_note": "voice_or_video_note"}
 TOP_CHATS = {"web_app_bots": "web_apps", "forward_chats": "forwards"}
