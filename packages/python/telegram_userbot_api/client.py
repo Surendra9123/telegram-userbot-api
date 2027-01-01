@@ -463,26 +463,37 @@ class Client(Methods, Handlers):
             self._start()
         here = tests.chat(chat_id)
         wanted = here if "me" in here.who or self.me.id in here.who else here & tests.incoming
-        future = self._expect(wanted & filters if filters else wanted, "message")
+        question: "Future[Optional[int]]" = Future()
+        future = self._expect(wanted & filters if filters else wanted, "message", question)
 
         def sent(sending: "Future[Any]") -> None:
             if sending.exception():
                 settle(future, problem=sending.exception())
-            elif sending.result().chat.id not in here.who:
+                return
+            if sending.result().chat.id not in here.who:
                 here.add(sending.result().chat.id)
+            settle(question, sending.result().message_id)
         self._request("sendMessage", self._styled({"chat_id": chat_id, "text": text, "parse_mode": parse_mode, **more}), "Message").add_done_callback(sent)
         return self._wait(future, timeout)
 
-    def _expect(self, filters: Optional[Callable[..., Any]], kind: str) -> "Future[Any]":
+    def _expect(self, filters: Optional[Callable[..., Any]], kind: str, question: "Optional[Future[Optional[int]]]" = None) -> "Future[Any]":
         future: "Future[Any]" = Future()
 
         def answer(what: Any) -> None:
             if not settle(future, what):
                 raise ContinuePropagation
             raise StopPropagation
+
+        async def answer_to(what: Any) -> None:
+            number = await asyncio.wrap_future(question)
+            if number is None or what.message_id <= number:
+                raise ContinuePropagation
+            answer(what)
         event = vars(Handlers)["on_" + kind]
-        handler = event.handler(answer, filters)
+        handler = event.handler(answer_to if question else answer, filters)
         self._expected.add(future)
+        if question:
+            future.add_done_callback(lambda _: settle(question))
         future.add_done_callback(lambda _: (self._expected.discard(future), self.remove_handler(handler)))
         self.add_handler(handler, FIRST_NUMBER)
         return future

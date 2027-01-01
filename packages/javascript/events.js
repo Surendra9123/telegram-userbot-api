@@ -201,19 +201,23 @@ export class Desk {
     }
   }
 
-  expect(filters, kind, timeout) {
+  expect(filters, kind, timeout, question) {
     const [kinds] = updates[camel(`on_${kind}`)] ?? [[kind]];
     let end;
     const answer = new Promise((done, fail) => {
       let late;
-      const call = (what) => {
-        if (!this.#expected.has(end)) throw new ContinuePropagation();
+      let over;
+      const ended = new Promise((done) => (over = done));
+      const call = async (what) => {
+        const number = question ? await Promise.race([question, ended]) : -1;
+        if (!this.#expected.has(end) || what.message_id <= number) throw new ContinuePropagation();
         end(undefined, what);
         throw new StopPropagation();
       };
       end = (problem, what) => {
         if (!this.#expected.delete(end)) return;
         clearTimeout(late);
+        over();
         this.remove(call);
         if (problem) fail(problem);
         else done(what);

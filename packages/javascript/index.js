@@ -185,8 +185,13 @@ export class Client {
     await this.start();
     const here = filters.chat(chat_id);
     const mine = here.who.has("me") || here.who.has(this.me.id);
-    const { answer, end } = this.#desk.expect([here, ...(mine ? [] : [filters.incoming]), ...given], "message", timeout);
-    this.request("sendMessage", { chat_id, text, ...more }, "Message").then((sent) => here.who.has(sent.chat.id) || here.add(sent.chat.id), end);
+    let asked;
+    const question = new Promise((done) => (asked = done));
+    const { answer, end } = this.#desk.expect([here, ...(mine ? [] : [filters.incoming]), ...given], "message", timeout, question);
+    this.request("sendMessage", { chat_id, text, ...more }, "Message").then((sent) => {
+      if (!here.who.has(sent.chat.id)) here.add(sent.chat.id);
+      asked(sent.message_id);
+    }, end);
     return answer;
   }
 

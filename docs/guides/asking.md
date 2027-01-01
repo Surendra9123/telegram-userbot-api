@@ -30,4 +30,4 @@ app.onMessage(filters.command("order"), async (message) => {
 
 After `timeout` seconds they raise {{`TimeoutError`||an error with the name `TimeoutError`}}. {{They work in functions without `async` as well.||}}
 
-A message that is waited for does not go to the other handlers.
+A message that is waited for does not go to the other handlers. One from before the question is never the answer: it goes to the other handlers, also if it arrives while the question is being sent.

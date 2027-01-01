@@ -7783,6 +7783,57 @@ async def unknown_outcome():
 
 
 @test
+async def early_messages():
+    a, b = anna(), ben()
+    world = World(1)
+    [world.add(p) for p in (a, b)]
+    await world.start()
+    home, usual = os.path.join(RUNS, "early_messages"), world.answer
+    shutil.rmtree(home, ignore_errors=True)
+    said = {"Which size?": ("x", "M"), "Quick?": ("y", "z")}
+
+    def answer(session, q):
+        before, after = said.get(q.get("message"), (None, None)) if q["_"] == "messages.sendMessage" else (None, None)
+        if before:
+            world.say(b, a, before)
+        found = usual(session, q)
+        if before:
+            world.say(b, a, after)
+        return found
+    world.answer = answer
+    for script, way in [("order_check.py", way) for way in ("usual", "threads", "later")] + [("order_check.mjs", way) for way in ("usual", "later")] * bool(shutil.which(NODE)):
+        folder, name = f"{home}/{script[-2:]}_{way}", f"{script} {way}"
+        os.makedirs(folder)
+        key, text = logged_in(world, a)
+        talk = Talk(folder, script, text, way, API_ID="12345", API_HASH="0123456789abcdef" * 2)
+        if script.endswith(".mjs"):
+            os.makedirs(folder + "/node_modules")
+            os.symlink(os.path.join(EXAMPLES, "../packages/javascript"), folder + "/node_modules/telegram-userbot-api")
+            talk.command[:2] = [NODE, shutil.copy(os.path.join(HERE, script), folder)]
+        await talk.start()
+        await talk.until("up")
+        for late in (0, 0.6):
+            talk.notes.clear()
+            world.late_answers = {"messages.sendMessage": late} if late else {}
+            world.say(b, a, "order")
+            same([await talk.until("asked"), (await talk.until("got"))[1]], ["M", "x"], f"{name}: the answer to a question that is told after {late} s")
+        talk.notes.clear()
+        world.late_answers = {"messages.sendMessage": 3}
+        began = time.time()
+        world.say(b, a, "hurry")
+        same(await talk.until("hurried"), "TimeoutError", name)
+        same(sorted([(await talk.until("got", n))[1] for n in (1, 2)]), ["y", "z"], f"{name}: nothing is held back after the time is over")
+        assert time.time() - began < 2.5, f"{name}: {time.time() - began:.1f}s"
+        talk.notes.clear()
+        world.late_answers, world.refuse["messages.sendMessage"] = {}, [400, "CHAT_WRITE_FORBIDDEN", 1]
+        world.say(b, a, "hurry")
+        same((await talk.until("hurried")) in ("Forbidden", "BadRequest", "ApiError"), True, name)
+        same(await talk.end(), 0, "\n".join(talk.said[-20:]))
+        key.dead = True
+    return world, None
+
+
+@test
 async def one_after_the_other():
     a, b, c = anna(), ben(), Person(1003, "15550001003", name="Cleo", username="cleo_c")
     world = World(1)

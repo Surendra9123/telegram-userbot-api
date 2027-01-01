@@ -12,6 +12,7 @@ const app = new Client(way, { sessionString: text, inOrder: way !== "usual" });
 const note = (name, value = null) => process.stdout.write(`NOTE ${JSON.stringify([name, value])}\n`);
 
 app.onMessage(filters.incoming, filters.regex("^order"), async (message) => note("asked", (await message.ask("Which size?", (answer) => answer.text.length === 1, { timeout: 20 })).text));
+app.onMessage(filters.incoming, filters.regex("^hurry"), (message) => message.ask("Quick?", { timeout: 0.5 }).then((answer) => note("hurried", answer.text), (problem) => note("hurried", problem.name)));
 app.onMessage(filters.incoming, async (message) => {
   await pause({ slow: 1000, long: 3000 }[message.text] ?? Math.random() * 20);
   note("got", [message.chat.id, message.text]);

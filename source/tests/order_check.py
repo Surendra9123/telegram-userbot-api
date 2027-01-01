@@ -23,6 +23,13 @@ if way in ("later", "closed"):
     async def order(message):
         note("asked", (await message.ask("Which size?", timeout=20)).text)
 
+    @app.on_message(filters.incoming & filters.regex("^hurry"))
+    async def hurry(message):
+        try:
+            note("hurried", (await message.ask("Quick?", timeout=0.5)).text)
+        except Exception as problem:
+            note("hurried", type(problem).__name__)
+
     @app.on_message(filters.incoming)
     async def got(message):
         await asyncio.sleep(pause_for(message))
@@ -31,6 +38,13 @@ else:
     @app.on_message(filters.incoming & filters.regex("^order"))
     def order(message):
         note("asked", message.ask("Which size?", filters.create(lambda answer: len(answer.text) == 1), timeout=20).text)
+
+    @app.on_message(filters.incoming & filters.regex("^hurry"))
+    def hurry(message):
+        try:
+            note("hurried", message.ask("Quick?", timeout=0.5).text)
+        except Exception as problem:
+            note("hurried", type(problem).__name__)
 
     @app.on_message(filters.incoming)
     def got(message):
