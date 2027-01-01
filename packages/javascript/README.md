@@ -2,7 +2,7 @@
 
 Telegram **user accounts** in Node.js. A few lines are enough, with a fast program inside: nothing to compile, no other packages.
 
-    npm install https://github.com/Surendra9123/telegram-userbot-api/releases/download/v0.8.10/telegram-userbot-api-0.8.10.tgz
+    npm install https://github.com/Surendra9123/telegram-userbot-api/releases/download/v0.8.11/telegram-userbot-api-0.8.11.tgz
 
 ```js
 import { Client, filters } from "telegram-userbot-api";

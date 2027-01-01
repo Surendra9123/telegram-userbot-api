@@ -171,6 +171,8 @@ fn add_preview(out: &mut Out, message: &Value, place: Place, recent: &mut Recent
     let media = &message["media"];
     if media["webpage"]["_"] == "webPage" {
         file::references(media).into_iter().for_each(|(id, reference)| recent.learn(id, reference));
+    }
+    if ["webPage", "webPagePending", "webPageEmpty"].iter().any(|kind| media["webpage"]["_"] == *kind) {
         out.put("web_page", page(&media["webpage"], place));
     }
     let above = message["invert_media"] == true;

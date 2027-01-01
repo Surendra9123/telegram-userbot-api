@@ -103,9 +103,9 @@ def plain(value):
     return {one: "filled" if one in ("id", "date") else plain(what) for one, what in found.items() if one != "raw" and what not in (None, False, "", [])} or name
 
 
-@app.on_message(filters.media)
+@app.on_message(filters.media | filters.regex("^plain"))
 async def named(_, message):
-    kind = message.media.value
+    kind = message.media.value if message.media else "text"
     media = getattr(message, kind, None)
     if hasattr(media, "file_id"):
         note("ids", [kind, media.file_id, media.file_unique_id, [[one.file_id, one.file_unique_id] for one in getattr(media, "thumbs", None) or []]])

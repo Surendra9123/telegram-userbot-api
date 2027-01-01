@@ -196,7 +196,23 @@ def web_page(owner: Object, value: Any) -> Any:
 
 def link_preview(owner: Object, value: Any) -> Any:
     page = owner._raw.get("web_page")
-    return one("LinkPreviewOptions", {**(value or {}), "url": page.get("url")} if page else value, owner)
+    if page:
+        return one("LinkPreviewOptions", {**(value or {}), "url": page.get("url")}, owner)
+    link = first_link(owner._raw)
+    return one("LinkPreviewOptions", {"is_disabled": True, "url": link} if link and not value else value, owner)
+
+
+def first_link(raw: Dict[str, Any]) -> Optional[str]:
+    text = raw.get("text") or raw.get("caption") or ""
+    if "://" not in text:
+        return None
+    units = text.encode("utf-16-le", "surrogatepass")
+    for about in raw.get("entities") or raw.get("caption_entities") or []:
+        if about["type"] == "url":
+            link = units[about["offset"] * 2:(about["offset"] + about["length"]) * 2].decode("utf-16-le", "surrogatepass")
+            if link.startswith(("http://", "https://")):
+                return link
+    return None
 
 
 def place_id(owner: Object, value: Any) -> Any:

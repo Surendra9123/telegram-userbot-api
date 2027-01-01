@@ -413,6 +413,7 @@ async def kurigram_side_by_side():
     point = {"_": "geoPoint", "long": 4.5, "lat": 52.25, "access_hash": 1}
     words = lambda text: {"_": "textWithEntities", "text": text, "entities": []}
     others = [("see https://example.com/a", {"_": "messageMediaWebPage", "webpage": {**page, **more}, **how}) for more, how in (({}, {}), ({"has_large_media": True, "photo": photos[0].show(bot)}, {"force_large_media": True}), ({"document": shown[6].show(bot)}, {"force_small_media": True, "manual": True, "safe": True}))]
+    others += [("https://example.com/a", {"_": "messageMediaWebPage", "webpage": {"_": kind, "id": 78, **more}}) for kind, more in (("webPageEmpty", {"url": "https://example.com/a"}), ("webPagePending", {"url": "https://example.com/a", "date": 1700000000}), ("webPageEmpty", {}))]
     others += [("", {"_": "messageMediaContact", "phone_number": "15550009", "first_name": "Eve", "last_name": "E", "vcard": "", "user_id": 0}), ("", {"_": "messageMediaGeo", "geo": point}), ("", {"_": "messageMediaDice", "value": 4, "emoticon": "🎲"}),
                ("", {"_": "messageMediaGeoLive", "geo": point, "period": 600, "heading": 90}), ("", {"_": "messageMediaVenue", "geo": point, "title": "Here", "address": "Street 1", "provider": "foursquare", "venue_id": "v1", "venue_type": "food/cafe"}),
                ("", {"_": "messageMediaVenue", "geo": point, "title": "There", "address": "Street 2", "provider": "gplaces", "venue_id": "g1", "venue_type": "bar"}),
@@ -450,8 +451,11 @@ async def kurigram_side_by_side():
             world.say(a, bot, "", media=telegram.Shown(file))
         for text_of, media in others:
             world.say(a, bot, text_of, media=media)
+        for text_of, at in (("plain words", 0), ("plain 😀 see https://example.com/b", 13), ("plain example.com", 6)):
+            world.say(a, bot, text_of, entities=[{"_": "messageEntityUrl", "offset": at, "length": len(text_of.encode("utf-16-le")) // 2 - at}] if at else [])
+        world.say(a, bot, "https://example.com/c", media=telegram.Shown(photos[1]), entities=[{"_": "messageEntityUrl", "offset": 0, "length": 21}])
         world.say(a, bot, "bold", media=telegram.Shown(photos[0], spoiler=True), entities=[{"_": "messageEntityBold", "offset": 0, "length": 4}], noforwards=True, grouped_id=5)
-        await talk.until("fields", len(shown) + len(others) + 1, seconds=20)
+        await talk.until("fields", len(shown) + len(others) + 5, seconds=20)
         talk.notes["ids"].sort()
         talk.notes["fields"] = [one[1:] for one in sorted(talk.notes["fields"])]
         world.say(a, bot, f"/look {TEAM}")

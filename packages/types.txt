@@ -54,7 +54,7 @@ paid_media:PaidMediaInfo? Photos and videos that cost Telegram Stars
 has_media_spoiler:bool? The media is hidden until it is touched
 link_preview_options:LinkPreviewOptions? How the preview of a link is shown, if that is not the usual way
 effect_id:str? The animation that was sent with the message
-web_page:WebPage? What the preview of a link shows
+web_page:WebPage? What the preview of a link shows. A bot only gets the address
 rich_message:RichMessage? A message with headings, tables, lists and more, instead of `text`
 story:StoryLink? A forwarded story
 game:Game? A game
