@@ -740,17 +740,25 @@ impl Account {
     }
 
     fn dialogs_after(&self, mut ask: Value, page: &Value) -> Option<Value> {
-        let last = page["dialogs"].as_array()?.last().filter(|_| page["_"] == "messages.dialogsSlice")?;
-        let message = page["messages"].as_array()?.iter().find(|m| m["peer_id"] == last["peer"] && m["id"] == last["top_message"])?;
-        let chat = Value::from(peers::chat_id_of(&last["peer"])?);
-        ask["offset_peer"] = self.peers.borrow().find(&chat, Side::Peer).ok()?;
-        (ask["offset_date"], ask["offset_id"]) = (message["date"].clone(), message["id"].clone());
+        let dialogs = page["dialogs"].as_array().filter(|_| page["_"] == "messages.dialogsSlice")?;
+        let (date, id, chat) = dialogs.iter().rev().find_map(|dialog| place_of(page, dialog))?;
+        ask["offset_peer"] = self.peers.borrow().find(&chat.into(), Side::Peer).ok()?;
+        (ask["offset_date"], ask["offset_id"]) = (date.into(), id.into());
         Some(ask)
     }
 }
 
 fn whom(params: &Value) -> String {
     ["peer", "channel", "chat_id", "user_id"].iter().find_map(|name| params.get(name)).map_or(String::new(), Value::to_string)
+}
+
+pub fn last_message<'a>(page: &'a Value, dialog: &Value) -> Option<&'a Value> {
+    page["messages"].as_array()?.iter().find(|m| m["peer_id"] == dialog["peer"] && m["id"] == dialog["top_message"])
+}
+
+pub fn place_of(page: &Value, dialog: &Value) -> Option<(i64, i64, i64)> {
+    let message = last_message(page, dialog).filter(|_| dialog["pinned"] != true)?;
+    Some((message["date"].as_i64()?, message["id"].as_i64()?, peers::chat_id_of(&dialog["peer"])?))
 }
 
 pub fn first_dialogs(folder: Option<i64>) -> Value {

@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: MIT
 
 use crate::accounts::peers::{channel_id, chat_id_of};
-use crate::accounts::{Account, ApiError};
+use crate::accounts::{last_message, place_of, Account, ApiError};
 use crate::constants::methods::PAGE;
 use crate::constants::telegram::FOREVER;
 use crate::methods::errors::plainly;
@@ -14,19 +14,34 @@ use crate::utils;
 use serde_json::{json, Value};
 use std::rc::Rc;
 
-pub fn offset(params: &Params) -> Result<Option<(i64, i64, i64)>, ApiError> {
-    let Some(text) = params.text("offset") else { return Ok(None) };
-    let parts: Vec<i64> = text.split('_').filter_map(|p| p.parse().ok()).collect();
-    match parts[..] {
-        [a, b, c] => Ok(Some((a, b, c))),
-        _ => Err(ApiError::bad("offset must be the next_offset of the answer before.")),
+type Place = (i64, i64, i64);
+
+pub fn offset(params: &Params) -> Result<Option<Place>, ApiError> {
+    match place(params)? {
+        Some((place, given)) if given.is_empty() => Ok(Some(place)),
+        None => Ok(None),
+        _ => Err(wrong_offset()),
     }
 }
 
+fn place(params: &Params) -> Result<Option<(Place, Vec<i64>)>, ApiError> {
+    let Some(text) = params.text("offset") else { return Ok(None) };
+    let parts: Vec<i64> = text.split('_').filter_map(|p| p.parse().ok()).collect();
+    match parts[..] {
+        [a, b, c, ref given @ ..] => Ok(Some(((a, b, c), given.to_vec()))),
+        _ => Err(wrong_offset()),
+    }
+}
+
+fn wrong_offset() -> ApiError {
+    ApiError::bad("offset must be the next_offset of the answer before.")
+}
+
 pub async fn chats(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError> {
-    let (limit, start) = (params.limit(PAGE), offset(params)?);
+    let (mut place, mut given) = place(params)?.unwrap_or_default();
+    let limit = params.limit(PAGE) + given.len() as i64;
     let mut ask = json!({ "folder_id": params.flag("archived") as i64, "offset_date": 0, "offset_id": 0, "offset_peer": { "_": "inputPeerEmpty" }, "limit": limit, "hash": 0, "exclude_pinned": params.flag("exclude_pinned") });
-    if let Some((date, id, chat)) = start {
+    if let (date @ 1.., id, chat) = place {
         ask["offset_date"] = date.into();
         ask["offset_id"] = id.into();
         ask["offset_peer"] = chat.into();
@@ -34,11 +49,10 @@ pub async fn chats(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError>
     }
     let page = me.call("messages.getDialogs", &ask).await?;
     let now = utils::wall() as i64;
-    let (mut all, mut next) = (Vec::new(), Value::Null);
-    let dialogs: Vec<&Value> = page["dialogs"].as_array().into_iter().flatten().filter(|d| d["_"] == "dialog").collect();
-    for dialog in &dialogs {
-        let Some(id) = chat_id_of(&dialog["peer"]) else { continue };
-        let last = page["messages"].as_array().into_iter().flatten().find(|m| m["peer_id"] == dialog["peer"] && m["id"] == dialog["top_message"]);
+    let mut all = Vec::new();
+    let before = given.clone();
+    for dialog in page["dialogs"].as_array().into_iter().flatten().filter(|d| d["_"] == "dialog") {
+        let Some(id) = chat_id_of(&dialog["peer"]).filter(|id| !before.contains(id)) else { continue };
         let mut out = json!({ "chat": me.peers.borrow().chat(id) });
         for (name, there) in [("unread_count", "unread_count"), ("unread_mention_count", "unread_mentions_count"), ("last_read_message_id", "read_inbox_max_id"), ("last_read_outgoing_message_id", "read_outbox_max_id")] {
             out[name] = dialog[there].clone();
@@ -46,17 +60,21 @@ pub async fn chats(me: &Rc<Account>, params: &Params) -> Result<Value, ApiError>
         for (name, on) in [("is_pinned", dialog["pinned"] == true), ("is_marked_as_unread", dialog["unread_mark"] == true), ("is_muted", dialog["notify_settings"]["mute_until"].as_i64().unwrap_or(0) > now)] {
             out[name] = on.into();
         }
-        if let Some(message) = last {
-            next = format!("{}_{}_{id}", message["date"], message["id"]).into();
-            if let Some(message) = me.message(message) {
-                out["last_message"] = message;
-            }
+        if let Some(message) = last_message(&page, dialog).and_then(|message| me.message(message)) {
+            out["last_message"] = message;
+        }
+        match place_of(&page, dialog) {
+            Some(here) => (place, given) = (here, Vec::new()),
+            None => given.push(id),
         }
         all.push(out);
     }
+    let is_more = page["_"] == "messages.dialogsSlice" && !all.is_empty();
     let mut out = json!({ "total_count": page["count"].as_i64().unwrap_or(all.len() as i64), "chats": all });
-    if page["_"] == "messages.dialogsSlice" && !dialogs.is_empty() && next.is_string() {
-        out["next_offset"] = next;
+    if is_more {
+        let (date, id, chat) = place;
+        let parts: Vec<String> = [date, id, chat].iter().chain(&given).map(i64::to_string).collect();
+        out["next_offset"] = parts.join("_").into();
     }
     Ok(out)
 }

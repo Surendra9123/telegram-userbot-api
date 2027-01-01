@@ -1854,6 +1854,25 @@ async def many_chats():
 
 
 @test
+async def chats_without_date():
+    a, b = anna(), ben()
+    world, program = await world_and_program("chats_without_date", a, b)
+    for i in range(70):
+        room = world.add(Room(600 + i, f"Room {i}"))
+        a.rooms.add(room.id)
+        world.post(room, b, "old")
+        room.changed = 0
+    newest = [r["peer"]["channel_id"] for r in world.dialogs(a, {"offset_date": 0, "limit": 100})["dialogs"]]
+    world.undated = {newest[19], newest[38], newest[39]}
+    world.dialog_page = 20
+    me = await program.login(a)
+    answers = await asyncio.gather(*[me("sendMessage", chat_id=-BASE - 600 - i, text="at once") for i in range(70)])
+    same([m["chat"]["title"] for m in answers], [f"Room {i}" for i in range(70)])
+    same((world.calls["messages.getDialogs"], world.calls["channels.getChannels"]), (4, 0), "every page is read once")
+    return world, program
+
+
+@test
 async def strange():
     a, b = anna(), ben()
     world, program = await world_and_program("strange", a, b)
@@ -3239,6 +3258,22 @@ async def own_account():
             break
         more = {"offset": page["next_offset"]}
     same((len(seen), set(seen)), (4, {TEAM, NEWS, 1002, 1003}), "all pages")
+    world.dialog_page = 100
+    for size in (1, 2, 3):
+        for places in itertools.chain.from_iterable(itertools.combinations(range(4), n) for n in range(1, 5)):
+            world.undated = {abs(seen[i]) % BASE for i in places}
+            found, more = [], {}
+            for _ in range(6):
+                page = await me("getChats", limit=size, **more)
+                assert len(page["chats"]) <= size, (size, places, page)
+                found += [c["chat"]["id"] for c in page["chats"]]
+                same({abs(c["chat"]["id"]) % BASE for c in page["chats"] if "last_message" not in c} - world.undated, set(), "only those have no last message")
+                if "next_offset" not in page:
+                    break
+                more = {"offset": page["next_offset"]}
+            same((found, [i for i, c in enumerate(found) if c in seen]), (seen, [0, 1, 2, 3]), f"pages of {size}, without a date at {places}")
+    world.undated = set()
+    await me.refused("getChats", 400, "Bad Request: offset must be the next_offset of the answer before.", offset="null_5_1002")
     page = await me("getChatHistory", chat_id=TEAM, limit=3)
     same((page["total_count"], [m["text"] for m in page["messages"]]), (30, ["line 30", "line 29", "line 28"]))
     page = await me("getChatHistory", chat_id=TEAM, limit=3, offset_id=page["messages"][-1]["message_id"])
@@ -3764,7 +3799,7 @@ async def limits():
     open(folder + "/../limits_big", "wb").write(big)
     has(await upload(me, "sendDocument", {"document": ("a.bin", big)}, False, chat_id="1002"), {"error_code": 413, "description": "Request Entity Too Large: file is too big"})
     has(await me("sendDocument", False, chat_id=1002, document="http://127.0.0.1:8081/big"), {"error_code": 413})
-    has(await me("sendDocument", False, chat_id=1002, document=f"file://{HERE}/runs/limits_big"), {"error_code": 413})
+    has(await me("sendDocument", False, chat_id=1002, document=f"file://{RUNS}/limits_big"), {"error_code": 413})
     m = await upload(me, "sendDocument", {"document": ("a.bin", small)}, chat_id="1002")
     same(await whole(me, m["document"]["file_id"]), small)
     has(await me("sendDocument", chat_id=1002, document="http://127.0.0.1:8081/small"), {"document": {"file_size": 1 << 20}})

@@ -179,6 +179,7 @@ class World:
         self.rtt, self.push_delay = 0.002, 0.0
         self.lost_pushes = self.late_pushes = self.lost_answers = self.zipped = 0.0
         self.slow_dialogs, self.lost_most, self.late_answers = 0, float("inf"), {}
+        self.undated = set()
         self.salt, self.ahead, self.order = 77, 0, []
         self.slice, self.too_long, self.muted = 100, False, False
         self.limits, self.is_strict = set(), False
@@ -694,7 +695,7 @@ class World:
         if q["offset_date"]:
             at = next((i for i, r in enumerate(rows) if r[0]["id"] == q["offset_id"] and r[1] is self.find(q["offset_peer"], person)), len(rows))
             rows = rows[at + 1:]
-        page = rows[:getattr(self, "dialog_page", 100)]
+        page = [({"_": "messageEmpty", "id": m["id"], "peer_id": m["peer_id"]} if r.id in self.undated else m, r) for m, r in rows[:min(getattr(self, "dialog_page", 100), q["limit"])]]
         no = {"_": "peerNotifySettings"}
         dialogs = [{"_": "dialog", "peer": m["peer_id"], "top_message": m["id"], "read_inbox_max_id": 0, "read_outbox_max_id": 0, "unread_count": 0, "unread_mentions_count": 0,
                     "unread_reactions_count": 0, "unread_poll_votes_count": 0, "notify_settings": no, **({"pts": r.pts} if isinstance(r, Room) else {})} for m, r in page]
