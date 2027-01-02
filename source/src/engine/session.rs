@@ -10,7 +10,7 @@ use super::network::way::{self, Open, Route, Way};
 use super::network::{Line, Network};
 use super::pool::hello_through;
 use super::{bytes_at, i32_at, i64_at, no_entry, pause, u32_at, Answer, Failure, HEARD_AT};
-use crate::constants::engine::{ACKS_TOGETHER, AWAY_SHARE, BOXES_KEPT, BOX_BYTES, BULK_AGAIN_AFTER, BULK_PATIENCE, BULK_READ_SIZE, BUSY_FOR, CLOCK_SLACK, CONNECT_LIMIT, DEEPEST_CONTAINER, DISCONNECT_AFTER, FAILS_AT_ONCE, FAILS_SHOWN, FIRST_MESSAGE_AT, FIRST_TRIES_SOONER, FLOOD_RETRY, FLOOD_RETRY_MAX, GRACE, LOST_KEYS, MOST_IN_BOX, PACKET_START, PING_BUSY, PING_IDLE, PONG_LATE, PROXY_LIMIT, READ_AGAIN_AFTER, READ_SIZE, REFUSED_WITHIN, REPEATED, RESEND_LIMIT, SALTS_WANTED, SEEN_KEPT, TICK, TRY_EVERY, TRY_RARELY, UNEVEN_PAUSES, UNSENT_LIMIT, YOUNG_KEY, YOUNG_LOST_KEYS};
+use crate::constants::engine::{ACKS_TOGETHER, AWAY_SHARE, BOXES_KEPT, BOX_BYTES, BULK_AGAIN_AFTER, BULK_LOOK_EVERY, BULK_PATIENCE, BULK_READ_SIZE, BUSY_FOR, CLOCK_SLACK, CONNECT_LIMIT, DEEPEST_CONTAINER, DISCONNECT_AFTER, FAILS_AT_ONCE, FAILS_SHOWN, FIRST_MESSAGE_AT, FIRST_TRIES_SOONER, FLOOD_RETRY, FLOOD_RETRY_MAX, GRACE, LOST_KEYS, MOST_IN_BOX, PACKET_START, PING_BUSY, PING_IDLE, PONG_LATE, PROXY_LIMIT, READ_AGAIN_AFTER, READ_SIZE, REFUSED_WITHIN, REPEATED, RESEND_LIMIT, SALTS_WANTED, SEEN_KEPT, SHORTEST_REST, THANK_WITHIN, TRY_EVERY, TRY_RARELY, UNEVEN_PAUSES, UNSENT_LIMIT, YOUNG_KEY, YOUNG_LOST_KEYS};
 use crate::constants::network::{ADDRESSES_AT_ONCE, BARRED_FOR_SURE, CLOSED, ROOM, WAY_JUDGED_EVERY};
 use crate::constants::telegram::{ACKS, BAD_MSG, BAD_SALT, BIGGEST_PACKET, CONTAINER, DETAILS, GZIP, NEW_DETAILS, NEW_SESSION, PING, PONG, RESEND_PLEASE, RESULT, RPC_ERROR, SALTS, SALTS_PLEASE, STATE, STATE_PLEASE, UNUSUAL_CODE, VECTOR};
 use crate::utils::{self, log, system};
@@ -19,10 +19,13 @@ use grammers_tl_types as tl;
 use std::cell::{Cell, RefCell};
 use std::convert::Infallible;
 use std::collections::{BTreeMap, VecDeque};
+use std::pin::pin;
 use std::rc::Rc;
+use std::time::Duration;
 use tl::Deserializable;
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot, Notify};
+use tokio::time::{sleep, Instant};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind {
@@ -118,6 +121,7 @@ struct Lane {
     resent: u32,
     moved: f64,
     small: usize,
+    look_at: f64,
 }
 
 pub struct Setup {
@@ -151,6 +155,7 @@ pub struct Session {
     born: f64,
     place: RefCell<String>,
     began: Cell<f64>,
+    wakes_at: Cell<f64>,
 }
 
 fn damaged() -> Failure {
@@ -254,6 +259,7 @@ impl Session {
             resent: 0,
             moved: 0.0,
             small: 0,
+            look_at: f64::INFINITY,
         };
         let me = Rc::new(Session {
             setup,
@@ -272,6 +278,7 @@ impl Session {
             born: utils::now(),
             place: RefCell::default(),
             began: Cell::new(0.0),
+            wakes_at: Cell::new(f64::INFINITY),
         });
         tokio::task::spawn_local(me.clone().run());
         me
@@ -493,7 +500,8 @@ impl Session {
         lane.greeted = false;
         lane.grace = GRACE * (1 + fails.min(3)) as f64;
         (lane.asked, lane.heard, lane.pinged) = (0.0, now, now);
-        (lane.unanswered, lane.ahead) = (0.0, None);
+        (lane.unanswered, lane.ahead, lane.look_at) = (0.0, None, now);
+        self.wakes_at.set(f64::INFINITY);
         let ids: Vec<i64> = lane.waiting.keys().copied().collect();
         let greeting = Ask { kind: Kind::Read, body: self.setup.greeting.clone(), reply: Reply::Greeting, sent: 0.0, old: false, tries: 0 };
         lane.queue.insert(0, greeting);
@@ -520,10 +528,17 @@ impl Session {
 
     async fn serve(&self, stream: &TcpStream, open: &Open) -> Failure {
         let mut buf = vec![0u8; if self.setup.bulk { BULK_READ_SIZE } else { READ_SIZE }];
-        let mut tick = tokio::time::interval(TICK);
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let (mut alarm, mut news) = (pin!(sleep(Duration::ZERO)), pin!(self.flush.notified()));
+        let (mut stop, mut moved) = (pin!(self.stop.notified()), pin!(open.moved().notified()));
         loop {
-            let flushing = !self.lane.borrow().out.is_empty();
+            let (flushing, next) = {
+                let lane = self.lane.borrow();
+                (!lane.out.is_empty(), self.next_look(&lane))
+            };
+            if next < self.wakes_at.get() {
+                self.wakes_at.set(next);
+                alarm.as_mut().reset(Instant::now() + Duration::from_secs_f64((next - utils::now()).max(SHORTEST_REST)));
+            }
             tokio::select! {
                 ready = stream.readable() => {
                     if let Err(e) = ready {
@@ -546,12 +561,15 @@ impl Session {
                         return lost(e);
                     }
                 }
-                _ = self.flush.notified() => {}
-                _ = tick.tick() => if let Some(why) = self.look() {
-                    return why;
-                },
-                _ = self.stop.notified() => return Failure::down("closed"),
-                _ = open.moved().notified() => return Failure::down("the network has changed"),
+                _ = &mut news => news.set(self.flush.notified()),
+                _ = &mut alarm => {
+                    if let Some(why) = self.look() {
+                        return why;
+                    }
+                    self.wakes_at.set(f64::INFINITY);
+                }
+                _ = &mut stop => return Failure::down("closed"),
+                _ = &mut moved => return Failure::down("the network has changed"),
             }
         }
     }
@@ -570,12 +588,36 @@ impl Session {
         Ok(())
     }
 
+    fn patience(&self, lane: &Lane) -> f64 {
+        if self.setup.bulk { lane.patience().max(BULK_PATIENCE) } else { lane.patience() }
+    }
+
+    fn is_busy(&self, at: f64) -> bool {
+        at - self.busy_at.get() < BUSY_FOR
+    }
+
+    fn next_ping(&self, lane: &Lane) -> f64 {
+        let turn = |every: f64| self.setup.phase + (((lane.pinged - self.setup.phase) / every).floor() + 1.0) * every;
+        let soon = turn(PING_BUSY);
+        if self.is_busy(soon) { soon } else { turn(PING_IDLE) }
+    }
+
+    fn next_look(&self, lane: &Lane) -> f64 {
+        let mut next = lane.look_at.min(self.next_ping(lane));
+        if lane.asked > 0.0 {
+            next = next.min(lane.asked + self.patience(lane));
+        }
+        if !lane.acks.is_empty() || !lane.queue.is_empty() {
+            next = next.min(lane.pinged + THANK_WITHIN);
+        }
+        next
+    }
+
     fn look(&self) -> Option<Failure> {
         let now = utils::now();
         let mut lane = self.lane.borrow_mut();
-        let mut patience = lane.patience();
-        if self.setup.bulk {
-            patience = patience.max(BULK_PATIENCE);
+        let patience = self.patience(&lane);
+        if self.setup.bulk && (lane.asked > 0.0 || !lane.waiting.is_empty()) {
             if let Some((confirmed, left)) = lane.stream.as_ref().and_then(|s| system::still_sending(s)) {
                 if left + lane.out.len() > lane.small {
                     lane.moved = now;
@@ -595,12 +637,15 @@ impl Session {
             crate::debug!("{}: {} requests without an answer for {again} s are sent again.", self.name(), slow.len());
         }
         lane.take_back(&slow);
-        let every = if now - self.busy_at.get() < BUSY_FOR { PING_BUSY } else { PING_IDLE };
-        let turn = |at: f64| ((at - self.setup.phase) / every).floor();
-        let due = turn(now) > turn(lane.pinged) || !lane.acks.is_empty();
+        let due = now >= self.next_ping(&lane) || !lane.acks.is_empty();
         let queued = !lane.queue.is_empty();
         let quiet = now - lane.questioned > READ_AGAIN_AFTER;
         let late: Vec<i64> = lane.waiting.iter().filter(|(_, a)| quiet && a.kind != Kind::Read && now - a.sent > READ_AGAIN_AFTER).map(|(i, _)| *i).collect();
+        lane.look_at = match &lane.waiting {
+            waiting if waiting.is_empty() => f64::INFINITY,
+            _ if self.setup.bulk => now + BULK_LOOK_EVERY,
+            waiting => waiting.values().map(|a| a.sent.max(if a.kind == Kind::Read { 0.0 } else { lane.questioned }) + READ_AGAIN_AFTER).fold(f64::INFINITY, f64::min),
+        };
         drop(lane);
         if queued {
             self.send_queue();
@@ -743,9 +788,14 @@ impl Session {
         plain[PACKET_START - 16..PACKET_START].copy_from_slice(&msg_key);
         let data = lane.wrap.wrap(&mut plain, ROOM);
         lane.small = if has_asks { 0 } else { lane.small + data.len() };
+        if has_asks {
+            lane.look_at = lane.look_at.min(now + if self.setup.bulk { BULK_LOOK_EVERY } else { READ_AGAIN_AFTER });
+        }
         let done = if lane.out.is_empty() { stream.try_write(&data).unwrap_or(0) } else { 0 };
         if done < data.len() {
             lane.out.extend_from_slice(&data[done..]);
+        }
+        if done < data.len() || self.next_look(lane) < self.wakes_at.get() {
             self.flush.notify_one();
         }
         first
@@ -768,7 +818,7 @@ impl Session {
         buf.drain(..from);
         let mut lane = self.lane.borrow_mut();
         lane.inbuf = buf;
-        let soon = lane.greeted && (utils::now() - lane.pinged > TICK.as_secs_f64() || lane.acks.len() > ACKS_TOGETHER);
+        let soon = lane.greeted && (utils::now() - lane.pinged > THANK_WITHIN || lane.acks.len() > ACKS_TOGETHER);
         if let Some(stream) = &lane.stream {
             system::confirm_soon(stream);
         }

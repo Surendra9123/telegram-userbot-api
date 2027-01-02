@@ -16,6 +16,8 @@ pub const CLOCK_LOOK_EVERY: f64 = 2.0;
 pub const DISK_EVERY: f64 = 10.0;
 pub const STOOD_STILL: f64 = 1.0;
 pub const DISK_TELL_EVERY: f64 = if cfg!(feature = "fake") { 5.0 } else { 3600.0 };
+pub const MEMORY_EVERY: f64 = if cfg!(feature = "fake") { 3.0 } else { 600.0 };
+pub const MEMORY_WORTH: u64 = 4 << 20;
 
 pub const LINES_WAITING: usize = 100;
 pub const PIPE_REQUESTS_AT_ONCE: u32 = 1000;

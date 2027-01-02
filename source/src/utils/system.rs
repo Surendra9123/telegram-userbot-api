@@ -76,6 +76,13 @@ mod linux {
         Some(pages * unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(0) as u64)
     }
 
+    pub fn give_memory_back() {
+        #[cfg(target_env = "gnu")]
+        unsafe {
+            libc::malloc_trim(0)
+        };
+    }
+
     pub fn nameless_file() -> Result<File> {
         OpenOptions::new().read(true).write(true).mode(0o600).custom_flags(libc::O_TMPFILE).open(".")
     }
@@ -98,6 +105,8 @@ mod others {
     pub fn memory() -> Option<u64> {
         None
     }
+
+    pub fn give_memory_back() {}
 
     pub fn nameless_file() -> Result<File> {
         let name = format!("{}.part", crate::utils::secret_name(20));

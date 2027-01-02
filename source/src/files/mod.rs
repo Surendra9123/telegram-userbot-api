@@ -10,7 +10,7 @@ pub mod upload;
 pub mod watch;
 
 use crate::accounts::{Account, ApiError};
-use crate::constants::files::{FILE_LINKS, FILE_LINKS_IDLE, FILE_LINKS_LOOK_EVERY, FILE_PAUSE, FILE_PAUSE_MAX, FILE_REQUESTS_AT_ONCE, FROM_EMOJI, FROM_MESSAGE, FROM_PROFILE, FROM_SET, FROM_STORY, GIVE_UP_AFTER, LONGEST_FILE_REST, ONE_TRY};
+use crate::constants::files::{FILE_LINKS, FILE_LINKS_IDLE, FILE_PAUSE, FILE_PAUSE_MAX, FILE_REQUESTS_AT_ONCE, FROM_EMOJI, FROM_MESSAGE, FROM_PROFILE, FROM_SET, FROM_STORY, GIVE_UP_AFTER, LONGEST_FILE_REST, ONE_TRY};
 use crate::constants::telegram::{TEST_SERVERS, WITHOUT_UPDATES};
 use crate::engine::crypto::Key;
 use crate::engine::keys::new_key;
@@ -22,7 +22,7 @@ use crate::utils;
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use tokio::sync::{mpsc, Mutex, Semaphore};
 
 struct Door {
@@ -39,6 +39,12 @@ pub struct Files {
     keys: RefCell<HashMap<i32, Vec<u8>>>,
     turns: RefCell<HashMap<i32, Rc<Mutex<()>>>>,
     uploads: upload::Uploads,
+}
+
+impl Door {
+    fn is_busy(&self) -> bool {
+        self.places.available_permits() < FILE_REQUESTS_AT_ONCE || self.pool.load() > 0
+    }
 }
 
 impl Files {
@@ -107,20 +113,23 @@ async fn door(me: &Rc<Account>, dc: i32) -> Result<Rc<Door>, Failure> {
         door.pool.close();
         return Err(Failure::down("the account was closed"));
     }
-    crate::debug!("[{}] {FILE_LINKS} file connections to data center {dc} are open.", me.id);
+    crate::info!("[{}] {FILE_LINKS} file connections to data center {dc} are open.", me.id);
     me.files.doors.borrow_mut().insert(dc, door.clone());
-    tokio::task::spawn_local(close_when_idle(me.clone(), door.clone()));
+    tokio::task::spawn_local(close_when_idle(Rc::downgrade(me), Rc::downgrade(&door)));
     Ok(door)
 }
 
-async fn close_when_idle(me: Rc<Account>, door: Rc<Door>) {
-    while utils::now() - door.used.get() < FILE_LINKS_IDLE || door.places.available_permits() < FILE_REQUESTS_AT_ONCE {
-        pause(FILE_LINKS_LOOK_EVERY).await;
-        if !me.files.doors.borrow().get(&door.dc).is_some_and(|d| Rc::ptr_eq(d, &door)) {
-            return;
-        }
+async fn close_when_idle(me: Weak<Account>, door: Weak<Door>) {
+    let mut rest = FILE_LINKS_IDLE;
+    while rest > 0.0 {
+        pause(rest).await;
+        let Some(door) = door.upgrade() else { return };
+        rest = if door.is_busy() { FILE_LINKS_IDLE } else { FILE_LINKS_IDLE - (utils::now() - door.used.get()) };
     }
-    me.files.shut(&door);
+    if let (Some(me), Some(door)) = (me.upgrade(), door.upgrade()) {
+        crate::info!("[{}] The file connections to data center {} are closed because nothing used them for {FILE_LINKS_IDLE:.0} s.", me.id, door.dc);
+        me.files.shut(&door);
+    }
 }
 
 async fn enter(me: &Rc<Account>, door: &Door, seen: u64) -> Result<(), Failure> {

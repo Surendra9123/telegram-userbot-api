@@ -122,6 +122,10 @@ impl Default for Recent {
 }
 
 impl Recent {
+    pub fn counts(&self) -> [(&'static str, usize); 5] {
+        [("messages", self.all.len()), ("file references", self.references.len()), ("message contents", self.contents.len()), ("polls", self.polls.len()), ("missing messages", self.gone.len())]
+    }
+
     pub fn tidy(&mut self) {
         self.polls.tidy();
         self.gone.tidy();

@@ -614,6 +614,12 @@ impl Account {
         }
     }
 
+    pub fn counts(&self) -> Vec<(&'static str, usize)> {
+        let (people, chats) = self.peers.borrow().count();
+        let own = [("people", people), ("chats", chats), ("answers", self.answers.borrow().count()), ("business connections", self.links.borrow().len())];
+        own.into_iter().chain(self.inbox.borrow().counts()).collect()
+    }
+
     pub fn tidy(&self) {
         let now = utils::now();
         if now < self.tidy_at.get() {

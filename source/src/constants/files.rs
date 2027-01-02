@@ -23,8 +23,7 @@ pub const SENT_BEFORE: &str = "upload://";
 
 pub const FILE_LINKS: usize = 4;
 pub const FILE_REQUESTS_AT_ONCE: usize = 16;
-pub const FILE_LINKS_IDLE: f64 = if cfg!(feature = "fake") { 6.0 } else { 600.0 };
-pub const FILE_LINKS_LOOK_EVERY: f64 = 2.0;
+pub const FILE_LINKS_IDLE: f64 = if cfg!(feature = "fake") { 6.0 } else { 60.0 };
 pub const ONE_TRY: f64 = 60.0;
 pub const GIVE_UP_AFTER: f64 = 180.0;
 pub const LONGEST_FILE_REST: u32 = 60;

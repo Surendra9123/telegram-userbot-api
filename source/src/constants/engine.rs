@@ -4,7 +4,6 @@
 // SPDX-License-Identifier: MIT
 
 use super::network::ROOM;
-use std::time::Duration;
 
 pub const DISCONNECT_AFTER: i32 = 35;
 pub const RESEND_LIMIT: u32 = 3;
@@ -19,7 +18,9 @@ pub const FIRST_MESSAGE_AT: usize = PACKET_START + 40;
 pub const ACKS_TOGETHER: usize = 100;
 pub const DEEPEST_CONTAINER: u8 = 4;
 pub const REPEATED: u8 = 100;
-pub const TICK: Duration = Duration::from_millis(20);
+pub const THANK_WITHIN: f64 = 0.02;
+pub const BULK_LOOK_EVERY: f64 = 0.25;
+pub const SHORTEST_REST: f64 = 0.001;
 pub const CONNECT_LIMIT: f64 = 4.0;
 pub const PROXY_LIMIT: f64 = 10.0;
 pub const GRACE: f64 = 3.0;
@@ -27,7 +28,7 @@ pub const PING_BUSY: f64 = 1.0;
 pub const PING_IDLE: f64 = 5.0;
 pub const PONG_LATE: f64 = 5.0;
 pub const UNSENT_LIMIT: usize = 16 << 10;
-pub const BUSY_FOR: f64 = 300.0;
+pub const BUSY_FOR: f64 = 60.0;
 pub const READ_AGAIN_AFTER: f64 = 8.0;
 pub const BULK_AGAIN_AFTER: f64 = 15.0;
 pub const BULK_PATIENCE: f64 = 2.0;

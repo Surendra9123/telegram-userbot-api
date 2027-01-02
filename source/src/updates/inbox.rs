@@ -218,6 +218,11 @@ impl Counted {
 }
 
 impl Inbox {
+    pub fn counts(&self) -> impl Iterator<Item = (&'static str, usize)> {
+        let own = [("channel positions", self.lines.len()), ("update marks", self.marks.len()), ("KB of waiting updates", self.in_memory >> 10)];
+        own.into_iter().chain(self.recent.counts()).chain(self.memory.counts())
+    }
+
     pub fn load(is_bot: bool, state: &Value, channels: HashMap<i64, Position>, updates: Vec<Waiting>, rooms: Vec<(i64, String)>) -> Self {
         let number = |name: &str| state[name].as_i64().unwrap_or(0);
         let mut lines: HashMap<i64, Line> = channels.into_iter().map(|(id, at)| (id, Line { pts: at.pts as i64, newest: at.newest as i64, ..Line::default() })).collect();

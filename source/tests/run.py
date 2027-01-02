@@ -4104,11 +4104,11 @@ async def whole_log():
     missing, log, near = [], program.log(), r"127\.0\.0\.1"
     for wanted in (
         r"INFO : Userbot API \S+ starts on linux with process id \d+\. Settings: ADMIN_KEY, API_HASH, API_ID=12345, CONNECTIONS=2, LOG_LEVEL=debug, PORT=8090\.\n",
-        r"INFO : \[Login \w{4}\] Begins with a phone number, api_id 12345\. Way to Telegram: direct\.\n",
-        r"INFO : \[Login \w{4}\] A new login key was made with data center 2 over IPv4 in \d+ ms\.\n",
-        r"INFO : \[Login \w{4}\] Connection 1 to \S+ \(data center 2\) over IPv4 is up after \d+ ms; answers take \d+ ms\.\n",
-        r'INFO : \[Login \w{4}\] Waits for the code, sent by "app"\.\n',
-        r"DEBUG : \[Login \w{4}\] Telegram answered auth.signIn in \d+ ms\.\n",
+        r"INFO : \[Login [\w-]{4}\] Begins with a phone number, api_id 12345\. Way to Telegram: direct\.\n",
+        r"INFO : \[Login [\w-]{4}\] A new login key was made with data center 2 over IPv4 in \d+ ms\.\n",
+        r"INFO : \[Login [\w-]{4}\] Connection 1 to \S+ \(data center 2\) over IPv4 is up after \d+ ms; answers take \d+ ms\.\n",
+        r'INFO : \[Login [\w-]{4}\] Waits for the code, sent by "app"\.\n',
+        r"DEBUG : \[Login [\w-]{4}\] Telegram answered auth.signIn in \d+ ms\.\n",
         r"NOTICE : \[1001\] Logged in as a user account in data center 2\.\n",
         r"INFO : \[1001\] Connection 2 to \S+ \(data center 2\) over IPv4 is up after \d+ ms; answers take \d+ ms\.\n",
         r"INFO : \[1001\] Connected to Telegram after \d+\.\d s\.\n",
@@ -4901,6 +4901,53 @@ async def piped(name):
     await solo.ask("sendMessage", chat_id="@ben_b", text="start")
     world.sent.clear()
     return world, program, solo, a, b, room, news
+
+
+async def wakes(process, seconds=4):
+    def count():
+        with open(f"/proc/{process.pid}/status") as status:
+            return int(re.search(r"^voluntary_ctxt_switches:\s*(\d+)", status.read(), re.M)[1])
+    before = count()
+    await asyncio.sleep(seconds)
+    return (count() - before) / seconds
+
+
+@test
+async def rests_when_quiet():
+    world, program, solo, a, b, room, news = await piped("rests_when_quiet")
+    links = lambda: len(world.conns)
+    await solo.until(lambda: links() == 2, "the connections of the account")
+    with open(f"{solo.home}/a.bin", "wb") as file:
+        file.write(os.urandom(2 << 20))
+    await solo.ask("sendDocument", chat_id=1002, document=f"file://{solo.home}/a.bin")
+    same(links(), 6, "connections after a file")
+    with_files = await wakes(solo.process)
+    began = time.time()
+    while links() > 2 and time.time() - began < 12:
+        await asyncio.sleep(0.1)
+    same(links(), 2, "connections after a pause")
+    quiet = await wakes(solo.process)
+    print(f"      wakes up {with_files:.0f} times per second with file connections and {quiet:.0f} times without")
+    data = os.urandom(3 << 20)
+    world.say(b, a, "", media=telegram.Shown(world.keep("document", data, 3, "", [])))
+    await asyncio.sleep(0.3)
+    file = (await solo.ask("getChatHistory", chat_id=1002, limit=1))["messages"][0]["document"]["file_id"]
+    world.late_answers["auth.exportAuthorization"] = 1.5
+    load = asyncio.create_task(solo.ask("downloadFile", False, file_id=file, path="b.bin", progress=True))
+    await solo.until(lambda: links() > 2, "the file connections begin")
+    await asyncio.sleep(0.2)
+    same(await solo.ask("cancelTransfer", id=solo.number), True)
+    has(await load, {"ok": False})
+    began = time.time()
+    while links() > 2 and time.time() - began < 10:
+        await asyncio.sleep(0.1)
+    same(links(), 2, "connections after a cancelled transfer")
+    world.late_answers.clear()
+    await solo.ask("downloadFile", file_id=file, path="b.bin")
+    with open(f"{solo.home}/b.bin", "rb") as loaded:
+        same(loaded.read() == data, True, "the same file afterwards")
+    assert with_files < 30 and quiet < 12, (with_files, quiet)
+    return world, None
 
 
 @test

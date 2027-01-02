@@ -20,7 +20,7 @@ mod updates;
 mod utils;
 
 use accounts::App;
-use crate::constants::server::{ACCOUNTS_FOLDER, CLOCK_LOOK_EVERY, DISK_EVERY, DISK_TELL_EVERY, KEY_FILE, LAST_WORDS_FOR, LOCK_WAIT, LOG_FILE, SETTINGS_FILE, STOOD_STILL, WRONG_SETTINGS};
+use crate::constants::server::{ACCOUNTS_FOLDER, CLOCK_LOOK_EVERY, DISK_EVERY, DISK_TELL_EVERY, KEY_FILE, LAST_WORDS_FOR, LOCK_WAIT, LOG_FILE, MEMORY_EVERY, MEMORY_WORTH, SETTINGS_FILE, STOOD_STILL, WRONG_SETTINGS};
 use engine::network::Network;
 use server::pipe::Talk;
 use server::{admin, http, pipe, terminal};
@@ -67,7 +67,7 @@ fn main() {
     };
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
     let done = match runtime {
-        Ok(runtime) => tokio::task::LocalSet::new().block_on(&runtime, run(how, home)),
+        Ok(runtime) => tokio::task::LocalSet::new().block_on(&runtime, async { tokio::task::spawn_local(run(how, home)).await.unwrap_or_else(|e| Err(e.to_string())) }),
         Err(e) => Err(e.to_string()),
     };
     if let Err(e) = done {
@@ -150,6 +150,24 @@ fn tell(app: &App) {
         mb("disk_bytes"),
         mb("free_disk_bytes")
     );
+    let mut kept: Vec<(&str, usize)> = Vec::new();
+    for (name, count) in app.accounts.borrow().values().flat_map(|a| a.counts()).filter(|(_, count)| *count > 0) {
+        match kept.iter_mut().find(|(known, _)| *known == name) {
+            Some((_, all)) => *all += count,
+            None => kept.push((name, count)),
+        }
+    }
+    if !kept.is_empty() {
+        let shown: Vec<String> = kept.iter().map(|(name, count)| format!("{count} {name}")).collect();
+        info!("[Program] Kept in memory: {}.", shown.join(", "));
+    }
+}
+
+fn look_at_memory(least: &mut u64) {
+    let Some(before) = system::memory().filter(|now| *now > *least + MEMORY_WORTH.max(*least / 10)) else { return };
+    system::give_memory_back();
+    *least = system::memory().unwrap_or(before);
+    debug!("[Program] Gave {} KB of unused memory back; {} MB are in use.", before.saturating_sub(*least) >> 10, *least >> 20);
 }
 
 fn look_at_time(slept: f64, clock: &mut i128) {
@@ -166,6 +184,7 @@ fn look_at_time(slept: f64, clock: &mut i128) {
 async fn watch(app: Rc<App>, piped: bool) {
     let time = || std::fs::metadata(SETTINGS_FILE).and_then(|m| m.modified()).ok();
     let (mut seen, mut disk_at, mut told_at, mut clock) = (time(), utils::now(), utils::now(), utils::wall_offset_ns());
+    let (mut memory_at, mut least) = (utils::now(), 0);
     loop {
         let began = utils::now();
         engine::pause(CLOCK_LOOK_EVERY).await;
@@ -175,6 +194,10 @@ async fn watch(app: Rc<App>, piped: bool) {
             tell(&app);
         }
         app.accounts.borrow().values().for_each(|a| a.look_at_dates());
+        if utils::now() - memory_at > MEMORY_EVERY {
+            memory_at = utils::now();
+            look_at_memory(&mut least);
+        }
         if utils::now() - disk_at > DISK_EVERY {
             disk_at = utils::now();
             look_at_disk(&app);

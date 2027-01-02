@@ -50,6 +50,8 @@ The files alone are useless without `accounts.key` beside them. Whoever can read
 * If the first address does not answer at once, the next one is tried next to it, over IPv4 and IPv6. The first one that answers is used.
 * All connections of one login use the same network and the same proxy. Telegram ends logins that come from two places at once.
 * A connection that stays silent is noticed by its missing pings and replaced. What was not answered is sent again under the same number, so nothing is done twice.
+* Files have four connections of their own. They are opened for the first file and closed after a minute without one.
+* A quiet account costs almost nothing: the program sleeps until something arrives or is due. In the minute after something happened it pings every second, later every 5 seconds.
 * Packets that are too old, repeated, or for another session are refused.
 * With a [proxy](guide:proxies) nothing ever goes around it.
 

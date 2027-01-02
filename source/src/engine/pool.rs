@@ -60,6 +60,12 @@ pub struct Plan {
     pub careful: bool,
 }
 
+impl Drop for Pool {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
 impl Pool {
     pub fn start(plan: Plan, events: mpsc::UnboundedSender<Event>) -> Self {
         let ready = Rc::new(Notify::new());
@@ -93,6 +99,10 @@ impl Pool {
     pub fn close_because(&self, why: &str) {
         *self.why.borrow_mut() = Some(why.to_string());
         self.close();
+    }
+
+    pub fn load(&self) -> usize {
+        self.sessions.iter().map(|s| s.load()).sum()
     }
 
     pub fn first_up(&self) -> Option<usize> {

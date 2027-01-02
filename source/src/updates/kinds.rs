@@ -47,6 +47,10 @@ pub struct Memory {
 }
 
 impl Memory {
+    pub fn counts(&self) -> [(&'static str, usize); 4] {
+        [("reactions", self.reactions.len()), ("join requests", self.asked.len()), ("button presses", self.asked_by.len()), ("calls", self.phones.len())]
+    }
+
     pub fn load(rooms: Vec<(i64, String)>) -> Self {
         Memory {
             reactions: Kept::new(REACTIONS_KEPT.0, REACTIONS_KEPT.1),

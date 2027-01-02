@@ -58,6 +58,10 @@ impl Drop for Asker<'_> {
 }
 
 impl Answers {
+    pub fn count(&self) -> usize {
+        self.kept.len()
+    }
+
     pub fn tidy(&mut self) {
         self.kept.tidy();
         self.unsettled.tidy();

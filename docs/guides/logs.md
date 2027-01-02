@@ -60,6 +60,7 @@ Of the parameters only the names are written, and the values of ids, `offset`, `
 | The connection is bad. | `Connection 1 to … ended after` and `failed after` with the reason, `no connection to Telegram for`. |
 | A login fails. | The lines with the same `[Login …]`. |
 | Everything stops for a moment. | `It stood still for`. The computer was too busy or asleep. |
+| The program needs more and more memory. | `Running for` shows the memory once an hour. `Kept in memory`, the line after it, shows how many people, chats, messages and other things are kept. All of them have a limit. |
 
 ::: python
 ## The log of your own program
